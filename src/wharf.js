@@ -1,6 +1,68 @@
 /* The Wharf restaurant, its riverside terrace and car park, and the steel-piled river wall in front. */
+/** Surfaces and lamps common to the quays either side of the lifeboat slipway. */
+WeirPool.quayside = (() => {
+  const { canvasTexture, rodBetween } = WeirPool.util;
+
+  /** Pick a random entry from a list. */
+  const pick = (random, list) => list[Math.floor(random() * list.length)];
+
+  /** Paint red-brown block paving covering 1.6 metres square. */
+  function createPavingTexture(random) {
+    return canvasTexture(256, 256, (context, w, h) => {
+      context.fillStyle = "#6d574a";
+      context.fillRect(0, 0, w, h);
+      for (let row = 0; row < 16; row++) {
+        for (let column = -1; column < 8; column++) {
+          const shade = 128 + random() * 38;
+          context.fillStyle = `rgb(${shade * 1.12},${shade * 0.86},${shade * 0.74})`;
+          context.fillRect(column * 32 + (row % 2) * 16 + 1, row * 16 + 1, 30, 14);
+        }
+      }
+    }, { repeat: true });
+  }
+
+  /** Paint rusty steel piling: dark brown and streaked above, pale and mossy lower down, black at the tide line. */
+  function createPilingTexture(random) {
+    return canvasTexture(1024, 256, (context, w, h) => {
+      const base = context.createLinearGradient(0, 0, 0, h);
+      for (const [stop, color] of [[0, "#705a48"], [0.4, "#806c58"], [0.55, "#918b72"], [0.7, "#737653"], [0.8, "#3d4429"], [1, "#1f2318"]]) base.addColorStop(stop, color);
+      context.fillStyle = base;
+      context.fillRect(0, 0, w, h);
+      for (let i = 0; i < 520; i++) {
+        const isLow = random() < 0.35;
+        const top = isLow ? h * (0.42 + random() * 0.25) : random() * h * 0.25;
+        const length = h * (0.1 + random() * 0.45);
+        const streak = context.createLinearGradient(0, top, 0, top + length);
+        const tone = isLow ? pick(random, ["96,122,40", "70,92,34", "168,160,132"]) : pick(random, ["40,26,18", "134,74,40", "152,136,112", "28,22,20", "110,58,32"]);
+        streak.addColorStop(0, `rgba(${tone},${0.25 + random() * 0.45})`);
+        streak.addColorStop(1, `rgba(${tone},0)`);
+        context.fillStyle = streak;
+        context.fillRect(random() * w, top, 2 + random() * 13, length);
+      }
+    }, { repeat: true });
+  }
+
+  /**
+   * Model a black lamp post with a white globe under a dark cap, standing on a quay whose level is zero.
+   * @returns {Array<{geometry: THREE.BufferGeometry, color: number}>} Parts for merging.
+   */
+  function lampParts(x, z) {
+    const [black, globe] = [0x1a1c1d, 0xfbfaf2];
+    return [
+      { geometry: rodBetween([x, 0, z], [x, 0.9, z], 0.085, 8), color: black },
+      { geometry: rodBetween([x, 0.9, z], [x, 3.95, z], 0.05, 8), color: black },
+      { geometry: new THREE.SphereGeometry(0.25, 12, 8).scale(1, 0.86, 1).translate(x, 4.12, z), color: globe },
+      { geometry: new THREE.CylinderGeometry(0.05, 0.2, 0.14, 8).rotateX(Math.PI).translate(x, 3.93, z), color: black },
+      { geometry: new THREE.CylinderGeometry(0.17, 0.27, 0.08, 12).translate(x, 4.3, z), color: black },
+    ];
+  }
+
+  return { createPavingTexture, createPilingTexture, lampParts };
+})();
+
 WeirPool.createWharf = () => {
   const { world, util } = WeirPool;
+  const { createPavingTexture, createPilingTexture, lampParts } = WeirPool.quayside;
   const { mergeParts, boxAt, rodBetween, canvasTexture, seededRandom, lerp, clamp } = util;
   const { ground: GROUND } = world.LEVELS;
   const random = seededRandom(71);
@@ -8,9 +70,9 @@ WeirPool.createWharf = () => {
   /** Map positions of the front corners of the building, left and right as seen from the river. */
   const FRONT_LEFT = [-349.5, -104.7];
   const FRONT_RIGHT = [-363.4, -115.6];
-  /** Bends in the river wall from the inlet beside the building, round the corner, to near the lifeboat slipway. */
+  /** Bends in the river wall from the inlet beside the building, round the corner, to the lifeboat slipway. */
   const RIVER_WALL = [[-342.7, -104.6], [-341.5, -106.1], [-344.2, -108.6], [-386.8, -144.2]];
-  const RIVER_WALL_END_TRIM = 3.5;
+  const RIVER_WALL_END_TRIM = 0.05;
 
   const WIDTH = Math.hypot(FRONT_RIGHT[0] - FRONT_LEFT[0], FRONT_RIGHT[1] - FRONT_LEFT[1]);
   const TURN = Math.atan2(-(FRONT_RIGHT[1] - FRONT_LEFT[1]), FRONT_RIGHT[0] - FRONT_LEFT[0]);
@@ -187,42 +249,6 @@ WeirPool.createWharf = () => {
         }
         context.fillStyle = "rgba(25,18,12,0.5)";
         context.fillRect(0, row * 16 + 14, w, 2);
-      }
-    }, { repeat: true });
-  }
-
-  /** Paint red-brown block paving covering 1.6 metres square. */
-  function createPavingTexture() {
-    return canvasTexture(256, 256, (context, w, h) => {
-      context.fillStyle = "#6d574a";
-      context.fillRect(0, 0, w, h);
-      for (let row = 0; row < 16; row++) {
-        for (let column = -1; column < 8; column++) {
-          const shade = 128 + random() * 38;
-          context.fillStyle = `rgb(${shade * 1.12},${shade * 0.86},${shade * 0.74})`;
-          context.fillRect(column * 32 + (row % 2) * 16 + 1, row * 16 + 1, 30, 14);
-        }
-      }
-    }, { repeat: true });
-  }
-
-  /** Paint rusty steel piling: dark brown and streaked above, pale and mossy lower down, black at the tide line. */
-  function createPilingTexture() {
-    return canvasTexture(1024, 256, (context, w, h) => {
-      const base = context.createLinearGradient(0, 0, 0, h);
-      for (const [stop, color] of [[0, "#705a48"], [0.4, "#806c58"], [0.55, "#918b72"], [0.7, "#737653"], [0.8, "#3d4429"], [1, "#1f2318"]]) base.addColorStop(stop, color);
-      context.fillStyle = base;
-      context.fillRect(0, 0, w, h);
-      for (let i = 0; i < 520; i++) {
-        const isLow = random() < 0.35;
-        const top = isLow ? h * (0.42 + random() * 0.25) : random() * h * 0.25;
-        const length = h * (0.1 + random() * 0.45);
-        const streak = context.createLinearGradient(0, top, 0, top + length);
-        const tone = isLow ? pick(["96,122,40", "70,92,34", "168,160,132"]) : pick(["40,26,18", "134,74,40", "152,136,112", "28,22,20", "110,58,32"]);
-        streak.addColorStop(0, `rgba(${tone},${0.25 + random() * 0.45})`);
-        streak.addColorStop(1, `rgba(${tone},0)`);
-        context.fillStyle = streak;
-        context.fillRect(random() * w, top, 2 + random() * 13, length);
       }
     }, { repeat: true });
   }
@@ -544,15 +570,6 @@ WeirPool.createWharf = () => {
     addBush(x, z, 0.55, 0x9ba23a, 1.1);
   }
 
-  /** Add a black lamp post with a white globe under a dark cap. */
-  function addLamp(x, z) {
-    bar([x, 0, z], [x, 0.9, z], 0.085, COLORS.black, 8);
-    bar([x, 0.9, z], [x, 3.95, z], 0.05, COLORS.black, 8);
-    parts.painted.push({ geometry: new THREE.SphereGeometry(0.25, 12, 8).scale(1, 0.86, 1).translate(x, 4.12, z), color: 0xfbfaf2 });
-    parts.painted.push({ geometry: new THREE.CylinderGeometry(0.05, 0.2, 0.14, 8).rotateX(Math.PI).translate(x, 3.93, z), color: COLORS.black });
-    parts.painted.push({ geometry: new THREE.CylinderGeometry(0.17, 0.27, 0.08, 12).translate(x, 4.3, z), color: COLORS.black });
-  }
-
   /** Pave the quay, lay the car park, and set out everything on the terrace clear of the gangway's ramp. */
   function addTerrace() {
     const inMetres = ([x, , z]) => [x / 1.6, z / 1.6];
@@ -581,8 +598,8 @@ WeirPool.createWharf = () => {
     tables.forEach(addTable);
     for (const [x, z] of [[2, 1.85], [4.75, 1.85], [7.15, 1.85], [9.75, 2.2], [14.9, 2.55]]) addParasol(x, z);
     for (const [x, z, angle] of [[1, 3.72, 0], [3.4, 3.72, 0], [5.6, 3.72, 0], [7.9, 3.72, 0], [10.3, 5, 0.1], [13, 5.1, -0.05], [16, 4.9, 0.1]]) addPlanter(x, z, angle);
-    for (const [x, z] of [[-0.9, 0.5], [18.6, 1.6], [18.6, 5], [27, 5.4], [36, 5.6]]) addPottedBush(x, z);
-    for (const [x, z] of [[-3, 2.6], [17.3, 5.7], [30, 6.1], [42, 6.4]]) addLamp(x, z);
+    for (const [x, z] of [[-0.9, 0.5], [18.6, 1.6], [18.6, 5]]) addPottedBush(x, z);
+    for (const [x, z] of [[-3, 2.6], [17.3, 5.7], [37, 4.7], [48.3, 5.3]]) parts.painted.push(...lampParts(x, z));
   }
 
   /** Park a car nose towards the river: a low body, a tapering glasshouse, a roof and wheels. */
@@ -726,8 +743,8 @@ WeirPool.createWharf = () => {
       brick: { map: createBrickTexture(), roughness: 0.92 },
       tiles: { map: createTileTexture(), roughness: 0.95 },
       glass: { map: createGlassTexture(), roughness: 0.22, metalness: 0.1 },
-      paving: { map: createPavingTexture(), roughness: 0.95 },
-      piling: { map: createPilingTexture(), roughness: 0.85, metalness: 0.1 },
+      paving: { map: createPavingTexture(random), roughness: 0.95 },
+      piling: { map: createPilingTexture(random), roughness: 0.85, metalness: 0.1 },
       lettering: { map: createLetteringTexture(), roughness: 0.8, transparent: true, alphaTest: 0.08 },
     };
     for (const [name, settings] of Object.entries(materials)) {

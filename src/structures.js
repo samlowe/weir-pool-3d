@@ -837,12 +837,8 @@ WeirPool.createStructures = () => {
     const pitched = emptyMesh();
     const details = [];
     for (const building of MAP_DATA.buildings) {
-      if (building.landmark) continue;
+      if (building.landmark || building.station) continue;
       let points = toPoints(building.points);
-      if (building.station) {
-        addLifeboatStation();
-        continue;
-      }
       const signedArea = points.reduce((sum, [x, z], i) => sum + x * points[(i + 1) % points.length][1] - points[(i + 1) % points.length][0] * z, 0) / 2;
       if (signedArea < 0) points = points.reverse();
       const area = Math.abs(signedArea);
@@ -905,73 +901,6 @@ WeirPool.createStructures = () => {
     roof.castShadow = roof.receiveShadow = true;
     group.add(roof);
     addStructure(details);
-  }
-
-  /** Build the lifeboat station as a white gabled boathouse with blue doors and a sign, facing its slipway across a yard. */
-  function addLifeboatStation() {
-    const slip = frameBetween(world.SLIPWAY.top, world.SLIPWAY.bottom);
-    const yard = 12;
-    const frontCorners = [-9.5, 3.5].map((across) => {
-      const [x, , z] = slip.at(across, 0, -yard);
-      return [x, z];
-    });
-    const frame = frameBetween(...frontCorners);
-    const at = (out, y, along) => frame.at(-out, y, along);
-    const box = (w, h, d, out, y, along, color) => ({ geometry: boxAt(w, h, d, ...at(out, y, along), frame.angle), color });
-    const { length } = frame;
-    const depth = 9;
-    const eaves = LEVELS.ground + 4.4;
-    const ridgeY = eaves + 3.4;
-    const parts = [box(depth, 5, length, -depth / 2, LEVELS.ground + 1.9, length / 2, 0xe9e6dc), box(depth + 0.12, 0.9, length + 0.12, -depth / 2, LEVELS.ground + 0.2, length / 2, COLORS.brick)];
-    const roof = { positions: [], normals: [], uvs: [], colors: [] };
-    const slate = new THREE.Color(0x4d555c);
-    const [low, high] = [-0.6, length + 0.6];
-    for (const [front, back] of [[0.7, -depth / 2], [-depth - 0.7, -depth / 2]]) {
-      pushQuad(roof, [at(front, eaves - 0.3, low), at(front, eaves - 0.3, high), at(back, ridgeY, high), at(back, ridgeY, low)], [[0, 0], [1, 0], [1, 1], [0, 1]], slate);
-    }
-    const roofMesh = new THREE.Mesh(toGeometry(roof), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }));
-    roofMesh.castShadow = true;
-    group.add(roofMesh);
-    for (const along of [0.15, length - 0.15]) {
-      const outline = [[0, eaves - 0.4], [depth, eaves - 0.4], [depth / 2, ridgeY - 0.1]];
-      parts.push({ geometry: crossSlab(frame, outline, 0.3, along), color: 0xe9e6dc });
-    }
-    for (const along of [length * 0.27, length * 0.62]) {
-      parts.push(box(0.2, 3.5, 4.5, 0, LEVELS.ground + 1.75, along, 0xf6f6f2));
-      for (const leaf of [-1.05, 1.05]) {
-        parts.push(box(0.26, 3.25, 2.0, 0.03, LEVELS.ground + 1.63, along + leaf, 0x12357e));
-        parts.push(box(0.3, 0.7, 1.5, 0.03, LEVELS.ground + 2.6, along + leaf, 0x9fb4c0));
-      }
-    }
-    parts.push(box(0.24, 2.2, 1.1, 0.02, LEVELS.ground + 1.1, length * 0.87, 0xc8202c));
-    const boardY = eaves + 0.95;
-    parts.push(box(0.2, 2.3, length * 0.74, 0.72, boardY, length / 2, 0xf6f6f2));
-    for (const along of [length * 0.2, length * 0.8]) parts.push(box(2.6, 0.12, 0.12, -0.6, boardY, along, COLORS.steel));
-    const [poleX, , poleZ] = at(2.5, 0, length + 2);
-    parts.push({ geometry: new THREE.CylinderGeometry(0.05, 0.09, 10, 7).translate(poleX, LEVELS.ground + 5, poleZ), color: 0xf4f4f4 });
-    addStructure(parts);
-
-    const outward = Math.atan2(frame.dirZ, -frame.dirX);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(length * 0.72, 2.1), new THREE.MeshStandardMaterial({ map: createSign("RNLI  LIFEBOAT STATION", "#12357e", "#fff") }));
-    sign.position.set(...at(0.84, boardY, length / 2));
-    sign.rotation.y = outward;
-    group.add(sign);
-    const flag = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.6, 1.6),
-      new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, map: canvasTexture(130, 80, (context, w, h) => {
-        for (const [color, inset] of [["#ffffff", 0], ["#12357e", 13], ["#c8202c", 17]]) {
-          context.fillStyle = color;
-          if (!inset) context.fillRect(0, 0, w, h);
-          else {
-            const bar = 40 - inset * 1.75;
-            context.fillRect(w / 2 - bar, 0, bar * 2, h);
-            context.fillRect(0, h / 2 - bar, w, bar * 2);
-          }
-        }
-      }) }),
-    );
-    flag.position.set(poleX + 1.35, LEVELS.ground + 9, poleZ);
-    group.add(flag);
   }
 
   addWeir();

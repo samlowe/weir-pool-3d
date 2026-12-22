@@ -402,6 +402,7 @@ WeirPool.createLandscape = () => {
     draw(world.ferryForeshore, "#f00", 1.5, true);
     for (const building of MAP_DATA.buildings) draw(toPoints(building.points), "#f00", 5, true);
     draw(WeirPool.RIVERSIDE_GARDEN, "#f00", 1, true);
+    for (const ground of Object.values(WeirPool.SLIPWAY_GROUNDS)) draw(ground, "#f00", 2, true);
     for (const path of MAP_DATA.paths) draw(toPoints(path.points), "#f00", path.road ? 4.5 : 2, false);
     for (const bridge of [MAP_DATA.suspensionBridge, MAP_DATA.girderBridge]) draw(extendLine(toPoints(bridge), 22), "#f00", 6, false);
     draw([...stationYard, world.SLIPWAY.bottom], "#f00", 11, false);
