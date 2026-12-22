@@ -1,0 +1,17 @@
+node_modules/
+**/dist/
+coverage/
+playwright-report/
+dist/
+.env
+.claude/backups/
+.claude/*.backup
+.venv/
+__pycache__/
+.pytest_cache/
+/data/
+.cache/
+delete_me/
+scratch/
+test-results/
+.stratacode/settings.local.json
