@@ -404,7 +404,9 @@ WeirPool.createLandscape = () => {
     for (const ground of [...Object.values(world.LOCK_ISLANDS), world.rollerOutline(-6, 14)]) draw(ground, "#f00", 1.5, true);
     for (const building of MAP_DATA.buildings) draw(toPoints(building.points), "#f00", 5, true);
     draw(WeirPool.RIVERSIDE_GARDEN, "#f00", 1, true);
+    draw(WeirPool.MANOR_ROAD_GROUNDS, "#f00", 1, true);
     for (const ground of Object.values(WeirPool.SLIPWAY_GROUNDS)) draw(ground, "#f00", 2, true);
+    for (const ground of Object.values(WeirPool.TWICKENHAM_ROAD_GROUNDS)) draw(ground, "#f00", 2, true);
     for (const path of MAP_DATA.paths) draw(toPoints(path.points), "#f00", path.road ? 4.5 : 2, false);
     for (const bridge of [MAP_DATA.suspensionBridge, MAP_DATA.girderBridge]) draw(extendLine(toPoints(bridge), 22), "#f00", 6, false);
     draw([...stationYard, world.SLIPWAY.bottom], "#f00", 11, false);
@@ -453,7 +455,7 @@ WeirPool.createLandscape = () => {
       if (!profile) continue;
       const isTidal = level === LEVELS.tidal;
       for (const { x0, z0, x1, z1, start, end, kind, along, length } of steps) {
-        if (kind !== "earth") continue;
+        if (kind !== "earth" || world.isLockIslandBank((x0 + x1) / 2, (z0 + z1) / 2)) continue;
         const at = (t, out) => [lerp(x0, x1, t) + lerp(start[0], end[0], t) * out, lerp(z0, z1, t) + lerp(start[1], end[1], t) * out];
         const isReedy = Math.sin(along * 0.07) + Math.sin(along * 0.023 + 2) > 0.25;
         const [crestOut] = profile[0];
@@ -476,7 +478,8 @@ WeirPool.createLandscape = () => {
       }
     }
     const isCrowdingRollers = ({ species, x, z }) => world.isOnRollers(x, z, species === "willow" ? 6 : 1.8);
-    return plants.filter((plant) => !isCrowdingRollers(plant) && (plant.species !== "willow" || (!isNearCrossing(plant.x, plant.z) && !isWater(plant.x, plant.z))));
+    const isOnGardenBank = ({ x, z }) => pointInPolygon(x, z, WeirPool.TWICKENHAM_ROAD_GROUNDS.winterLawn);
+    return plants.filter((plant) => !isCrowdingRollers(plant) && !isOnGardenBank(plant) && (plant.species !== "willow" || (!isNearCrossing(plant.x, plant.z) && !isWater(plant.x, plant.z))));
   }
 
   /** Tell whether a point is close enough to a footbridge or lock gate for a tree to foul it. */
@@ -505,7 +508,7 @@ WeirPool.createLandscape = () => {
         const girth = height * (0.85 + random() * 0.35);
         turn.setFromAxisAngle(up, random() * Math.PI * 2);
         mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(plant.x, plant.y, plant.z), turn, new THREE.Vector3(girth, height, girth)));
-        const isTurning = random() < 0.025;
+        const isTurning = random() < 0.025 && !plant.staysGreen;
         color.setHSL(isTurning ? 0.12 : lerp(...kind.hue, random()), kind.saturation, lerp(...kind.lightness, random()));
         mesh.setColorAt(i, color);
       });
@@ -523,7 +526,7 @@ WeirPool.createLandscape = () => {
       shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", bothSidesLit);
     };
     const map = createPlantingMap();
-    addPlants([...placeTrees(map), ...placeBankPlants(map), ...WeirPool.lockIslandPlants()], createSpecies(), foliage);
+    addPlants([...placeTrees(map), ...placeBankPlants(map), ...WeirPool.lockIslandPlants(), ...WeirPool.manorRoadPlants(), ...WeirPool.twickenhamRoadPlants()], createSpecies(), foliage);
   }
 
   addGround();

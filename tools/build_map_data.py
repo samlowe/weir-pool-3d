@@ -3,7 +3,8 @@
 Only needed when refreshing the map. Download the extract, then run:
 
     curl -o map.osm "https://api.openstreetmap.org/api/0.6/map?bbox=-0.3270,51.4270,-0.3130,51.4330"
-    python3 tools/build_map_data.py map.osm src/map-data.js
+    curl -o downstream.osm "https://api.openstreetmap.org/api/0.6/map?bbox=-0.3310,51.4295,-0.3258,51.4356"
+    python3 tools/build_map_data.py map.osm downstream.osm src/map-data.js
 
 Output coordinates are metres from ORIGIN: x is east and z is south.
 """
@@ -27,6 +28,7 @@ SUSPENSION_BRIDGE = "45406094"
 GIRDER_BRIDGE = "363151027"
 WHARF_GANGWAY = "44648175"
 BOATHOUSE_GANGWAY = "143827696"
+ISLAND_GANGWAY = "128728099"
 LIFEBOAT_STATION = "848908390"
 LANDMARKS = {
     "813719183": "wharf",
@@ -47,6 +49,15 @@ LANDMARKS = {
     "813719185": "admiralHouse",
     "813719186": "regattaHouse",
     "813719187": "fairwaterHouse",
+    "813714833": "duncombeHouse",
+    "813719181": "bowaterHouse",
+    "813719182": "fevershamHouse",
+    "813719188": "marlowHouse",
+    "813719189": "twickenhamRoad36",
+    "813719190": "winterHouse",
+    "813719191": "twickenhamRoad44",
+    "813719192": "twickenhamRoad42",
+    "813719193": "twickenhamRoad40",
     "47836801": "lockKeepers",
     "1411621614": "lockHut",
 }
@@ -116,15 +127,22 @@ def densify(points, spacing=10):
     return result
 
 
-def main(source, destination):
-    """Read the OSM file at source and write the JavaScript data file at destination."""
-    root = ET.parse(source).getroot()
-    nodes = {node.get("id"): project(node) for node in root.iter("node")}
+def read_ways(sources):
+    """Read every way from the OSM files, keeping the first copy of any that appear twice."""
     ways = {}
-    for way in root.iter("way"):
-        points = [nodes[nd.get("ref")] for nd in way.iter("nd") if nd.get("ref") in nodes]
-        if len(points) > 1:
-            ways[way.get("id")] = (points, {tag.get("k"): tag.get("v") for tag in way.iter("tag")})
+    for source in sources:
+        root = ET.parse(source).getroot()
+        nodes = {node.get("id"): project(node) for node in root.iter("node")}
+        for way in root.iter("way"):
+            points = [nodes[nd.get("ref")] for nd in way.iter("nd") if nd.get("ref") in nodes]
+            if len(points) > 1:
+                ways.setdefault(way.get("id"), (points, {tag.get("k"): tag.get("v") for tag in way.iter("tag")}))
+    return ways
+
+
+def main(sources, destination):
+    """Read the OSM files at sources and write the JavaScript data file at destination."""
+    ways = read_ways(sources)
 
     def polygon(way_id):
         return clip_to_bounds(open_ring(ways[way_id][0]))
@@ -140,6 +158,7 @@ def main(source, destination):
         "girderBridge": flat(ways[GIRDER_BRIDGE][0]),
         "wharfGangway": flat(ways[WHARF_GANGWAY][0]),
         "boathouseGangway": flat(ways[BOATHOUSE_GANGWAY][0]),
+        "islandGangway": flat(ways[ISLAND_GANGWAY][0]),
         "piers": [],
         "lockGates": [],
         "woods": [],
@@ -147,7 +166,7 @@ def main(source, destination):
         "buildings": [],
     }
     for way_id, (points, tags) in ways.items():
-        if way_id in (WHARF_GANGWAY, BOATHOUSE_GANGWAY):
+        if way_id in (WHARF_GANGWAY, BOATHOUSE_GANGWAY, ISLAND_GANGWAY):
             continue
         if tags.get("man_made") == "pier":
             data["piers"].append(flat(points))
@@ -179,4 +198,4 @@ def main(source, destination):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1:-1], sys.argv[-1])

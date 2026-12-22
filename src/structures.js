@@ -459,10 +459,11 @@ WeirPool.createStructures = () => {
     }
   }
 
-  /** Build floating pontoons, edge boards and their mooring piles. */
+  /** Build floating pontoons, edge boards and their mooring piles, except the lock island's, which is built with the island. */
   function addPontoons() {
     const parts = [];
     for (const pier of world.piers) {
+      if (pier === world.LOCK_ISLAND_PONTOON.centre) continue;
       for (let i = 1; i < pier.length; i++) {
         const frame = frameBetween(pier[i - 1], pier[i]);
         parts.push({ geometry: framedBox(frame, 1.9, 0.14, frame.length + 1, 0, 0.52, frame.length / 2), color: 0x9a9184 });
@@ -517,6 +518,40 @@ WeirPool.createStructures = () => {
     parts.push({ geometry: rodBetween(raised(corner, LEVELS.ground - 0.5), raised(corner, height), 0.16, 8), color: COLORS.white });
     parts.push({ geometry: rodBetween(raised(pile, -2), raised(pile, height - 0.2), 0.24, 12), color: 0xa08a5c });
     parts.push({ geometry: boxAt(2.2, 0.2, 0.35, pile[0], height - 0.2, pile[1], frameBetween(corner, pontoon).angle), color: COLORS.white });
+    addStructure(parts);
+  }
+
+  /** Close a gangway with a barred gate in a tall dark portal, with a white notice beside it. */
+  function addGangwayGate(parts, frame, along, deckY) {
+    const box = (w, h, d, across, rise, color, ahead = 0) => parts.push({ geometry: framedBox(frame, w, h, d, across, deckY + rise, along + ahead), color });
+    for (const side of [-1, 1]) box(0.09, 2.45, 0.09, side * 0.95, 1.15, COLORS.steel);
+    for (const rise of [1.95, 2.15, 2.35]) box(1.98, 0.05, 0.05, 0, rise, COLORS.steel);
+    for (let across = -0.9; across < 0.95; across += 0.2) box(0.03, 0.5, 0.03, across, 2.15, COLORS.steel);
+    for (const rise of [0.15, 1, 1.85]) box(1.75, 0.05, 0.05, 0, rise, COLORS.white);
+    for (let across = -0.84; across < 0.9; across += 0.14) box(0.025, 1.7, 0.025, across, 1, COLORS.white);
+    box(0.62, 0.72, 0.03, 0.5, 1.32, 0xf1f1ec, -0.05);
+    box(0.5, 0.1, 0.04, 0.5, 1.56, 0xb8201f, -0.05);
+    for (const rise of [1.38, 1.26, 1.14]) box(0.46, 0.035, 0.04, 0.5, rise, COLORS.steel, -0.05);
+  }
+
+  /** Build the raised walkway beside the footbridge: up from the island, high over the water, then down to the pontoon. */
+  function addIslandGangway() {
+    const { ground, bank, gate, pile, pontoon, height } = world.ISLAND_GANGWAY;
+    const raised = ([x, z], y) => [x, y, z];
+    const parts = [];
+    addTrussGangway(parts, raised(ground, LEVELS.ground + 0.08), raised(bank, height));
+    addTrussGangway(parts, raised(bank, height), raised(pile, height));
+    addTrussGangway(parts, raised(pile, height), raised(pontoon, 0.66));
+    const span = frameBetween(bank, pile);
+    for (let along = 1.25; along < span.length; along += 2.5) parts.push({ geometry: framedBox(span, 1.75, 0.1, 0.1, 0, height - 0.1, along), color: COLORS.white });
+    for (const side of [-0.7, 0.7]) parts.push({ geometry: rodBetween(span.at(side, 0.6, 0.2), span.at(side, height - 0.1, 0.2), 0.12, 8), color: COLORS.pile });
+    for (const spot of [gate, pile]) {
+      parts.push({ geometry: rodBetween(raised(spot, -2), raised(spot, height - 0.2), 0.2, 12), color: 0x23272b });
+      parts.push({ geometry: boxAt(2, 0.18, 0.3, spot[0], height - 0.2, spot[1], span.angle), color: COLORS.steel });
+    }
+    const gateAt = Math.hypot(gate[0] - bank[0], gate[1] - bank[1]);
+    addGangwayGate(parts, span, gateAt, height);
+    parts.push({ geometry: new THREE.TorusGeometry(0.29, 0.075, 6, 14).rotateY(span.angle + Math.PI / 2).translate(...span.at(0.76, height + 0.7, gateAt + 1.6)), color: 0xe2571d });
     addStructure(parts);
   }
 
@@ -896,6 +931,7 @@ WeirPool.createStructures = () => {
   addGirderBridge();
   addPontoons();
   addWharfGangway();
+  addIslandGangway();
   addPromenade();
   addMooredBoats();
   addBuildings();

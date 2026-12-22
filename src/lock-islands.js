@@ -31,13 +31,23 @@ WeirPool.lockIslandPlants = () => {
     ["oak", [-391, -250.5], 11], ["oak", [-399.5, -256.8], 6.5], ["oak", [-383.5, -245], 8.5], ["oak", [-342.7, -221.8], 10], ["oak", [-256.5, -161], 9.5],
     ["shrub", [-362.1, -227.9], 3], ["shrub", [-323.7, -205.4], 3], ["shrub", [-337.7, -207.9], 1.5],
   ].map(([species, at, height]) => place(species, at, height));
-  const riverFront = WeirPool.lockIslandRiverFront().slice(1, -2);
-  const border = [1.5, 3.1].flatMap((inland, row) =>
+  const riverFront = world.LOCK_ISLAND_BANK.edge;
+  const [[startX, startZ], [endX, endZ]] = world.LOCK_ISLAND_PONTOON.access;
+  const pathToPontoon = [[startX * 2 - endX, startZ * 2 - endZ], [endX, endZ]];
+  const border = [3.3, 4.8].flatMap((inland, row) =>
     util.walkPolyline(riverFront, 1.45, 1 + row * 0.7).map(({ x, z, angle }) =>
-      place("shrub", [x + Math.cos(angle) * inland + random() * 0.5, z - Math.sin(angle) * inland - random() * 0.5], (row ? 1.25 : 0.95) + random() * 0.75, 0.15)));
+      place("shrub", [x + Math.cos(angle) * inland + random() * 0.5, z - Math.sin(angle) * inland - random() * 0.5], (row ? 1.25 : 0.95) + random() * 0.75, 0.15)))
+    .filter(({ x, z }) => util.closestOnPolyline(x, z, pathToPontoon).distance > 1.7);
   const beds = [[118, 14.5, 9, 4], [131.5, 9, 6, 1.7]].flatMap(([along, across, count, radius]) =>
     Array.from({ length: count }, (_, i) => place("shrub", lockIslandFrame.toWorld(along + Math.cos(i * 2.4) * radius * Math.sqrt(random()), across + Math.sin(i * 2.4) * radius * Math.sqrt(random())), 1 + random() * 0.9, 0.15)));
-  return [...mapped, ...border, ...beds];
+  const weeds = [[0.35, 0.05, 0.8, 0.85], [-0.5, 1.15, 0.85, 0.6], [-1.3, 2.1, 1.1, 0.5], [-2.1, 2.6, 1.3, 0.45]].flatMap(([out, y, spacing, tall], row) =>
+    util.walkPolyline(riverFront, spacing, 2.5 + row * 0.3).map(({ x, z, angle }) => {
+      const reach = out + (random() - 0.5) * 0.5;
+      const spot = [x - Math.cos(angle) * reach, z + Math.sin(angle) * reach];
+      const isLeafy = row > 0 && random() < 0.3;
+      return { ...place(isLeafy ? "shrub" : "reeds", spot, tall * (0.7 + random() * 0.7) * (isLeafy ? 1.3 : 1)), y: y - 0.18 };
+    })).filter(({ x, z }) => util.closestOnPolyline(x, z, pathToPontoon).distance > 1.1);
+  return [...mapped, ...border, ...beds, ...weeds];
 };
 
 /**
@@ -54,7 +64,7 @@ WeirPool.createLockIslands = () => {
 
   const COLOR = {
     gate: 0x3f362c, gateBeam: 0x5a4c3b, white: 0xe9eae4, deck: 0x8d877b, steel: 0x8b9290, dark: 0x25292b, cabinet: 0x47625c, timber: 0x75603f, greyTimber: 0x857b69,
-    concrete: 0xb9b2a2, green: 0x1f5a3c, red: 0xb8201f, yellow: 0xd8b32c, lamp: 0xf5efd8, roller: 0x9a6a48, brick: 0x9c5a40, tile: 0x7d4a38,
+    concrete: 0xb9b2a2, green: 0x1f5a3c, red: 0xb8201f, yellow: 0xd8b32c, lamp: 0xf5efd8, roller: 0x9a6a48, wetTimber: 0x4a4334, wornWhite: 0xcfcec3, rust: 0x5e4a3a, mesh: 0x4b4541, float: 0x6f6a5c, pile: 0x262c44, brick: 0x9c5a40, tile: 0x7d4a38,
   };
 
   /** World-space triangle lists for panels, one per material; loose solids gather in props and soft planting in leaves. */
@@ -189,8 +199,8 @@ WeirPool.createLockIslands = () => {
       line([[-14, 6.5], [-3, 4.1], [150, 4.1]], "#9d8b7d", 2.7);
 
       const southEdge = main.filter(([along, across]) => along > 14 && along < 139 && across > 20);
-      line(southEdge.map(([along, across]) => [along, across - 2.6]), "#4d5a2c", 4.6);
-      line(southEdge.map(([along, across]) => [along, across - 5.2]), "#94895a", 0.5);
+      line(southEdge.map(([along, across]) => [along, across - 4.1]), "#4d5a2c", 3.4);
+      line(southEdge.map(([along, across]) => [along, across - 6.2]), "#94895a", 0.5);
       line([[126, 24.5], [126, 30]], "#9d8b7d", 2.2);
 
       context.fillStyle = "#4f4a30";
@@ -231,10 +241,32 @@ WeirPool.createLockIslands = () => {
     });
   }
 
+  /** Set the main island's outline back to the top of its grassy river bank, meeting the walls at either end. */
+  function outlineWithBank() {
+    const { edge } = world.LOCK_ISLAND_BANK;
+    const [setBack, taper] = [2.3, 4];
+    const inland = edge.slice(1).map(([x, z], i) => {
+      const { length, angle } = { length: Math.hypot(x - edge[i][0], z - edge[i][1]), angle: Math.atan2(x - edge[i][0], z - edge[i][1]) };
+      return { length, x: Math.cos(angle), z: -Math.sin(angle) };
+    });
+    const crest = edge.map(([x, z], i) => {
+      if (i === 0 || i === edge.length - 1) {
+        const [run, next] = i ? [inland[i - 1], edge[i - 1]] : [inland[0], edge[1]];
+        const step = run.length / Math.max(1, Math.round(run.length / taper));
+        return [x + ((next[0] - x) * step) / run.length + run.x * setBack, z + ((next[1] - z) * step) / run.length + run.z * setBack];
+      }
+      const [sumX, sumZ] = [inland[i - 1].x + inland[i].x, inland[i - 1].z + inland[i].z];
+      const size = Math.hypot(sumX, sumZ);
+      return [x + (sumX / size) * setBack, z + (sumZ / size) * setBack];
+    });
+    const [first, last] = [edge[0], edge[edge.length - 1]].map((corner) => LOCK_ISLANDS.main.indexOf(corner));
+    return [...LOCK_ISLANDS.main.slice(0, first + 1), ...crest, ...LOCK_ISLANDS.main.slice(last)];
+  }
+
   /** Lay the painted ground over the main island and both spurs. */
   function addGround() {
     const { from, to, near, far } = GROUND_MAP;
-    const parts = Object.values(LOCK_ISLANDS).map((outline) => {
+    const parts = Object.values({ ...LOCK_ISLANDS, main: outlineWithBank() }).map((outline) => {
       const geometry = new THREE.ShapeGeometry(new THREE.Shape(outline.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2).translate(0, GROUND + 0.08, 0);
       const { position, uv } = geometry.attributes;
       for (let i = 0; i < position.count; i++) {
@@ -328,15 +360,88 @@ WeirPool.createLockIslands = () => {
     addLadder(south, 9, 0.06, 2.6);
   }
 
-  /** Shore up the river side with timber fenders and a walkway edge, and fit ladders for anyone in the water. */
+  /** Shore up the walled ends of the river side with timber fenders and a walkway edge, and fit ladders for anyone in the water. */
   function addRiverWall() {
     const corners = WeirPool.lockIslandRiverFront();
     for (let i = 1; i < corners.length; i++) {
+      if (world.isLockIslandBank((corners[i - 1][0] + corners[i][0]) / 2, (corners[i - 1][1] + corners[i][1]) / 2)) continue;
       const run = frameBetween(corners[i - 1], corners[i]);
       const count = Math.max(1, Math.round(run.length / 3));
       for (let post = 0; post < count; post++) addBox(run, [0.24, 4.2, 0.24], [(post + 0.5) * (run.length / count), -1.75, 0.13], COLOR.greyTimber);
       for (const y of [-0.55, -1.5]) addBox(run, [run.length, 0.18, 0.12], [run.length / 2, y, 0.1], COLOR.timber);
       if (run.length > 15) addLadder(run, run.length / 2, 0.3, 3.1);
+    }
+  }
+
+  /** Stand one weathered mooring timber in the shallows, its white rounded head in a wider white collar, stayed back to the bank. */
+  function addMooringTimber(frame, variation) {
+    const { timberWidth } = world.LOCK_ISLAND_BANK;
+    const [collarFrom, collarTo, top] = [1.55, 2.3, 2.95].map((height) => height + variation);
+    const head = timberWidth * 0.74;
+    addBox(frame, [timberWidth, collarFrom + 1.6, timberWidth], [0, (collarFrom - 1.6) / 2, 0], COLOR.wetTimber);
+    addBox(frame, [timberWidth + 0.05, collarTo - collarFrom, timberWidth + 0.05], [0, (collarFrom + collarTo) / 2, 0], COLOR.white);
+    addBox(frame, [head, top - collarTo, head], [0, (top + collarTo) / 2, 0], COLOR.wornWhite);
+    addTurned(frame, new THREE.CylinderGeometry(head / 2, head / 2, head, 10, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2).rotateY(Math.PI / 2), [0, top, 0], COLOR.wornWhite);
+    addBox(frame, [0.13, collarTo + 1.4, 0.08], [-timberWidth / 2 - 0.06, (collarTo - 1.6) / 2, timberWidth / 2 - 0.02], COLOR.dark);
+    const [collar, anchor] = [[0.1, collarFrom + 0.06, -timberWidth / 2], [3.4, 1.98, -2.05]];
+    const stay = [0, 0.25, 0.5, 0.75, 1].map((t) => collar.map((value, axis) => lerp(value, anchor[axis], t) - (axis === 1 ? Math.sin(t * Math.PI) * 0.16 : 0)));
+    for (let i = 1; i < stay.length; i++) addRod(frame, stay[i - 1], stay[i], 0.028, COLOR.rust, 4);
+  }
+
+  /** Line the grassy river bank with mooring timbers, leaving a gap for the way down to the pontoon. */
+  function addMooringTimbers() {
+    const { edge, timbersOut } = world.LOCK_ISLAND_BANK;
+    for (const { x, z, angle } of util.walkPolyline(edge, 5.6, 2.2)) {
+      const spot = [x - Math.cos(angle) * timbersOut, z + Math.sin(angle) * timbersOut];
+      if (util.closestOnPolyline(...spot, world.LOCK_ISLAND_PONTOON.access).distance > 1.1) addMooringTimber(createFrame(spot, [Math.sin(angle), Math.cos(angle)], 0), (random() - 0.5) * 0.16);
+    }
+  }
+
+  /** Hang a lifebuoy's red cabinet on the pontoon's railing. */
+  function addLifebuoyCabinet(frame, along, across) {
+    addBox(frame, [0.74, 0.78, 0.2], [along, 0.72, across], COLOR.red);
+    addBox(frame, [0.6, 0.92, 0.17], [along, 0.72, across], COLOR.red);
+    for (const face of [-0.12, 0.12]) addBox(frame, [0.2, 0.2, 0.04], [along, 0.74, across + face], 0xd8322c);
+  }
+
+  /** Build the long floating pontoon below the bank: dark mesh decking, black railings, cleats, tall blue-black piles and its way down. */
+  function addLayByPontoon() {
+    const { centre, halfWidth, access } = world.LOCK_ISLAND_PONTOON;
+    const deck = frameBetween(centre[0], centre[1], 0.6);
+    const { length } = deck;
+    const landward = -halfWidth + 0.09;
+    addBox(deck, [length, 0.08, halfWidth * 2 - 0.3], [length / 2, -0.04, 0], COLOR.mesh);
+    for (const side of [-1, 1]) addBox(deck, [length, 0.2, 0.16], [length / 2, -0.09, side * (halfWidth - 0.08)], COLOR.greyTimber);
+    for (const end of [0.05, length - 0.05]) addBox(deck, [0.1, 0.2, halfWidth * 2], [end, -0.09, 0], COLOR.greyTimber);
+    for (let along = 1.25; along < length; along += 1.25) addBox(deck, [0.035, 0.012, halfWidth * 2 - 0.3], [along, 0.005, 0], COLOR.dark);
+    for (let along = 0; along < length - 2; along += length / 9) addBox(deck, [length / 9 - 0.9, 0.7, halfWidth * 2 - 0.25], [along + length / 18, -0.5, 0], COLOR.float);
+
+    const landing = deck.length - 1.6;
+    for (let from = 0.2; from < landing - 2; from += 8.3) addRailing(deck, [[from, 0, landward], [Math.min(from + 8.15, landing - 1), 0, landward]], COLOR.dark, { heights: [0.52, 1.02], spacing: 2.05, radius: 0.026 });
+    for (const along of [6.4, 21.5, 36.5]) addLifebuoyCabinet(deck, along, landward + 0.02);
+    addBox(deck, [0.55, 0.42, 0.03], [23.2, 0.8, landward + 0.04], COLOR.white);
+    addBox(deck, [0.47, 0.1, 0.04], [23.2, 0.86, landward + 0.045], COLOR.red);
+    for (let along = 2.5; along < length; along += 5.7) {
+      addBox(deck, [0.07, 0.12, 0.07], [along, 0.05, halfWidth - 0.24], COLOR.dark);
+      addBox(deck, [0.3, 0.05, 0.07], [along, 0.13, halfWidth - 0.24], COLOR.dark);
+    }
+    for (const along of [3.6, 17.9, 32.2, 46.5]) {
+      const across = -halfWidth - 0.24;
+      addRod(deck, [along, -2.6, across], [along, 2.85, across], 0.21, COLOR.pile, 14);
+      addRod(deck, [along, 2.85, across], [along, 3.2, across], 0.225, COLOR.white, 14);
+      addRod(deck, [along, 3.2, across], [along, 3.45, across], 0.24, COLOR.white, 14, 0.01);
+      for (const side of [-1, 1]) addRod(deck, [along + side * 0.62, -0.06, -halfWidth], [along + side * 0.24, -0.06, across - 0.26], 0.05, COLOR.steel, 4);
+      addRod(deck, [along - 0.26, -0.06, across - 0.26], [along + 0.26, -0.06, across - 0.26], 0.05, COLOR.steel, 4);
+    }
+
+    const way = frameBetween(access[0], access[1], 0);
+    const [head, foot] = [[-0.1, GROUND + 0.3], [way.length, 0.68]];
+    addBox(way, [0.7, 0.5, 1.4], [-0.35, GROUND, 0], COLOR.concrete);
+    addBox(way, [0.4, 0.3, 1.4], [-0.85, GROUND, 0], COLOR.concrete);
+    props.push({ geometry: beamBetween(way.at(head[0], head[1], 0), way.at(foot[0], foot[1], 0), 1.15, 0.09), color: COLOR.mesh });
+    for (const side of [-0.57, 0.57]) {
+      props.push({ geometry: beamBetween(way.at(head[0], head[1] - 0.05, side), way.at(foot[0], foot[1] - 0.05, side), 0.08, 0.22), color: COLOR.steel });
+      addRailing(way, [[head[0], head[1], side], [foot[0], foot[1], side]], COLOR.dark, { spacing: 1.7 });
     }
   }
 
@@ -626,6 +731,8 @@ WeirPool.createLockIslands = () => {
   addGround();
   addLocks();
   addRiverWall();
+  addMooringTimbers();
+  addLayByPontoon();
   addGarden();
   addSpurHut();
   addRollers();

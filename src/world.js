@@ -39,7 +39,14 @@ WeirPool.world = (() => {
   const upperWater = toPoints(MAP_DATA.upperWater);
   const locks = MAP_DATA.locks.map(toPoints);
   const weir = toPoints(MAP_DATA.weir);
-  const piers = MAP_DATA.piers.map(toPoints);
+
+  /**
+   * The long pontoon off the lock island's river edge, and the short railed way down to it from the bank.
+   * OpenStreetMap traces the pontoon's outline; the centre line follows its landward edge.
+   */
+  const LOCK_ISLAND_PONTOON = { centre: [[-371.7, -220.6], [-331.9, -189]], halfWidth: 0.95, access: [[-329.7, -194.1], [-332.4, -190]] };
+  const isLockIslandPontoon = (pier) => closestOnPolyline(...LOCK_ISLAND_PONTOON.centre[0], pier).distance < 1.2;
+  const piers = MAP_DATA.piers.map(toPoints).map((pier) => (isLockIslandPontoon(pier) ? LOCK_ISLAND_PONTOON.centre : pier));
 
   const SLIPWAY = { top: [-405.7, -126], bottom: [-387, -151.2], width: 6, topHeight: LEVELS.ground, bottomHeight: -0.9 };
 
@@ -52,6 +59,9 @@ WeirPool.world = (() => {
     profile: [[-9.5, -1.1], [-5.2, 0], [5.9, 2.95], [7.9, 2.95], [12.4, LEVELS.upper], [17, 1]],
   };
   const LOCK_ISLANDS = createLockIslands();
+
+  /** The low, grassy stretch of the lock island's river edge, and how far off it a row of mooring timbers stands. */
+  const LOCK_ISLAND_BANK = { edge: outlineBetween(tidalWater, [-387.7, -236.8], [-297, -167.1]), timbersOut: 0.9, timberWidth: 0.36 };
   const CRUISERS_AT_LOCKS = [
     { x: -268.6, z: -149.6, angle: Math.atan2(-0.907, -0.421), length: 7.6, level: LEVELS.lock, style: 1 },
     { x: -215.5, z: -127.3, angle: Math.atan2(-0.9, -0.43), length: 7, level: LEVELS.upper, style: 2 },
@@ -59,6 +69,7 @@ WeirPool.world = (() => {
 
   const WHARF_GANGWAY = createWharfGangway();
   const BOATHOUSE_GANGWAY = createBoathouseGangway();
+  const ISLAND_GANGWAY = createIslandGangway();
   const MIN_MOORING_RUN = 8;
 
   const WAVES = [
@@ -93,6 +104,20 @@ WeirPool.world = (() => {
     const levelShare = 0.6;
     const pile = [lerp(corner[0], pontoon[0], levelShare), lerp(corner[1], pontoon[1], levelShare)];
     return { foot, corner, pile, pontoon, height: 3.9 };
+  }
+
+  /**
+   * Describe the raised walkway beside the suspension footbridge: a ramp up from the natural island, a
+   * level span high enough to drive the lifeboat under, then a slope down to the pontoon.
+   * @returns {{ground: number[], bank: number[], gate: number[], pile: number[], pontoon: number[], foot: number[][], height: number}}
+   *   Map positions of the ramp's start, the bank, the gate and the top of the slope, both on piles, and the
+   *   pontoon; the line of the slope's foot, which is too low to pass under; and the height of the level span.
+   */
+  function createIslandGangway() {
+    const [pontoon, pile, gate, bank] = toPoints(MAP_DATA.islandGangway);
+    const lowFrom = 0.27;
+    const foot = [[lerp(pile[0], pontoon[0], lowFrom), lerp(pile[1], pontoon[1], lowFrom)], pontoon];
+    return { ground: [-124.9, -60.9], bank, gate, pile, pontoon, foot, height: 3.5 };
   }
 
   /** Extend the tidal water into the point of the launch lock's mitre gate, which the map leaves out. */
@@ -134,9 +159,14 @@ WeirPool.world = (() => {
     };
   }
 
+  /** Test whether a point lies on the low, unwalled stretch of the lock island's river edge. */
+  function isLockIslandBank(x, z) {
+    return closestOnPolyline(x, z, LOCK_ISLAND_BANK.edge).distance < 0.05;
+  }
+
   /** Test whether a point lies on the walled edge of the man-made lock islands. */
   function isLockIslandEdge(x, z) {
-    return Object.values(LOCK_ISLANDS).some((outline) => closestOnPolyline(x, z, [...outline, outline[0]]).distance < 0.05);
+    return !isLockIslandBank(x, z) && Object.values(LOCK_ISLANDS).some((outline) => closestOnPolyline(x, z, [...outline, outline[0]]).distance < 0.05);
   }
 
   /** Find the world position of a point on the rollers from metres upstream and metres south of their origin. */
@@ -280,14 +310,14 @@ WeirPool.world = (() => {
   /** Points along a moored boat's centre line, from stern to bow. */
   const hullPoints = ({ x, z, angle, length }) => [-0.45, -0.22, 0, 0.22, 0.45].map((t) => [x + Math.sin(angle) * length * t, z + Math.cos(angle) * length * t]);
 
-  /** Test whether a boat lies alongside its pontoon, clear of the others, the Wharf gangway and boats already moored. */
+  /** Test whether a boat lies alongside its pontoon, clear of the others, the raised gangways and boats already moored. */
   function isMooringFree(boat, pontoon, boats) {
-    const gangway = [WHARF_GANGWAY.corner, WHARF_GANGWAY.pontoon];
+    const gangways = [[WHARF_GANGWAY.corner, WHARF_GANGWAY.pontoon], [ISLAND_GANGWAY.bank, ISLAND_GANGWAY.pile, ISLAND_GANGWAY.pontoon]];
     return hullPoints(boat).every(
       ([x, z]) =>
         closestOnPolyline(x, z, pontoon).distance < 3.8 &&
         piers.every((pier) => closestOnPolyline(x, z, pier).distance > 2.1) &&
-        closestOnPolyline(x, z, gangway).distance > 3 &&
+        gangways.every((gangway) => closestOnPolyline(x, z, gangway).distance > 3) &&
         boats.every((other) => hullPoints(other).every(([ox, oz]) => Math.hypot(ox - x, oz - z) > 2.4)),
     );
   }
@@ -385,16 +415,21 @@ WeirPool.world = (() => {
       tracePath(context, pier, 1);
       context.stroke();
     }
-    for (const sloping of [[WHARF_GANGWAY.pile, WHARF_GANGWAY.pontoon], BOATHOUSE_GANGWAY.foot]) {
+    for (const sloping of [[WHARF_GANGWAY.pile, WHARF_GANGWAY.pontoon], BOATHOUSE_GANGWAY.foot, ISLAND_GANGWAY.foot]) {
       tracePath(context, sloping, 1);
       context.stroke();
     }
+    context.fillStyle = "#000";
+    for (const [x, z] of [ISLAND_GANGWAY.gate, ISLAND_GANGWAY.pile]) context.fillRect(x - bounds.minX - 0.8, z - bounds.minZ - 0.8, 1.6, 1.6);
     for (const boat of mooredBoats) {
       const dx = (Math.sin(boat.angle) * boat.length) / 2;
       const dz = (Math.cos(boat.angle) * boat.length) / 2;
       tracePath(context, [[boat.x - dx, boat.z - dz], [boat.x + dx, boat.z + dz]], 1);
       context.stroke();
     }
+    context.lineWidth = LOCK_ISLAND_BANK.timbersOut * 2 + LOCK_ISLAND_BANK.timberWidth;
+    tracePath(context, LOCK_ISLAND_BANK.edge, 1);
+    context.stroke();
     context.lineWidth = 7;
     tracePath(context, weir, 1);
     context.stroke();
@@ -501,8 +536,11 @@ WeirPool.world = (() => {
     ferryForeshore,
     ROLLERS,
     LOCK_ISLANDS,
+    LOCK_ISLAND_BANK,
+    LOCK_ISLAND_PONTOON,
     WHARF_GANGWAY,
     BOATHOUSE_GANGWAY,
+    ISLAND_GANGWAY,
     WAVES,
     bounds,
     width,
@@ -522,6 +560,7 @@ WeirPool.world = (() => {
     isOnSlipway,
     isOnRollers,
     isLockIslandEdge,
+    isLockIslandBank,
     rollerPoint,
     rollerOutline,
     ferrySlipPosition,

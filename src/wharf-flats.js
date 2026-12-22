@@ -12,7 +12,7 @@ WeirPool.SLIPWAY_GROUNDS = {
 };
 
 /**
- * Build the four blocks of flats, the lifeboat station within one of them, and the quays, beds and river wall between.
+ * Build the three blocks of flats, the lifeboat station within one of them, and the quays, beds and river wall between.
  * @returns {THREE.Group} Static scenery, merged by material.
  */
 WeirPool.createWharfFlats = () => {
@@ -49,10 +49,6 @@ WeirPool.createWharfFlats = () => {
     {
       origin: [-404.5, -140.8], right: [-0.592, -0.806], width: 23.3, terrace: 5.6, body: [1.4, 21.8], depth: 74, frontage: "garages", bay: "prow",
       tiers: [[9, -1], [17.5, 1], [26, -1]], penthouse: "wings", wings: [[-7.3, 1.6, 57.5, 74.4, 5, -1], [21.6, 30.5, 57.6, 74.4, 5, 1]],
-    },
-    {
-      origin: [-447.7, -168.7], right: [-0.589, -0.808], width: 10.5, terrace: 5.6, body: [0.3, 10.3], depth: 43, frontage: "windows", bay: "prow",
-      tiers: [[9, -1], [17, 1]], penthouse: "", wings: [[-1.2, 5, 28, 43, 5, -1], [10.3, 21.4, 28.5, 40.7, 4, 0], [21.4, 31, 25.7, 40.7, 5, 1]],
     },
   ];
 
