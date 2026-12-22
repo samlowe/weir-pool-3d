@@ -1,4 +1,4 @@
-/* Built structures: weir gates, sluice, footbridges, pontoons, moored boats, locks and buildings. */
+/* Built structures: weir gates, sluice, footbridges, pontoons, moored boats and buildings. */
 WeirPool.createStructures = () => {
   const { world, util } = WeirPool;
   const { LEVELS } = world;
@@ -687,19 +687,6 @@ WeirPool.createStructures = () => {
     addStructure(walkPolyline(hamBank, 21, 9).flatMap((spot, i) => narrowboatParts(spot, hullColors[i % 3])));
   }
 
-  /** Build lock gates with balance beams, and the lock-keeper's bollards. */
-  function addLockGates() {
-    const parts = [];
-    for (const gate of MAP_DATA.lockGates.map(toPoints)) {
-      for (let i = 1; i < gate.length; i++) {
-        const frame = frameBetween(gate[i - 1], gate[i]);
-        parts.push({ geometry: framedBox(frame, 0.4, 4.6, frame.length, 0, 1, frame.length / 2), color: 0x3a332b });
-        parts.push({ geometry: framedBox(frame, 0.35, 0.35, frame.length + 3, 0, 3.6, frame.length / 2 + (i === 1 ? -1.5 : 1.5)), color: COLORS.white });
-      }
-    }
-    addStructure(parts);
-  }
-
   /**
    * Paint a tiling facade of windows on brick or render: one tile is one bay by one storey.
    * Modern facades get tall balcony doors and a floor band in place of sash windows.
@@ -911,7 +898,6 @@ WeirPool.createStructures = () => {
   addWharfGangway();
   addPromenade();
   addMooredBoats();
-  addLockGates();
   addBuildings();
   return group;
 };

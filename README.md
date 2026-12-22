@@ -43,6 +43,7 @@ adapting to your machine.
 - `src/wharf.js`, `src/wharf-boathouse.js`: the Wharf restaurant, its terrace and river wall, and the timber boathouse next door
 - `src/wharf-flats.js`: the terraced flats and paved quays around the Wharf and the lifeboat slipway
 - `src/riverside-flats.js`: the flats upstream of the Anglers, with their garden and river wall
+- `src/lock-islands.js`, `src/lock-keepers.js`: the man-made island and its locks, gates and gardens, the boat rollers, and the lock-keeper's building
 - `src/dynamics.js`, `src/cameras.js`, `src/audio.js`, `src/main.js`: handling, autopilot, views, sound and the frame loop
 - `src/touch.js`: the steering and throttle sliders for touch screens
 - `src/map-data.js`: generated from OpenStreetMap by `tools/build_map_data.py`

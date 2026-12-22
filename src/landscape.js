@@ -18,8 +18,8 @@ WeirPool.createLandscape = () => {
     upper: [[1.1, LEVELS.ground + 0.05], [0.5, 2.5], [-0.1, 2.05], [-0.7, 1.6], [-1.4, 0.9]],
   };
 
-  /** Tell whether a stretch of bank passes the lifeboat slipway, where it must be cut finely to end neatly. */
-  const isNearSlipway = (ax, az, bx, bz) => [0, 0.25, 0.5, 0.75, 1].some((t) => world.isOnSlipway(lerp(ax, bx, t), lerp(az, bz, t), 6));
+  /** Tell whether a stretch of bank passes the lifeboat slipway or the boat rollers, where it must be cut finely to end neatly. */
+  const isNearSlipway = (ax, az, bx, bz) => [0, 0.25, 0.5, 0.75, 1].some((t) => [world.isOnSlipway, world.isOnRollers].some((isOn, i) => isOn(lerp(ax, bx, t), lerp(az, bz, t), i ? 1.5 : 6)));
 
   const ANGLERS_CAR_PARK = [[-195, 90], [-179, 90], [-179, 112], [-195, 112]];
   const stationYard = extendLine([world.SLIPWAY.top, world.SLIPWAY.bottom], 13).slice(0, 2);
@@ -44,7 +44,8 @@ WeirPool.createLandscape = () => {
         const [mx, mz] = [(x0 + x1) / 2, (z0 + z1) / 2];
         const onEdge = mx < bounds.minX + 1 || mx > bounds.maxX - 1 || mz < bounds.minZ + 1 || mz > bounds.maxZ - 1;
         const isFerryKerb = util.closestOnPolyline(mx, mz, world.FERRY_SLIP.shore).distance < 0.05;
-        const kind = onEdge || isFerryKerb || world.isOnSlipway(mx, mz, 0.4) || isWater(mx + outX * 1.2, mz + outZ * 1.2) ? "open" : isWalledAt(i) ? "wall" : "earth";
+        const isIslandEdge = world.isLockIslandEdge(mx, mz);
+        const kind = onEdge || isFerryKerb || world.isOnSlipway(mx, mz, 0.4) || (world.isOnRollers(mx, mz, 0.15) && !isIslandEdge) || isWater(mx + outX * 1.2, mz + outZ * 1.2) ? "open" : isWalledAt(i) || isIslandEdge ? "wall" : "earth";
         steps.push({ x0, z0, x1, z1, outX, outZ, kind, along, length: length / count });
         along += length / count;
       }
@@ -108,7 +109,7 @@ WeirPool.createLandscape = () => {
       fillAll([ANGLERS_CAR_PARK]);
 
       context.globalCompositeOperation = "destination-out";
-      fillAll([...waters, world.ferryForeshore]);
+      fillAll([...waters, world.ferryForeshore, world.rollerOutline(0, 12)]);
       stroke(world.weir, "#000", 2);
       context.lineCap = "butt";
       stroke([world.SLIPWAY.top, world.SLIPWAY.bottom], "#000", world.SLIPWAY.width);
@@ -400,6 +401,7 @@ WeirPool.createLandscape = () => {
     for (const wood of woods) draw(wood, "#0f0", 0.5, true);
     for (const water of waters) draw(water, "#f00", 3, true);
     draw(world.ferryForeshore, "#f00", 1.5, true);
+    for (const ground of [...Object.values(world.LOCK_ISLANDS), world.rollerOutline(-6, 14)]) draw(ground, "#f00", 1.5, true);
     for (const building of MAP_DATA.buildings) draw(toPoints(building.points), "#f00", 5, true);
     draw(WeirPool.RIVERSIDE_GARDEN, "#f00", 1, true);
     for (const ground of Object.values(WeirPool.SLIPWAY_GROUNDS)) draw(ground, "#f00", 2, true);
@@ -473,12 +475,13 @@ WeirPool.createLandscape = () => {
         }
       }
     }
-    return plants.filter(({ species, x, z }) => species !== "willow" || (!isNearBridge(x, z) && !isWater(x, z)));
+    const isCrowdingRollers = ({ species, x, z }) => world.isOnRollers(x, z, species === "willow" ? 6 : 1.8);
+    return plants.filter((plant) => !isCrowdingRollers(plant) && (plant.species !== "willow" || (!isNearCrossing(plant.x, plant.z) && !isWater(plant.x, plant.z))));
   }
 
-  /** Tell whether a point is close enough to a footbridge for a tree to foul it. */
-  function isNearBridge(x, z) {
-    return [MAP_DATA.suspensionBridge, MAP_DATA.girderBridge].some((bridge) => util.closestOnPolyline(x, z, toPoints(bridge)).distance < 9);
+  /** Tell whether a point is close enough to a footbridge or lock gate for a tree to foul it. */
+  function isNearCrossing(x, z) {
+    return [MAP_DATA.suspensionBridge, MAP_DATA.girderBridge, ...MAP_DATA.lockGates].some((bridge) => util.closestOnPolyline(x, z, toPoints(bridge)).distance < 9);
   }
 
   /** Draw plants as instanced meshes, grouped by species and map cell so that unseen cells are skipped. */
@@ -498,7 +501,7 @@ WeirPool.createLandscape = () => {
       const kind = species[members[0].species];
       const mesh = new THREE.InstancedMesh(kind.model, material, members.length);
       members.forEach((plant, i) => {
-        const height = lerp(...kind.height, random());
+        const height = plant.height ?? lerp(...kind.height, random());
         const girth = height * (0.85 + random() * 0.35);
         turn.setFromAxisAngle(up, random() * Math.PI * 2);
         mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(plant.x, plant.y, plant.z), turn, new THREE.Vector3(girth, height, girth)));
@@ -520,7 +523,7 @@ WeirPool.createLandscape = () => {
       shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", bothSidesLit);
     };
     const map = createPlantingMap();
-    addPlants([...placeTrees(map), ...placeBankPlants(map)], createSpecies(), foliage);
+    addPlants([...placeTrees(map), ...placeBankPlants(map), ...WeirPool.lockIslandPlants()], createSpecies(), foliage);
   }
 
   addGround();

@@ -21,6 +21,7 @@ TIDAL_WATER = "506027492"
 UPPER_WATER = "605903183"
 LAUNCH_LOCK = "605903188"
 BARGE_LOCK = "605903184"
+SKIFF_LOCK = "605903196"
 WEIR = "26455777"
 SUSPENSION_BRIDGE = "45406094"
 GIRDER_BRIDGE = "363151027"
@@ -46,6 +47,8 @@ LANDMARKS = {
     "813719185": "admiralHouse",
     "813719186": "regattaHouse",
     "813719187": "fairwaterHouse",
+    "47836801": "lockKeepers",
+    "1411621614": "lockHut",
 }
 
 
@@ -131,7 +134,7 @@ def main(source, destination):
         "bounds": BOUNDS,
         "tidalWater": flat(polygon(TIDAL_WATER)),
         "upperWater": flat(polygon(UPPER_WATER)),
-        "locks": [flat(polygon(LAUNCH_LOCK)), flat(polygon(BARGE_LOCK))],
+        "locks": [flat(polygon(LAUNCH_LOCK)), flat(polygon(BARGE_LOCK)), flat(polygon(SKIFF_LOCK))],
         "weir": flat(ways[WEIR][0]),
         "suspensionBridge": flat(ways[SUSPENSION_BRIDGE][0]),
         "girderBridge": flat(ways[GIRDER_BRIDGE][0]),

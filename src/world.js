@@ -35,13 +35,27 @@ WeirPool.world = (() => {
   const FERRY_INLAND_SAMPLES = sampleInlandEdge();
   const ferryForeshore = [...FERRY_SLIP.shore, ...FERRY_INLAND_LINE.slice(1, -1).reverse()];
 
-  const tidalWater = followFerryKerb(toPoints(MAP_DATA.tidalWater));
+  const tidalWater = reachLaunchGate(followFerryKerb(toPoints(MAP_DATA.tidalWater)));
   const upperWater = toPoints(MAP_DATA.upperWater);
   const locks = MAP_DATA.locks.map(toPoints);
   const weir = toPoints(MAP_DATA.weir);
   const piers = MAP_DATA.piers.map(toPoints);
 
   const SLIPWAY = { top: [-405.7, -126], bottom: [-387, -151.2], width: 6, topHeight: LEVELS.ground, bottomHeight: -0.9 };
+
+  /**
+   * The boat rollers between the two lock islands. The origin is the tidal end of their northern edge, along runs
+   * upstream and across runs south. The profile lists [along, height] from the tidal toe, over the crest, to the upper river.
+   */
+  const ROLLERS = {
+    origin: [-219.1, -108.6], direction: [0.997, -0.078], width: 10, wallWidth: 0.4, awashFrom: -6.5,
+    profile: [[-9.5, -1.1], [-5.2, 0], [5.9, 2.95], [7.9, 2.95], [12.4, LEVELS.upper], [17, 1]],
+  };
+  const LOCK_ISLANDS = createLockIslands();
+  const CRUISERS_AT_LOCKS = [
+    { x: -268.6, z: -149.6, angle: Math.atan2(-0.907, -0.421), length: 7.6, level: LEVELS.lock, style: 1 },
+    { x: -215.5, z: -127.3, angle: Math.atan2(-0.9, -0.43), length: 7, level: LEVELS.upper, style: 2 },
+  ];
 
   const WHARF_GANGWAY = createWharfGangway();
   const BOATHOUSE_GANGWAY = createBoathouseGangway();
@@ -79,6 +93,70 @@ WeirPool.world = (() => {
     const levelShare = 0.6;
     const pile = [lerp(corner[0], pontoon[0], levelShare), lerp(corner[1], pontoon[1], levelShare)];
     return { foot, corner, pile, pontoon, height: 3.9 };
+  }
+
+  /** Extend the tidal water into the point of the launch lock's mitre gate, which the map leaves out. */
+  function reachLaunchGate(water) {
+    const isSame = ([ax, az], [bx, bz]) => Math.hypot(ax - bx, az - bz) < 0.1;
+    const ends = [water[water.length - 1], water[0]];
+    const gate = MAP_DATA.lockGates.map(toPoints).find((points) => points.length === 3 && ends.every((end) => isSame(end, points[0]) || isSame(end, points[2])));
+    return [...water, gate[1]];
+  }
+
+  /** List a closed outline's corners from one map position forward to another. */
+  function outlineBetween(outline, from, to) {
+    const nearest = ([px, pz]) => outline.reduce((best, [x, z], i) => (Math.hypot(x - px, z - pz) < Math.hypot(outline[best][0] - px, outline[best][1] - pz) ? i : best), 0);
+    const [first, last] = [nearest(from), nearest(to)];
+    const count = ((last - first + outline.length) % outline.length) + 1;
+    return Array.from({ length: count }, (_, i) => outline[(first + i) % outline.length]);
+  }
+
+  /**
+   * Outline the man-made ground around the locks, which is walled all round.
+   * @returns {{main: number[][], spur: number[][], rollerSpur: number[][]}} The island between the barge and launch locks,
+   *   the spur between the launch and skiff locks, and the one between the skiff lock and the rollers.
+   */
+  function createLockIslands() {
+    const [launch, barge] = locks;
+    return {
+      main: [
+        ...outlineBetween(tidalWater, [-385.9, -264.9], [-284.5, -160.2]),
+        ...outlineBetween(launch, [-284.5, -160.2], [-234.2, -137]).slice(1, -1),
+        ...outlineBetween(upperWater, [-234.2, -137], [-229.8, -152.9]),
+        ...outlineBetween(barge, [-385.9, -264.9], [-229.8, -152.9]).slice(1, -1).reverse(),
+      ],
+      spur: [
+        ...outlineBetween(tidalWater, [-287.7, -153.7], [-260.6, -136.4]),
+        ...outlineBetween(upperWater, [-245.5, -129.5], [-237.5, -130.2]),
+        ...outlineBetween(launch, [-237.5, -130.2], [-287.7, -153.7]).slice(1, -1),
+      ],
+      rollerSpur: [...outlineBetween(tidalWater, [-261.1, -134.8], [-219.1, -108.6]), ...outlineBetween(upperWater, [-213, -109.1], [-246, -128])],
+    };
+  }
+
+  /** Test whether a point lies on the walled edge of the man-made lock islands. */
+  function isLockIslandEdge(x, z) {
+    return Object.values(LOCK_ISLANDS).some((outline) => closestOnPolyline(x, z, [...outline, outline[0]]).distance < 0.05);
+  }
+
+  /** Find the world position of a point on the rollers from metres upstream and metres south of their origin. */
+  function rollerPoint(along, across) {
+    const { origin, direction: [dx, dz] } = ROLLERS;
+    return [origin[0] + dx * along - dz * across, origin[1] + dz * along + dx * across];
+  }
+
+  /** Outline the rollers and their flanking walls between two distances along them. */
+  function rollerOutline(from, to) {
+    const { width: span, wallWidth } = ROLLERS;
+    return [[from, -wallWidth], [to, -wallWidth], [to, span + wallWidth], [from, span + wallWidth]].map(([along, across]) => rollerPoint(along, across));
+  }
+
+  /** Test whether a point lies on the rollers, or within a margin of them. */
+  function isOnRollers(x, z, margin = 0) {
+    const { origin, direction: [dx, dz], profile, width: span } = ROLLERS;
+    const along = (x - origin[0]) * dx + (z - origin[1]) * dz;
+    const across = (z - origin[1]) * dx - (x - origin[0]) * dz;
+    return along > profile[0][0] - margin && along < profile[profile.length - 1][0] + margin && across > -margin && across < span + margin;
   }
 
   /** Redraw the mapped water's edge along the foreshore's kerb. */
@@ -238,7 +316,7 @@ WeirPool.world = (() => {
         }
       }
     }
-    return boats;
+    return [...boats, ...CRUISERS_AT_LOCKS];
   }
 
   const mooredBoats = placeMooredBoats();
@@ -323,6 +401,9 @@ WeirPool.world = (() => {
     context.lineWidth = 4.6;
     tracePath(context, farBridgeSupport(), 1);
     context.stroke();
+    context.fillStyle = "#000";
+    tracePath(context, rollerOutline(ROLLERS.awashFrom, 0), 1);
+    context.fill();
     context.strokeStyle = "#fff";
     context.lineWidth = FERRY_SLIP.halfWidth.bottom * 2 - 1;
     tracePath(context, ferrySlipMouth(), 1);
@@ -418,6 +499,8 @@ WeirPool.world = (() => {
     SLIPWAY,
     FERRY_SLIP,
     ferryForeshore,
+    ROLLERS,
+    LOCK_ISLANDS,
     WHARF_GANGWAY,
     BOATHOUSE_GANGWAY,
     WAVES,
@@ -437,6 +520,10 @@ WeirPool.world = (() => {
     createWaterMask,
     slipwayPosition,
     isOnSlipway,
+    isOnRollers,
+    isLockIslandEdge,
+    rollerPoint,
+    rollerOutline,
     ferrySlipPosition,
     ferryForeshoreHeight,
     clearance,
