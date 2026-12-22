@@ -1,0 +1,61 @@
+{
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "WebFetch(domain:*)",
+      "Bash(isort:*)",
+      "Bash(ruff format:*)",
+      "Bash(ruff check:*)",
+      "Bash(pytest:*)",
+      "Bash(.venv/bin/pytest:*)",
+      "Bash(grep:*)",
+      "Bash(git log:*)",
+      "Bash(wc:*)",
+      "Bash(pyright:*)",
+      "Bash(.venv/bin/pyright:*)",
+      "Bash(make test:*)",
+      "Bash(uv run pyright:*)",
+      "Bash(npm run format:*)",
+      "WebFetch(domain:cursor.com)",
+      "Bash(./lfc.sh:*)",
+      "Bash(npm test)",
+      "Bash(npm test:*)",
+      "Bash(rg:*)",
+      "Bash(make test-be:*)",
+      "Skill(post-change-think)",
+      "Bash(make test-fe:*)",
+      "Bash(fd:*)",
+      "Bash(stratacode:*)",
+      "Bash(node --test test:*)",
+      "Bash(mv:*)",
+      "Bash(uv run ruff:*)",
+      "Bash(uv run pytest:*)"
+    ],
+    "deny": [
+      "Read(.env)",
+      "Read(.env.local)"
+    ],
+    "ask": [],
+    "blockReadsOutsideWorkingDirectories": true,
+    "blockWritessOutsideWorkingDirectories": true,
+    "additionalDirectories": [
+      "/tmp/claude-1000",
+      "/tmp",
+      "/home/sol/personal-git/stratacode",
+      "/home/sol/personal-git/stratacode/stratakit",
+      "/home/sol/personal-git/stratacode/stratakit/.cache",
+      "/home/sol/personal-git/stratacode/stratakit/.cache/llms",
+      "/home/sol/personal-git/stratacode/stratakit/.cache/webtool",
+      "/home/sol/personal-git/pat/.agents/skills",
+      "/home/sol/personal-git/pat/.claude/skills",
+      "/home/sol/.agents/skills",
+      "/home/sol/.claude/skills",
+      "/home/sol/.local/bin",
+      "/home/sol/.local/share/uv/tools",
+      "/home/sol/.local/share/uv/tools/stratacode/bin",
+      "/home/sol/.stratacode",
+      "/home/sol/.ddgs",
+      "/home/sol/.cache"
+    ]
+  }
+}

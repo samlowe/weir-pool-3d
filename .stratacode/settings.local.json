@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "WebFetch(domain:*)",
+      "Bash(gh api:*)",
+      "Skill(*)",
+      "Bash(make test:*)",
+      "Bash(/usr/bin/python3 /home/sol/.agents/skills/agent-collab/collab.py:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}
