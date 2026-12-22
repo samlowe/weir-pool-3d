@@ -1,0 +1,291 @@
+:root {
+  --ink: #0d2230;
+  --panel: rgb(13 34 48 / 0.72);
+  --text: #f3f7f8;
+  --accent: #ff5a1f;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html,
+body {
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+body {
+  background: #a9bfcb;
+  color: var(--text);
+  font:
+    15px/1.4 system-ui,
+    sans-serif;
+}
+
+#scene {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+}
+
+#loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  color: var(--ink);
+  font-size: 1.4rem;
+}
+
+#instruments,
+#map,
+#controls {
+  position: fixed;
+  background: var(--panel);
+  border-radius: 6px;
+}
+
+#instruments {
+  right: 16px;
+  bottom: 16px;
+  padding: 10px 16px;
+  text-align: right;
+}
+
+#readout {
+  font-size: 1.1rem;
+}
+
+#speed {
+  font-size: 3.2rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+#map {
+  top: 16px;
+  right: 16px;
+  width: 234px;
+  height: 177px;
+}
+
+#controls {
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: min(640px, calc(100vw - 260px));
+  padding: 10px 12px;
+}
+
+#keys {
+  flex-basis: 100%;
+  font-size: 0.8rem;
+}
+
+kbd {
+  margin-right: 2px;
+  padding: 0 5px;
+  border: 1px solid rgb(255 255 255 / 0.4);
+  border-radius: 3px;
+  font: inherit;
+}
+
+button,
+select {
+  min-height: 34px;
+  padding: 4px 12px;
+  border: 1px solid rgb(255 255 255 / 0.35);
+  border-radius: 4px;
+  background: var(--ink);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover,
+select:hover {
+  border-color: #fff;
+}
+
+button:focus-visible,
+select:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button[aria-pressed="true"] {
+  background: #b93a0a;
+}
+
+#credit {
+  position: fixed;
+  top: 6px;
+  left: 8px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 0.7rem;
+}
+
+#credit a {
+  color: inherit;
+}
+
+#touch,
+#hide,
+#show {
+  display: none;
+}
+
+.compact #keys,
+.compact #controls label {
+  display: none;
+}
+
+.compact #controls {
+  top: calc(34px + env(safe-area-inset-top));
+  bottom: auto;
+  left: calc(8px + env(safe-area-inset-left));
+  max-width: calc(100vw - 150px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  padding: 6px;
+}
+
+.compact #map {
+  top: calc(34px + env(safe-area-inset-top));
+  right: calc(8px + env(safe-area-inset-right));
+  width: 124px;
+  height: 94px;
+}
+
+.compact #instruments {
+  right: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  padding: 6px 12px;
+  text-align: center;
+  transform: translateX(50%);
+}
+
+.compact #speed {
+  font-size: 2rem;
+}
+
+.compact #driver {
+  font-size: 0.75rem;
+}
+
+body.touch {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body.touch #credit {
+  top: calc(6px + env(safe-area-inset-top));
+  left: calc(8px + env(safe-area-inset-left));
+}
+
+body.touch button,
+body.touch select {
+  min-height: 44px;
+}
+
+body.touch #hide {
+  display: block;
+}
+
+body.touch #map {
+  top: calc(8px + env(safe-area-inset-top));
+}
+
+body.touch #instruments {
+  top: calc(108px + env(safe-area-inset-top));
+  right: calc(8px + env(safe-area-inset-right));
+  bottom: auto;
+  width: 124px;
+  padding: 4px 6px;
+  transform: none;
+}
+
+body.touch #touch {
+  display: contents;
+}
+
+#steering,
+#throttle {
+  --knob: 60px;
+  --value: 0;
+
+  position: fixed;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid rgb(255 255 255 / 0.35);
+  border-radius: 40px;
+  background: var(--panel);
+  color: rgb(255 255 255 / 0.7);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#steering {
+  left: calc(14px + env(safe-area-inset-left));
+  width: min(210px, 54vw);
+  height: 72px;
+  padding: 0 14px;
+}
+
+#throttle {
+  right: calc(14px + env(safe-area-inset-right));
+  flex-direction: column;
+  width: 72px;
+  height: clamp(150px, 40dvh, 200px);
+  padding: 12px 0;
+}
+
+.knob {
+  position: absolute;
+  top: calc(50% - var(--knob) / 2);
+  left: calc(50% - var(--knob) / 2);
+  width: var(--knob);
+  height: var(--knob);
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #b93a0a;
+  pointer-events: none;
+}
+
+#steering .knob {
+  translate: calc(var(--value) * (min(210px, 54vw) - 2px - var(--knob)) / 2) 0;
+}
+
+#throttle .knob {
+  translate: 0 calc(var(--value) * (clamp(150px, 40dvh, 200px) - 2px - var(--knob)) / -2);
+}
+
+body.touch.clean #show {
+  display: block;
+  position: fixed;
+  top: calc(8px + env(safe-area-inset-top));
+  right: calc(8px + env(safe-area-inset-right));
+  background: var(--panel);
+}
+
+.clean #instruments,
+.clean #map,
+.clean #controls,
+.clean #touch {
+  display: none !important;
+}

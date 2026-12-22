@@ -1,0 +1,447 @@
+/* The map: water levels, the navigable-water distance field, and wave heights. */
+WeirPool.world = (() => {
+  const { clamp, lerp, smoothstep, toPoints, pointInPolygon, closestOnPolyline, walkPolyline, seededRandom } = WeirPool.util;
+
+  const LEVELS = { tidal: 0, lock: 0.9, upper: 2, ground: 2.7 };
+  const bounds = MAP_DATA.bounds;
+  const width = bounds.maxX - bounds.minX;
+  const depth = bounds.maxZ - bounds.minZ;
+
+  /**
+   * The public slipway at the end of Ferry Road and the low foreshore it crosses beside the footbridge.
+   * The centre line follows OpenStreetMap, carried on under water, as [x, z, height]. The shore is the
+   * line of the low kerb, from the Boathouse quay round the bridge tower to the next river wall. The
+   * inland edge is where the foreshore meets level ground, as [x, z, height of the slope's top]: a
+   * height below ground level leaves the rest to a retaining wall.
+   */
+  const FERRY_SLIP = {
+    centre: [[-171.8, 22.8, 2.3], [-168.6, 19.9, 1.95], [-155.2, 6, -0.02], [-151.9, 2.1, -0.7]],
+    halfWidth: { top: 1.9, bottom: 2.6 },
+    kerbHeight: 0.62,
+    shore: [
+      [-179.8, 1.6], [-175, -2.9], [-155.2, 6], [-151.2, 8], [-144.3, 10.7], [-143.4, 12.4], [-145.6, 18.4],
+      [-139.6, 21], [-137, 17.4], [-127.6, 22.8], [-129.7, 26.5],
+    ],
+    inland: [
+      [-179.8, 1.6, 1.45], [-174.2, 5.8, 1.45], [-176.4, 8.7, 2], [-179.1, 10.4, 2.7], [-182.7, 14.5, 2.7], [-175, 20.7, 2.2],
+      [-178.6, 25.3, 2.35], [-186, 29.3, 2.7], [-183.5, 34.3, 2.7], [-174.5, 30.4, 2.7], [-166.5, 28.2, 2.7],
+      [-158, 29.5, 1.9], [-150, 31.5, 1.9], [-142, 32.5, 2.7], [-133, 31, 2.7], [-129.7, 26.5, 1.2],
+    ],
+    gangwayLanding: { x: -143.4, z: 24.2, inland: [-147, 33], height: 2.62, radius: 1.4, reach: 6.5 },
+    bridgeFoot: [-170.1, 24.6],
+  };
+  const FERRY_SLIP_LINE = FERRY_SLIP.centre.map(([x, z]) => [x, z]);
+  const FERRY_INLAND_LINE = FERRY_SLIP.inland.map(([x, z]) => [x, z]);
+  const FERRY_INLAND_SAMPLES = sampleInlandEdge();
+  const ferryForeshore = [...FERRY_SLIP.shore, ...FERRY_INLAND_LINE.slice(1, -1).reverse()];
+
+  const tidalWater = followFerryKerb(toPoints(MAP_DATA.tidalWater));
+  const upperWater = toPoints(MAP_DATA.upperWater);
+  const locks = MAP_DATA.locks.map(toPoints);
+  const weir = toPoints(MAP_DATA.weir);
+  const piers = MAP_DATA.piers.map(toPoints);
+
+  const SLIPWAY = { top: [-405.7, -126], bottom: [-387, -151.2], width: 6, topHeight: LEVELS.ground, bottomHeight: -0.9 };
+
+  const WHARF_GANGWAY = createWharfGangway();
+  const BOATHOUSE_GANGWAY = createBoathouseGangway();
+  const MIN_MOORING_RUN = 8;
+
+  const WAVES = [
+    { x: 0.62, z: 0.31, speed: 1.9, height: 0.018 },
+    { x: -0.35, z: 0.78, speed: 2.3, height: 0.014 },
+    { x: 1.25, z: -0.72, speed: 3.1, height: 0.009 },
+    { x: 0.21, z: 1.71, speed: 3.7, height: 0.007 },
+  ];
+
+  /**
+   * Describe the Boathouse's gangway: level from the quay for most of its length, so that the lifeboat
+   * can pass beneath, then a slope down to the pontoon.
+   * @returns {{length: number, levelTo: number, foot: number[][]}} Metres from the quay to the pontoon
+   *   and to the top of the slope, and the line of its foot, which is too low to pass under.
+   */
+  function createBoathouseGangway() {
+    const [pontoon, quay] = toPoints(MAP_DATA.boathouseGangway);
+    const length = Math.hypot(pontoon[0] - quay[0], pontoon[1] - quay[1]);
+    const lowFrom = 14.7 / length;
+    return { length, levelTo: 12.6, foot: [[lerp(quay[0], pontoon[0], lowFrom), lerp(quay[1], pontoon[1], lowFrom)], pontoon] };
+  }
+
+  /**
+   * Describe the raised gangway from the Wharf quay to its pontoon: a ramp up along the quay, a level
+   * span high enough to drive the lifeboat under, then a slope down to the pontoon.
+   * @returns {{foot: number[], corner: number[], pile: number[], pontoon: number[], height: number}}
+   *   Map positions of each bend, and the height of the level span.
+   */
+  function createWharfGangway() {
+    const points = toPoints(MAP_DATA.wharfGangway);
+    const [pontoon, corner, foot] = [points[0], points[points.length - 2], points[points.length - 1]];
+    const levelShare = 0.6;
+    const pile = [lerp(corner[0], pontoon[0], levelShare), lerp(corner[1], pontoon[1], levelShare)];
+    return { foot, corner, pile, pontoon, height: 3.9 };
+  }
+
+  /** Redraw the mapped water's edge along the foreshore's kerb. */
+  function followFerryKerb(water) {
+    const [first, last] = [FERRY_SLIP.shore[FERRY_SLIP.shore.length - 1], FERRY_SLIP.shore[0]];
+    const indexOf = ([px, pz]) => water.findIndex(([x, z]) => Math.hypot(x - px, z - pz) < 0.1);
+    return [...water.slice(0, indexOf(first)), ...FERRY_SLIP.shore.slice().reverse(), ...water.slice(indexOf(last) + 1)];
+  }
+
+  /** Sample the foreshore's inland edge about every two metres as [x, z, height]. */
+  function sampleInlandEdge() {
+    return FERRY_SLIP.inland.slice(1).flatMap(([bx, bz, bh], i) => {
+      const [ax, az, ah] = FERRY_SLIP.inland[i];
+      const count = Math.ceil(Math.hypot(bx - ax, bz - az) / 2);
+      return Array.from({ length: count + 1 }, (_, k) => [lerp(ax, bx, k / count), lerp(az, bz, k / count), lerp(ah, bh, k / count)]);
+    });
+  }
+
+  /**
+   * Locate a point relative to the Ferry Road slipway.
+   * @returns {{distance: number, along: number, length: number, halfWidth: number, height: number}} Metres
+   *   from the centre line and down from the top, the whole length, and the slip's half width and height there.
+   */
+  function ferrySlipPosition(x, z) {
+    const { centre, halfWidth } = FERRY_SLIP;
+    const { distance, along } = closestOnPolyline(x, z, FERRY_SLIP_LINE);
+    let [travelled, height] = [0, centre[0][2]];
+    for (let i = 1; i < centre.length; i++) {
+      const run = Math.hypot(centre[i][0] - centre[i - 1][0], centre[i][1] - centre[i - 1][1]);
+      if (along >= travelled) height = lerp(centre[i - 1][2], centre[i][2], clamp((along - travelled) / run, 0, 1));
+      travelled += run;
+    }
+    return { distance, along, length: travelled, halfWidth: lerp(halfWidth.top, halfWidth.bottom, along / travelled), height };
+  }
+
+  /**
+   * Height of the ground on the Ferry Road foreshore, slipway included.
+   * It falls away sharply beyond the kerb line, and carries on under level ground behind the retaining walls.
+   */
+  function ferryForeshoreHeight(x, z) {
+    const { shore, kerbHeight, gangwayLanding } = FERRY_SLIP;
+    const isAfloat = pointInPolygon(x, z, tidalWater);
+    const toShore = closestOnPolyline(x, z, shore).distance * (isAfloat ? -1 : 1);
+    const toInland = closestOnPolyline(x, z, FERRY_INLAND_LINE).distance;
+    let [weights, heights] = [0, 0];
+    for (const [sx, sz, height] of FERRY_INLAND_SAMPLES) {
+      const weight = 1 / ((sx - x) ** 2 + (sz - z) ** 2 + 0.3) ** 2;
+      weights += weight;
+      heights += weight * height;
+    }
+    const slope = clamp(toShore, 0, 1e3) / (Math.max(toShore, 0) + toInland + 1e-3);
+    const bumps = (Math.sin(x * 1.1 + z * 0.4) + Math.sin(z * 1.4 - x * 0.5)) * 0.16 * slope * (1 - slope);
+    const bank = lerp(kerbHeight, heights / weights, slope) + bumps;
+    const besideLanding = closestOnPolyline(x, z, [[gangwayLanding.x, gangwayLanding.z], gangwayLanding.inland]).distance;
+    const mound = lerp(bank, Math.max(bank, gangwayLanding.height), 1 - smoothstep(gangwayLanding.radius, gangwayLanding.reach, besideLanding));
+    const ground = lerp(-1.3, mound, smoothstep(-0.1, 0.45, toShore));
+    const slip = ferrySlipPosition(x, z);
+    return Math.min(LEVELS.ground - 0.03, lerp(slip.height, ground, smoothstep(slip.halfWidth, slip.halfWidth + 1.7, slip.distance)));
+  }
+
+  /**
+   * Locate a point relative to the lifeboat station's slipway.
+   * @returns {{along: number, across: number, length: number, height: number}} Metres down from the
+   *   top, metres from the centre line, the slipway's length, and the ramp's height at that point.
+   */
+  function slipwayPosition(x, z) {
+    const { top, bottom, topHeight, bottomHeight } = SLIPWAY;
+    const length = Math.hypot(bottom[0] - top[0], bottom[1] - top[1]);
+    const dirX = (bottom[0] - top[0]) / length;
+    const dirZ = (bottom[1] - top[1]) / length;
+    const along = (x - top[0]) * dirX + (z - top[1]) * dirZ;
+    const across = (x - top[0]) * dirZ - (z - top[1]) * dirX;
+    return { along, across, length, height: lerp(topHeight, bottomHeight, clamp(along / length, 0, 1)) };
+  }
+
+  /** Test whether a point lies on the slipway, or within a margin of it. */
+  function isOnSlipway(x, z, margin = 0) {
+    const { along, across, length } = slipwayPosition(x, z);
+    return along > -margin && along < length + margin && Math.abs(across) < SLIPWAY.width / 2 + margin;
+  }
+
+  /** Trace a polygon or polyline onto a map canvas context. */
+  function tracePath(context, points, scale) {
+    context.beginPath();
+    for (const [x, z] of points) context.lineTo((x - bounds.minX) * scale, (z - bounds.minZ) * scale);
+  }
+
+  /** Create a canvas covering the whole map at the given pixels per metre. */
+  function mapCanvas(scale) {
+    const canvas = document.createElement("canvas");
+    canvas.width = width * scale;
+    canvas.height = depth * scale;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    context.fillStyle = "#000";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    return { canvas, context };
+  }
+
+  /** Draw every body of water in white, for cutting holes in the ground. */
+  function createWaterMask() {
+    const scale = 2;
+    const { canvas, context } = mapCanvas(scale);
+    context.fillStyle = context.strokeStyle = "#fff";
+    for (const polygon of [tidalWater, upperWater, ...locks]) {
+      tracePath(context, polygon, scale);
+      context.closePath();
+      context.fill();
+    }
+    tracePath(context, weir, scale);
+    context.lineWidth = 2;
+    context.stroke();
+    tracePath(context, [SLIPWAY.top, SLIPWAY.bottom], scale);
+    context.lineWidth = SLIPWAY.width * scale;
+    context.stroke();
+    tracePath(context, ferrySlipMouth(), scale);
+    context.lineWidth = FERRY_SLIP.halfWidth.bottom * 2 * scale;
+    context.stroke();
+    return canvas;
+  }
+
+  /** Points along a moored boat's centre line, from stern to bow. */
+  const hullPoints = ({ x, z, angle, length }) => [-0.45, -0.22, 0, 0.22, 0.45].map((t) => [x + Math.sin(angle) * length * t, z + Math.cos(angle) * length * t]);
+
+  /** Test whether a boat lies alongside its pontoon, clear of the others, the Wharf gangway and boats already moored. */
+  function isMooringFree(boat, pontoon, boats) {
+    const gangway = [WHARF_GANGWAY.corner, WHARF_GANGWAY.pontoon];
+    return hullPoints(boat).every(
+      ([x, z]) =>
+        closestOnPolyline(x, z, pontoon).distance < 3.8 &&
+        piers.every((pier) => closestOnPolyline(x, z, pier).distance > 2.1) &&
+        closestOnPolyline(x, z, gangway).distance > 3 &&
+        boats.every((other) => hullPoints(other).every(([ox, oz]) => Math.hypot(ox - x, oz - z) > 2.4)),
+    );
+  }
+
+  /** Lay out cruisers moored either side of the two long pontoons. */
+  function placeMooredBoats() {
+    const random = seededRandom(7);
+    const boats = [];
+    for (const pier of piers) {
+      const length = pier.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - pier[i][0], p[1] - pier[i][1]), 0);
+      if (length < 90) continue;
+      for (const side of [-1, 1]) {
+        for (const spot of walkPolyline(pier, 9.5, 6 + random() * 3)) {
+          if (random() < 0.22 || spot.runLength < MIN_MOORING_RUN) continue;
+          const boatLength = 5.5 + random() * 3;
+          const offset = side * (2.6 + (boatLength - 5.5) * 0.12);
+          const boat = {
+            x: spot.x + Math.cos(spot.angle) * offset,
+            z: spot.z - Math.sin(spot.angle) * offset,
+            angle: spot.angle + (random() < 0.5 ? Math.PI : 0),
+            length: boatLength,
+            level: LEVELS.tidal,
+            style: Math.floor(random() * 4),
+          };
+          if (isMooringFree(boat, pier, boats)) boats.push(boat);
+        }
+      }
+    }
+    return boats;
+  }
+
+  const mooredBoats = placeMooredBoats();
+
+  /** One-dimensional squared distance transform (Felzenszwalb and Huttenlocher). */
+  function distancePass(values, start, stride, count, scratch) {
+    const { line, sites, edges } = scratch;
+    for (let i = 0; i < count; i++) line[i] = values[start + i * stride];
+    let last = 0;
+    sites[0] = 0;
+    edges[0] = -Infinity;
+    edges[1] = Infinity;
+    for (let q = 1; q < count; q++) {
+      let crossing;
+      do {
+        const p = sites[last];
+        crossing = (line[q] + q * q - (line[p] + p * p)) / (2 * (q - p));
+      } while (crossing <= edges[last] && --last >= 0);
+      last++;
+      sites[last] = q;
+      edges[last] = crossing;
+      edges[last + 1] = Infinity;
+    }
+    last = 0;
+    for (let q = 0; q < count; q++) {
+      while (edges[last + 1] < q) last++;
+      values[start + q * stride] = (q - sites[last]) ** 2 + line[sites[last]];
+    }
+  }
+
+  /** Distance from every cell to the nearest cell accepted by a test. */
+  function distanceTo(test, columns, rows) {
+    const values = new Float64Array(columns * rows);
+    for (let i = 0; i < values.length; i++) values[i] = test(i) ? 0 : 1e9;
+    const size = Math.max(columns, rows) + 1;
+    const scratch = { line: new Float64Array(size), sites: new Int32Array(size), edges: new Float64Array(size + 1) };
+    for (let c = 0; c < columns; c++) distancePass(values, c, columns, rows, scratch);
+    for (let r = 0; r < rows; r++) distancePass(values, r * columns, 1, columns, scratch);
+    return values;
+  }
+
+  /** Outline the tower and trestle that carry the suspension footbridge near the far bank; the near tower stands on the kerb. */
+  function farBridgeSupport() {
+    const [[ax, az], [bx, bz]] = toPoints(MAP_DATA.suspensionBridge);
+    const length = Math.hypot(bx - ax, bz - az);
+    const at = (along) => [lerp(ax, bx, along / length), lerp(az, bz, along / length)];
+    return [at(length - 14), at(length)];
+  }
+
+  /** The centre line of the Ferry Road slip where it is shallow enough for a boat to nose up to it. */
+  function ferrySlipMouth() {
+    const [, bend, waterline, bottom] = FERRY_SLIP_LINE;
+    const reach = 0.08;
+    return [[lerp(waterline[0], bend[0], reach), lerp(waterline[1], bend[1], reach)], waterline, bottom];
+  }
+
+  /** Build a signed field: metres of open water around each cell, negative on land. */
+  function createClearanceField() {
+    const { canvas, context } = mapCanvas(1);
+    context.fillStyle = "#fff";
+    tracePath(context, tidalWater, 1);
+    context.fill();
+    context.strokeStyle = "#000";
+    context.lineWidth = 2.4;
+    for (const pier of piers) {
+      tracePath(context, pier, 1);
+      context.stroke();
+    }
+    for (const sloping of [[WHARF_GANGWAY.pile, WHARF_GANGWAY.pontoon], BOATHOUSE_GANGWAY.foot]) {
+      tracePath(context, sloping, 1);
+      context.stroke();
+    }
+    for (const boat of mooredBoats) {
+      const dx = (Math.sin(boat.angle) * boat.length) / 2;
+      const dz = (Math.cos(boat.angle) * boat.length) / 2;
+      tracePath(context, [[boat.x - dx, boat.z - dz], [boat.x + dx, boat.z + dz]], 1);
+      context.stroke();
+    }
+    context.lineWidth = 7;
+    tracePath(context, weir, 1);
+    context.stroke();
+    context.lineWidth = 4.6;
+    tracePath(context, farBridgeSupport(), 1);
+    context.stroke();
+    context.strokeStyle = "#fff";
+    context.lineWidth = FERRY_SLIP.halfWidth.bottom * 2 - 1;
+    tracePath(context, ferrySlipMouth(), 1);
+    context.stroke();
+
+    const { width: columns, height: rows } = canvas;
+    const pixels = context.getImageData(0, 0, columns, rows).data;
+    const toLand = distanceTo((i) => pixels[i * 4] < 128, columns, rows);
+    const toWater = distanceTo((i) => pixels[i * 4] >= 128, columns, rows);
+    const values = new Float32Array(columns * rows);
+    for (let i = 0; i < values.length; i++) values[i] = Math.sqrt(toLand[i]) - Math.sqrt(toWater[i]);
+    return { values, columns, rows };
+  }
+
+  const field = createClearanceField();
+
+  /** Metres of open tidal water around a point; negative on land or inside an obstacle. */
+  function clearance(x, z) {
+    const u = clamp(x - bounds.minX - 0.5, 0, field.columns - 1.001);
+    const v = clamp(z - bounds.minZ - 0.5, 0, field.rows - 1.001);
+    const c = Math.floor(u);
+    const r = Math.floor(v);
+    const i = r * field.columns + c;
+    const top = lerp(field.values[i], field.values[i + 1], u - c);
+    const bottom = lerp(field.values[i + field.columns], field.values[i + field.columns + 1], u - c);
+    return lerp(top, bottom, v - r);
+  }
+
+  /** Unit direction in which open water clearance increases fastest. */
+  function clearanceDirection(x, z) {
+    const dx = clearance(x + 1, z) - clearance(x - 1, z);
+    const dz = clearance(x, z + 1) - clearance(x, z - 1);
+    const length = Math.hypot(dx, dz) || 1;
+    return { x: dx / length, z: dz / length };
+  }
+
+  const weirLength = closestOnPolyline(...weir[weir.length - 1], weir).along;
+
+  /** How hard the weir discharges at a distance along it: gates and the sluice run strongest. */
+  function weirStrength(along) {
+    const spillway = 1 - smoothstep(98, 106, along);
+    const gates = smoothstep(98, 106, along) * (1 - smoothstep(weirLength - 46, weirLength - 38, along));
+    const sluice = smoothstep(weirLength - 38, weirLength - 22, along);
+    return spillway * 0.62 + gates * 0.85 + sluice;
+  }
+
+  /**
+   * Describe the turbulence the weir causes at a point.
+   * @returns {{foam: number, chop: number, flowX: number, flowZ: number}} White water amount,
+   *   wave height multiplier and surface current in metres per second.
+   */
+  function turbulence(x, z) {
+    const { distance, along, dirX, dirZ } = closestOnPolyline(x, z, weir);
+    const strength = weirStrength(along);
+    const streaks = 0.5 + 0.5 * Math.sin(along * 0.33 + Math.sin(along * 0.11) * 2.4);
+    const reach = 5 + strength * (7 + 17 * streaks);
+    const foam = strength * Math.exp(-((distance / reach) ** 1.5)) * 1.25;
+    const near = Math.exp(-distance / 34);
+    return {
+      foam: clamp(foam, 0, 1),
+      chop: 1 + near * 3.6 * (0.45 + strength * 0.55),
+      flowX: lerp(-0.42, -dirZ * 2.6 * (0.4 + strength), near),
+      flowZ: lerp(-0.2, dirX * 2.6 * (0.4 + strength), near),
+    };
+  }
+
+  /** Bake turbulence into a coarse grid shared by the water shader and the boat physics. */
+  function createTurbulenceField() {
+    const area = { minX: -480, minZ: -340, width: 624, depth: 472, cell: 2 };
+    const columns = area.width / area.cell;
+    const rows = area.depth / area.cell;
+    const values = new Float32Array(columns * rows * 4);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < columns; c++) {
+        const t = turbulence(area.minX + (c + 0.5) * area.cell, area.minZ + (r + 0.5) * area.cell);
+        values.set([t.foam, t.chop, t.flowX, t.flowZ], (r * columns + c) * 4);
+      }
+    }
+    return { ...area, columns, rows, values };
+  }
+
+  const turbulenceField = createTurbulenceField();
+
+  /** Height of the tidal water surface, matching the vertex shader in water.js. */
+  function waveHeight(x, z, time, chop) {
+    let height = 0;
+    for (const wave of WAVES) height += Math.sin(x * wave.x + z * wave.z + time * wave.speed) * wave.height;
+    return height * chop;
+  }
+
+  return {
+    LEVELS,
+    SLIPWAY,
+    FERRY_SLIP,
+    ferryForeshore,
+    WHARF_GANGWAY,
+    BOATHOUSE_GANGWAY,
+    WAVES,
+    bounds,
+    width,
+    depth,
+    tidalWater,
+    upperWater,
+    locks,
+    weir,
+    weirLength,
+    weirStrength,
+    piers,
+    mooredBoats,
+    field,
+    turbulenceField,
+    createWaterMask,
+    slipwayPosition,
+    isOnSlipway,
+    ferrySlipPosition,
+    ferryForeshoreHeight,
+    clearance,
+    clearanceDirection,
+    turbulence,
+    waveHeight,
+  };
+})();

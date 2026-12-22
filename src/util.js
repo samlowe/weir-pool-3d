@@ -1,0 +1,161 @@
+/* Shared helpers: maths, seeded randomness, canvas textures and geometry merging. */
+window.WeirPool = window.WeirPool || {};
+
+WeirPool.util = (() => {
+  /** Create a repeatable random number generator returning values in [0, 1). */
+  function seededRandom(seed) {
+    let state = seed >>> 0;
+    return () => {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = state;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /** Clamp a value between two limits. */
+  const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+
+  /** Linear interpolation. */
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  /** Hermite step from 0 to 1 between two edges. */
+  function smoothstep(edge0, edge1, value) {
+    const t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+
+  /** Wrap an angle into the range -PI to PI. */
+  const wrapAngle = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
+
+  /** Convert a flat [x, z, x, z] list into [x, z] pairs. */
+  function toPoints(flat) {
+    const points = [];
+    for (let i = 0; i < flat.length; i += 2) points.push([flat[i], flat[i + 1]]);
+    return points;
+  }
+
+  /** Test whether a point lies inside a polygon of [x, z] pairs. */
+  function pointInPolygon(x, z, polygon) {
+    let inside = false;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      const [xi, zi] = polygon[i];
+      const [xj, zj] = polygon[j];
+      if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+
+  /**
+   * Find the closest point on a polyline.
+   * @returns {{distance: number, along: number, dirX: number, dirZ: number}} Distance from the
+   *   line, metres travelled along it, and the unit direction of the closest segment.
+   */
+  function closestOnPolyline(x, z, points) {
+    const best = { distance: Infinity, along: 0, dirX: 1, dirZ: 0 };
+    let travelled = 0;
+    for (let i = 1; i < points.length; i++) {
+      const [ax, az] = points[i - 1];
+      const dx = points[i][0] - ax;
+      const dz = points[i][1] - az;
+      const length = Math.hypot(dx, dz) || 1e-6;
+      const t = clamp(((x - ax) * dx + (z - az) * dz) / (length * length), 0, 1);
+      const distance = Math.hypot(x - ax - dx * t, z - az - dz * t);
+      if (distance < best.distance) {
+        Object.assign(best, { distance, along: travelled + t * length, dirX: dx / length, dirZ: dz / length });
+      }
+      travelled += length;
+    }
+    return best;
+  }
+
+  /**
+   * Walk along a polyline at regular spacing.
+   * @returns {Array<{x: number, z: number, angle: number, runLength: number}>} Evenly spaced samples,
+   *   with the rotation about Y that turns +Z to face along the line, and the length of the straight
+   *   run each sample lies on.
+   */
+  function walkPolyline(points, spacing, offset = 0) {
+    const samples = [];
+    let next = offset;
+    let travelled = 0;
+    for (let i = 1; i < points.length; i++) {
+      const [ax, az] = points[i - 1];
+      const dx = points[i][0] - ax;
+      const dz = points[i][1] - az;
+      const length = Math.hypot(dx, dz);
+      while (next <= travelled + length) {
+        const t = (next - travelled) / length;
+        samples.push({ x: ax + dx * t, z: az + dz * t, angle: Math.atan2(dx, dz), runLength: length });
+        next += spacing;
+      }
+      travelled += length;
+    }
+    return samples;
+  }
+
+  /** Draw onto a new canvas and wrap it as a colour texture. */
+  function canvasTexture(width, height, draw, { repeat = false, color = true } = {}) {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    draw(canvas.getContext("2d"), width, height);
+    const texture = new THREE.CanvasTexture(canvas);
+    if (color) texture.colorSpace = THREE.SRGBColorSpace;
+    if (repeat) texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.anisotropy = 8;
+    return texture;
+  }
+
+  /** Merge geometries into one, applying an optional colour to each part's vertices. */
+  function mergeParts(parts) {
+    const sources = parts.map(({ geometry }) => (geometry.index ? geometry.toNonIndexed() : geometry));
+    const count = sources.reduce((sum, source) => sum + source.attributes.position.count, 0);
+    const arrays = { position: new Float32Array(count * 3), normal: new Float32Array(count * 3), uv: new Float32Array(count * 2), color: new Float32Array(count * 3) };
+    const tint = new THREE.Color();
+    let start = 0;
+    sources.forEach(({ attributes }, part) => {
+      const vertices = attributes.position.count;
+      for (const name of ["position", "normal", "uv"]) {
+        if (attributes[name]) arrays[name].set(attributes[name].array, start * attributes[name].itemSize);
+      }
+      tint.set(parts[part].color ?? 0xffffff);
+      for (let i = start; i < start + vertices; i++) arrays.color.set([tint.r, tint.g, tint.b], i * 3);
+      start += vertices;
+    });
+    const merged = new THREE.BufferGeometry();
+    for (const [name, array] of Object.entries(arrays)) merged.setAttribute(name, new THREE.BufferAttribute(array, name === "uv" ? 2 : 3));
+    return merged;
+  }
+
+  /** Create a box geometry centred on a position, optionally rotated about Y. */
+  function boxAt(width, height, depth, x, y, z, angle = 0) {
+    return new THREE.BoxGeometry(width, height, depth).rotateY(angle).translate(x, y, z);
+  }
+
+  /** Create a cylinder geometry running between two points. */
+  function rodBetween(start, end, radius, sides = 6, endRadius = radius) {
+    const from = new THREE.Vector3(...start);
+    const axis = new THREE.Vector3(...end).sub(from);
+    const geometry = new THREE.CylinderGeometry(endRadius, radius, axis.length(), sides);
+    const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.clone().normalize());
+    return geometry.applyQuaternion(turn).translate(from.x + axis.x / 2, from.y + axis.y / 2, from.z + axis.z / 2);
+  }
+
+  return {
+    seededRandom,
+    clamp,
+    lerp,
+    smoothstep,
+    wrapAngle,
+    toPoints,
+    pointInPolygon,
+    closestOnPolyline,
+    walkPolyline,
+    canvasTexture,
+    mergeParts,
+    boxAt,
+    rodBetween,
+  };
+})();

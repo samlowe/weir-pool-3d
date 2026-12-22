@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Teddington Weir Pool: D class lifeboat</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <canvas id="scene" aria-label="3D view of an inshore lifeboat on Teddington weir pool"></canvas>
+    <p id="loading">Launching…</p>
+
+    <section id="instruments" aria-label="Boat instruments">
+      <p id="readout"><span id="speed">0</span> knots</p>
+      <p id="driver">Autopilot, full speed</p>
+    </section>
+
+    <canvas id="map" width="468" height="354" aria-label="Map of the river with the boat's position"></canvas>
+
+    <nav id="controls" aria-label="Controls">
+      <label for="view">View</label>
+      <select id="view"></select>
+      <button id="next" type="button">Next view</button>
+      <button id="autopilot" type="button" aria-pressed="true">Autopilot: on</button>
+      <button id="sound" type="button" aria-pressed="false">Sound: off</button>
+      <button id="hide" type="button">Hide panels</button>
+      <p id="keys">
+        <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows drive · <kbd>C</kbd> next view · <kbd>1</kbd>–<kbd>0</kbd> <kbd>-</kbd> <kbd>=</kbd> pick a view · <kbd>P</kbd> autopilot · <kbd>R</kbd> reset ·
+        <kbd>M</kbd> sound · <kbd>Space</kbd> pause · <kbd>H</kbd> hide this
+      </p>
+    </nav>
+
+    <div id="touch">
+      <div id="steering" role="slider" aria-label="Steering" aria-orientation="horizontal" aria-valuemin="-100" aria-valuemax="100">
+        <span aria-hidden="true">◀</span><span aria-hidden="true">▶</span><span class="knob"></span>
+      </div>
+      <div id="throttle" role="slider" aria-label="Throttle" aria-orientation="vertical" aria-valuemin="-100" aria-valuemax="100">
+        <span aria-hidden="true">▲</span><span aria-hidden="true">▼</span><span class="knob"></span>
+      </div>
+    </div>
+
+    <button id="show" type="button">Show panels</button>
+
+    <p id="credit">Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · Unofficial, not RNLI</p>
+
+    <script src="vendor/three.min.js"></script>
+    <script src="src/map-data.js"></script>
+    <script src="src/util.js"></script>
+    <script src="src/people.js"></script>
+    <script src="src/world.js"></script>
+    <script src="src/sky.js"></script>
+    <script src="src/water.js"></script>
+    <script src="src/spray.js"></script>
+    <script src="src/lifeboat.js"></script>
+    <script src="src/structures.js"></script>
+    <script src="src/slipway.js"></script>
+    <script src="src/ferry-road.js"></script>
+    <script src="src/ferry-slipway.js"></script>
+    <script src="src/wharf.js"></script>
+    <script src="src/wharf-boathouse.js"></script>
+    <script src="src/wharf-flats.js"></script>
+    <script src="src/riverside-flats.js"></script>
+    <script src="src/landscape.js"></script>
+    <script src="src/dynamics.js"></script>
+    <script src="src/cameras.js"></script>
+    <script src="src/audio.js"></script>
+    <script src="src/touch.js"></script>
+    <script src="src/main.js"></script>
+  </body>
+</html>
