@@ -2,7 +2,19 @@
 WeirPool.createFerrySlipway = () => {
   const { world, util } = WeirPool;
   const { LEVELS, FERRY_SLIP, ferryForeshore, ferrySlipPosition, ferryForeshoreHeight } = world;
-  const { mergeParts, boxAt, rodBetween, canvasTexture, seededRandom, lerp, clamp, toPoints, pointInPolygon, closestOnPolyline, walkPolyline } = util;
+  const {
+    mergeParts,
+    boxAt,
+    rodBetween,
+    canvasTexture,
+    seededRandom,
+    lerp,
+    clamp,
+    toPoints,
+    pointInPolygon,
+    closestOnPolyline,
+    walkPolyline,
+  } = util;
 
   const COLORS = {
     kerb: 0x6f6a5a,
@@ -28,9 +40,24 @@ WeirPool.createFerrySlipway = () => {
   const group = new THREE.Group();
   const boundary = [...ferryForeshore, ferryForeshore[0]];
   const slipLine = FERRY_SLIP.centre.map(([x, z]) => [x, z]);
-  const footpaths = MAP_DATA.paths.filter(({ road }) => !road).map(({ points }) => toPoints(points)).filter((path) => path.some(([x, z]) => closestOnPolyline(x, z, boundary).distance < 3));
-  const pubLawn = [[-166, 27.5], [-158, 23.5], [-146, 22.5], [-140, 25], [-133, 27], [-133, 32], [-150, 32], [-158, 30]];
-  const PICNIC_TABLES = [[-157.6, 26.6, 0.4], [-147.6, 28.6, -0.5]];
+  const footpaths = MAP_DATA.paths
+    .filter(({ road }) => !road)
+    .map(({ points }) => toPoints(points))
+    .filter((path) => path.some(([x, z]) => closestOnPolyline(x, z, boundary).distance < 3));
+  const pubLawn = [
+    [-166, 27.5],
+    [-158, 23.5],
+    [-146, 22.5],
+    [-140, 25],
+    [-133, 27],
+    [-133, 32],
+    [-150, 32],
+    [-158, 30],
+  ];
+  const PICNIC_TABLES = [
+    [-157.6, 26.6, 0.4],
+    [-147.6, 28.6, -0.5],
+  ];
 
   /** Add one mesh that casts and receives shadows. */
   function addMesh(name, geometry, material) {
@@ -61,7 +88,15 @@ WeirPool.createFerrySlipway = () => {
           const [x, z] = place();
           context.fillStyle = colors[i % colors.length];
           context.beginPath();
-          context.ellipse(x, z, size * (0.4 + random()), size * (0.3 + random() * 0.6), random() * 3, 0, 7);
+          context.ellipse(
+            x,
+            z,
+            size * (0.4 + random()),
+            size * (0.3 + random() * 0.6),
+            random() * 3,
+            0,
+            7,
+          );
           context.fill();
         }
       };
@@ -76,14 +111,23 @@ WeirPool.createFerrySlipway = () => {
       trace(pubLawn);
       context.fill();
       stroke(FERRY_SLIP.shore, "#62583f", 2.2);
-      stroke(FERRY_SLIP.inland.map(([x, z]) => [x, z]), "#6d8442", 1.6);
+      stroke(
+        FERRY_SLIP.inland.map(([x, z]) => [x, z]),
+        "#6d8442",
+        1.6,
+      );
       context.filter = "none";
       for (const path of footpaths) {
         stroke(path, "#8f8567", FOOTPATH_WIDTH + 0.5);
         stroke(path, "#aa9d80", FOOTPATH_WIDTH);
       }
       const roads = MAP_DATA.paths.filter(({ road }) => road).map(({ points }) => toPoints(points));
-      for (const road of roads) if (road.some(([x, z]) => Math.hypot(x + 175.6, z - 27.5) < 1) && !road.some(([x]) => x > -160)) stroke(road, "#74736f", 5.5);
+      for (const road of roads)
+        if (
+          road.some(([x, z]) => Math.hypot(x + 175.6, z - 27.5) < 1) &&
+          !road.some(([x]) => x > -160)
+        )
+          stroke(road, "#74736f", 5.5);
       stroke([[-175.6, 27.5], slipLine[0]], "#74736f", 5);
       paintSlip(context, speckle);
       context.setTransform(1, 0, 0, 1, 0, 0);
@@ -104,7 +148,12 @@ WeirPool.createFerrySlipway = () => {
       const run = Math.hypot(bx - ax, bz - az);
       if (along <= travelled + run || i === slipLine.length - 1) {
         const t = (along - travelled) / run;
-        return { x: lerp(ax, bx, t), z: lerp(az, bz, t), dirX: (bx - ax) / run, dirZ: (bz - az) / run };
+        return {
+          x: lerp(ax, bx, t),
+          z: lerp(az, bz, t),
+          dirX: (bx - ax) / run,
+          dirZ: (bz - az) / run,
+        };
       }
       travelled += run;
     }
@@ -129,12 +178,21 @@ WeirPool.createFerrySlipway = () => {
       for (const along of stops.reverse()) context.lineTo(...acrossSlip(along, right));
       context.fill();
     };
-    const within = (from, to, left = -1, right = 1) => () => acrossSlip(lerp(from, to, random()), lerp(left, right, random()));
+    const within =
+      (from, to, left = -1, right = 1) =>
+      () =>
+        acrossSlip(lerp(from, to, random()), lerp(left, right, random()));
     fillBetween(BROKEN_END - 1, length, -1.05, 1.05, "#998a70");
     speckle(900, ["#a89a80", "#857559", "#b0a48b", "#8d7d62"], 0.12, within(BROKEN_END, 21));
-    for (let step = 0; step < 12; step++) fillBetween(17 + step * 0.35, length, -1.1, 1.1, "rgba(120,117,108,0.2)");
+    for (let step = 0; step < 12; step++)
+      fillBetween(17 + step * 0.35, length, -1.1, 1.1, "rgba(120,117,108,0.2)");
     fillBetween(BROKEN_END - 0.4, 21, 0.72, 1.12, "#a39a86");
-    speckle(260, ["#bdb5a2", "#857b67", "#cbc4b2", "#746b57"], 0.16, within(BROKEN_END - 0.4, 21.5, 0.7, 1.15));
+    speckle(
+      260,
+      ["#bdb5a2", "#857b67", "#cbc4b2", "#746b57"],
+      0.16,
+      within(BROKEN_END - 0.4, 21.5, 0.7, 1.15),
+    );
     speckle(110, ["#b1a792", "#8a8069"], 0.17, within(BROKEN_END, 18, -1.12, -0.9));
     fillBetween(SLAB_END - 0.1, BROKEN_END, -1, 1, "#a89f8c");
     speckle(120, ["#c3bba9", "#8b806b", "#6f6450"], 0.2, within(SLAB_END + 0.1, BROKEN_END + 0.3));
@@ -143,17 +201,29 @@ WeirPool.createFerrySlipway = () => {
     speckle(200, ["#d3cbb9", "#a2977f"], 0.4, within(0, SLAB_END, -0.9, 0.9));
     context.globalAlpha = 1;
     fillBetween(2, 8.6, 0.05, 0.5, "#cfc8b8");
-    for (const [from, to] of [[8.6, 8.66], [4.2, 4.26], [SLAB_END, SLAB_END + 0.14]]) fillBetween(from, to, -1, 1, "#6f6655");
+    for (const [from, to] of [
+      [8.6, 8.66],
+      [4.2, 4.26],
+      [SLAB_END, SLAB_END + 0.14],
+    ])
+      fillBetween(from, to, -1, 1, "#6f6655");
     fillBetween(0, SLAB_END, 0.49, 0.51, "#8f8674");
   }
 
   /** Mesh the foreshore as one unbroken height field that passes beneath the kerb, walls and level ground around it. */
   function addSurface() {
     const [columns, rows] = [AREA.width / CELL, AREA.depth / CELL];
-    const nodes = Array.from({ length: (rows + 1) * (columns + 1) }, (_, i) => [AREA.minX + (i % (columns + 1)) * CELL, AREA.minZ + Math.floor(i / (columns + 1)) * CELL]);
+    const nodes = Array.from({ length: (rows + 1) * (columns + 1) }, (_, i) => [
+      AREA.minX + (i % (columns + 1)) * CELL,
+      AREA.minZ + Math.floor(i / (columns + 1)) * CELL,
+    ]);
     const isWanted = nodes.map(([x, z]) => {
       const slip = ferrySlipPosition(x, z);
-      return pointInPolygon(x, z, ferryForeshore) || closestOnPolyline(x, z, boundary).distance < OVERLAP || slip.distance < slip.halfWidth + OVERLAP;
+      return (
+        pointInPolygon(x, z, ferryForeshore) ||
+        closestOnPolyline(x, z, boundary).distance < OVERLAP ||
+        slip.distance < slip.halfWidth + OVERLAP
+      );
     });
     const [positions, uvs, indices, places] = [[], [], [], new Map()];
     const place = (i) => {
@@ -179,38 +249,80 @@ WeirPool.createFerrySlipway = () => {
     geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
-    addMesh("surface", geometry, new THREE.MeshStandardMaterial({ map: createSurfaceTexture(), roughness: 1, envMapIntensity: 0.4 }));
+    addMesh(
+      "surface",
+      geometry,
+      new THREE.MeshStandardMaterial({
+        map: createSurfaceTexture(),
+        roughness: 1,
+        envMapIntensity: 0.4,
+      }),
+    );
   }
 
   /** Lay the low kerb along the water, leaving the slip's mouth open. */
   function addKerb(parts) {
     const { shore, kerbHeight } = FERRY_SLIP;
     const spacing = 1.2;
-    for (const { x, z, angle } of shore.slice(1).flatMap((end, i) => walkPolyline([shore[i], end], spacing, spacing / 2))) {
+    for (const { x, z, angle } of shore
+      .slice(1)
+      .flatMap((end, i) => walkPolyline([shore[i], end], spacing, spacing / 2))) {
       const slip = ferrySlipPosition(x, z);
       if (slip.distance < slip.halfWidth + 0.5) continue;
       const top = kerbHeight + 0.04 + random() * 0.08;
-      parts.push({ geometry: boxAt(0.5, top - 0.3, spacing + 0.02, x, (top + 0.3) / 2, z, angle), color: new THREE.Color(COLORS.kerb).multiplyScalar(0.85 + random() * 0.25) });
-      parts.push({ geometry: boxAt(0.54, 1.6, spacing + 0.1, x, -0.48, z, angle), color: COLORS.weed });
+      parts.push({
+        geometry: boxAt(0.5, top - 0.3, spacing + 0.02, x, (top + 0.3) / 2, z, angle),
+        color: new THREE.Color(COLORS.kerb).multiplyScalar(0.85 + random() * 0.25),
+      });
+      parts.push({
+        geometry: boxAt(0.54, 1.6, spacing + 0.1, x, -0.48, z, angle),
+        color: COLORS.weed,
+      });
     }
     for (const [x, z] of shore.slice(1, -1)) {
       const slip = ferrySlipPosition(x, z);
-      if (slip.distance > slip.halfWidth + 0.5) parts.push({ geometry: new THREE.CylinderGeometry(0.33, 0.33, 2, 10).translate(x, kerbHeight - 0.84, z), color: COLORS.kerb });
+      if (slip.distance > slip.halfWidth + 0.5)
+        parts.push({
+          geometry: new THREE.CylinderGeometry(0.33, 0.33, 2, 10).translate(
+            x,
+            kerbHeight - 0.84,
+            z,
+          ),
+          color: COLORS.kerb,
+        });
     }
   }
 
   /** Stand thin dark piles in the water either side of the slip's foot, and one by the tower. */
   function addPiles(parts) {
-    for (const [x, z, top] of [[-150.9, 7, 2.9], [-158.6, 3.8, 2.6], [-146.7, 8.9, 2.2]]) {
-      parts.push({ geometry: new THREE.CylinderGeometry(0.13, 0.15, top + 1.6, 7).translate(x, (top - 1.6) / 2, z), color: COLORS.timber });
+    for (const [x, z, top] of [
+      [-150.9, 7, 2.9],
+      [-158.6, 3.8, 2.6],
+      [-146.7, 8.9, 2.2],
+    ]) {
+      parts.push({
+        geometry: new THREE.CylinderGeometry(0.13, 0.15, top + 1.6, 7).translate(
+          x,
+          (top - 1.6) / 2,
+          z,
+        ),
+        color: COLORS.timber,
+      });
     }
   }
 
   /** Turn the blue railing across the head of the slip from the foot of the bridge's ramp. */
   function addSlipHeadRail(parts) {
-    const ends = [1.2, -1.05].map((share) => acrossSlip(-0.4, share)).map(([x, z]) => [x, ferryForeshoreHeight(x, z), z]);
-    for (const [x, y, z] of ends) parts.push({ geometry: boxAt(0.14, 1.5, 0.14, x, y + 0.55, z), color: COLORS.rail });
-    for (const rise of [0.55, 1.1]) parts.push({ geometry: rodBetween(...ends.map(([x, y, z]) => [x, y + rise, z]), 0.045, 5), color: COLORS.rail });
+    const ends = [1.2, -1.05]
+      .map((share) => acrossSlip(-0.4, share))
+      .map(([x, z]) => [x, ferryForeshoreHeight(x, z), z]);
+    for (const [x, y, z] of ends)
+      parts.push({ geometry: boxAt(0.14, 1.5, 0.14, x, y + 0.55, z), color: COLORS.rail });
+    for (const rise of [0.55, 1.1])
+      parts.push({
+        geometry: rodBetween(...ends.map(([x, y, z]) => [x, y + rise, z]), 0.045, 5),
+        color: COLORS.rail,
+      });
   }
 
   /** Put up the blue noticeboard on two posts, facing the river upstream of the tower. */
@@ -218,14 +330,29 @@ WeirPool.createFerrySlipway = () => {
     const [x, z, angle] = [-148, 19.4, 2.5];
     const y = ferryForeshoreHeight(x, z);
     parts.push({ geometry: boxAt(2.3, 0.85, 0.08, x, y + 1.75, z, angle), color: COLORS.board });
-    for (const side of [-0.85, 0.85]) parts.push({ geometry: boxAt(0.12, 2.3, 0.12, x + Math.cos(angle) * side, y + 0.95, z - Math.sin(angle) * side, angle), color: COLORS.timber });
+    for (const side of [-0.85, 0.85])
+      parts.push({
+        geometry: boxAt(
+          0.12,
+          2.3,
+          0.12,
+          x + Math.cos(angle) * side,
+          y + 0.95,
+          z - Math.sin(angle) * side,
+          angle,
+        ),
+        color: COLORS.timber,
+      });
   }
 
   /** Set a picnic table on the pub's grass. */
   function addPicnicTable(parts, x, z, angle) {
     const y = ferryForeshoreHeight(x, z);
     const box = (width, height, depth, along, rise, out) => {
-      parts.push({ geometry: boxAt(width, height, depth, along, rise, out).rotateY(angle).translate(x, y, z), color: COLORS.table });
+      parts.push({
+        geometry: boxAt(width, height, depth, along, rise, out).rotateY(angle).translate(x, y, z),
+        color: COLORS.table,
+      });
     };
     box(1.9, 0.06, 0.75, 0, 0.74, 0);
     for (const side of [-0.72, 0.72]) box(1.9, 0.05, 0.27, 0, 0.45, side);
@@ -239,19 +366,59 @@ WeirPool.createFerrySlipway = () => {
   function addGangway(parts) {
     const { x, z } = FERRY_SLIP.gangwayLanding;
     const angle = Math.atan2(-0.531, 0.847);
-    parts.push({ geometry: boxAt(1.9, 0.12, 2.2, x, LEVELS.ground - 0.02, z, angle), color: COLORS.decking });
-    for (const [across, along] of [[-0.8, -0.9], [0.8, -0.9]]) {
-      const [px, pz] = [x + Math.cos(angle) * across + Math.sin(angle) * along, z - Math.sin(angle) * across + Math.cos(angle) * along];
-      parts.push({ geometry: boxAt(0.16, 1.4, 0.16, px, LEVELS.ground - 0.75, pz, angle), color: COLORS.timber });
+    parts.push({
+      geometry: boxAt(1.9, 0.12, 2.2, x, LEVELS.ground - 0.02, z, angle),
+      color: COLORS.decking,
+    });
+    for (const [across, along] of [
+      [-0.8, -0.9],
+      [0.8, -0.9],
+    ]) {
+      const [px, pz] = [
+        x + Math.cos(angle) * across + Math.sin(angle) * along,
+        z - Math.sin(angle) * across + Math.cos(angle) * along,
+      ];
+      parts.push({
+        geometry: boxAt(0.16, 1.4, 0.16, px, LEVELS.ground - 0.75, pz, angle),
+        color: COLORS.timber,
+      });
     }
-    const [top, foot] = [[-142.7, LEVELS.ground + 0.08, 23], [-139, 0.72, 17.1]];
-    const beside = ([px, y, pz], across, rise) => [px + Math.cos(angle) * across, y + rise, pz - Math.sin(angle) * across];
-    for (const across of [-0.5, -0.3, -0.1, 0.1, 0.3, 0.5]) parts.push({ geometry: rodBetween(beside(top, across, -0.08), beside(foot, across, -0.08), 0.13, 4), color: COLORS.decking });
+    const [top, foot] = [
+      [-142.7, LEVELS.ground + 0.08, 23],
+      [-139, 0.72, 17.1],
+    ];
+    const beside = ([px, y, pz], across, rise) => [
+      px + Math.cos(angle) * across,
+      y + rise,
+      pz - Math.sin(angle) * across,
+    ];
+    for (const across of [-0.5, -0.3, -0.1, 0.1, 0.3, 0.5])
+      parts.push({
+        geometry: rodBetween(beside(top, across, -0.08), beside(foot, across, -0.08), 0.13, 4),
+        color: COLORS.decking,
+      });
     const bays = 6;
     for (const side of [-0.66, 0.66]) {
-      const railPoint = (bay, rise) => beside(top.map((value, axis) => lerp(value, foot[axis], bay / bays)), side, rise);
-      for (const [rise, radius] of [[0, 0.07], [0.55, 0.025], [1.08, 0.045]]) parts.push({ geometry: rodBetween(railPoint(0, rise), railPoint(bays, rise), radius, 5), color: COLORS.white });
-      for (let bay = 0; bay <= bays; bay++) parts.push({ geometry: rodBetween(railPoint(bay, 0), railPoint(bay, 1.08), 0.035, 4), color: COLORS.white });
+      const railPoint = (bay, rise) =>
+        beside(
+          top.map((value, axis) => lerp(value, foot[axis], bay / bays)),
+          side,
+          rise,
+        );
+      for (const [rise, radius] of [
+        [0, 0.07],
+        [0.55, 0.025],
+        [1.08, 0.045],
+      ])
+        parts.push({
+          geometry: rodBetween(railPoint(0, rise), railPoint(bays, rise), radius, 5),
+          color: COLORS.white,
+        });
+      for (let bay = 0; bay <= bays; bay++)
+        parts.push({
+          geometry: rodBetween(railPoint(bay, 0), railPoint(bay, 1.08), 0.035, 4),
+          color: COLORS.white,
+        });
     }
   }
 
@@ -265,26 +432,43 @@ WeirPool.createFerrySlipway = () => {
       const start = inland[i];
       if (!isLow(start) && !isLow(end)) return;
       const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
-      const [x, z, angle] = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2, Math.atan2(end[0] - start[0], end[1] - start[1])];
+      const [x, z, angle] = [
+        (start[0] + end[0]) / 2,
+        (start[1] + end[1]) / 2,
+        Math.atan2(end[0] - start[0], end[1] - start[1]),
+      ];
       const height = 3.8;
       const geometry = new THREE.BoxGeometry(0.36, height, length);
       const { uv } = geometry.attributes;
-      for (let k = 0; k < uv.count; k++) uv.setXY(k, (uv.getX(k) * length) / TILE, (uv.getY(k) * height) / TILE);
+      for (let k = 0; k < uv.count; k++)
+        uv.setXY(k, (uv.getX(k) * length) / TILE, (uv.getY(k) * height) / TILE);
       walls.push({ geometry: geometry.rotateY(angle).translate(x, LEVELS.ground - height / 2, z) });
-      parts.push({ geometry: boxAt(0.46, 0.14, length + 0.3, x, LEVELS.ground + 0.05, z, angle), color: COLORS.coping });
+      parts.push({
+        geometry: boxAt(0.46, 0.14, length + 0.3, x, LEVELS.ground + 0.05, z, angle),
+        color: COLORS.coping,
+      });
     });
-    const brick = canvasTexture(256, 256, (context) => {
-      context.fillStyle = "#8d8678";
-      context.fillRect(0, 0, 256, 256);
-      for (let row = 0; row < 24; row++) {
-        for (let column = 0; column < 9; column++) {
-          const shade = 0.75 + random() * 0.35;
-          context.fillStyle = `rgb(${128 * shade},${106 * shade},${88 * shade})`;
-          context.fillRect(column * 32 - (row % 2) * 16 + 1, row * 10.667 + 1, 30, 8.8);
+    const brick = canvasTexture(
+      256,
+      256,
+      (context) => {
+        context.fillStyle = "#8d8678";
+        context.fillRect(0, 0, 256, 256);
+        for (let row = 0; row < 24; row++) {
+          for (let column = 0; column < 9; column++) {
+            const shade = 0.75 + random() * 0.35;
+            context.fillStyle = `rgb(${128 * shade},${106 * shade},${88 * shade})`;
+            context.fillRect(column * 32 - (row % 2) * 16 + 1, row * 10.667 + 1, 30, 8.8);
+          }
         }
-      }
-    }, { repeat: true });
-    addMesh("walls", mergeParts(walls), new THREE.MeshStandardMaterial({ map: brick, roughness: 0.95, envMapIntensity: 0.5 }));
+      },
+      { repeat: true },
+    );
+    addMesh(
+      "walls",
+      mergeParts(walls),
+      new THREE.MeshStandardMaterial({ map: brick, roughness: 0.95, envMapIntensity: 0.5 }),
+    );
   }
 
   /** Paint two foliage tiles side by side: a leafy bramble spray, and long grass blades. */
@@ -297,16 +481,33 @@ WeirPool.createFerrySlipway = () => {
         const shade = 0.6 + random() * 0.45;
         context.fillStyle = `rgb(${230 * shade},${238 * shade},${205 * shade})`;
         context.beginPath();
-        context.ellipse(tile / 2 + Math.cos(angle) * radius, tile / 2 + Math.sin(angle) * radius, 5 + random() * 7, 3 + random() * 3, random() * 6, 0, 7);
+        context.ellipse(
+          tile / 2 + Math.cos(angle) * radius,
+          tile / 2 + Math.sin(angle) * radius,
+          5 + random() * 7,
+          3 + random() * 3,
+          random() * 6,
+          0,
+          7,
+        );
         context.fill();
       }
       for (let i = 0; i < 70; i++) {
-        const [x, height, shade] = [tile * (1.15 + random() * 0.7), tile * (0.4 + random() * 0.55), 0.6 + random() * 0.45];
+        const [x, height, shade] = [
+          tile * (1.15 + random() * 0.7),
+          tile * (0.4 + random() * 0.55),
+          0.6 + random() * 0.45,
+        ];
         context.strokeStyle = `rgb(${240 * shade},${238 * shade},${195 * shade})`;
         context.lineWidth = 3 + random() * 3;
         context.beginPath();
         context.moveTo(x, tile);
-        context.quadraticCurveTo(x, tile - height * 0.6, clamp(x + (random() - 0.5) * 90, tile + 6, tile * 2 - 6), tile - height);
+        context.quadraticCurveTo(
+          x,
+          tile - height * 0.6,
+          clamp(x + (random() - 0.5) * 90, tile + 6, tile * 2 - 6),
+          tile - height,
+        );
         context.stroke();
       }
     });
@@ -318,8 +519,17 @@ WeirPool.createFerrySlipway = () => {
       const geometry = new THREE.PlaneGeometry(1.2, 1);
       const { uv } = geometry.attributes;
       for (let k = 0; k < 4; k++) uv.setX(k, (tile + 0.01 + uv.getX(k) * 0.98) / 2);
-      geometry.translate(0, 0.42, 0).rotateX(tilt).rotateY((i / tilts.length) * Math.PI * (tile ? 1 : 2));
-      for (let k = 0; k < 4; k++) geometry.attributes.normal.setXYZ(k, geometry.attributes.position.getX(k) * 0.6, 1, geometry.attributes.position.getZ(k) * 0.6);
+      geometry
+        .translate(0, 0.42, 0)
+        .rotateX(tilt)
+        .rotateY((i / tilts.length) * Math.PI * (tile ? 1 : 2));
+      for (let k = 0; k < 4; k++)
+        geometry.attributes.normal.setXYZ(
+          k,
+          geometry.attributes.position.getX(k) * 0.6,
+          1,
+          geometry.attributes.position.getZ(k) * 0.6,
+        );
       return { geometry };
     });
     const merged = mergeParts(cards);
@@ -334,11 +544,18 @@ WeirPool.createFerrySlipway = () => {
       pointInPolygon(x, z, ferryForeshore) &&
       closestOnPolyline(x, z, boundary).distance > radius * 0.55 &&
       slip.distance > slip.halfWidth + 0.35 + radius * 0.6 &&
-      footpaths.every((path) => closestOnPolyline(x, z, path).distance > FOOTPATH_WIDTH / 2 + radius * 0.7) &&
+      footpaths.every(
+        (path) => closestOnPolyline(x, z, path).distance > FOOTPATH_WIDTH / 2 + radius * 0.7,
+      ) &&
       !pointInPolygon(x, z, pubLawn) &&
-      closestOnPolyline(x, z, [[-200.6, 38.8], [-175.6, 27.5], slipLine[0]]).distance > 3 + radius &&
+      closestOnPolyline(x, z, [[-200.6, 38.8], [-175.6, 27.5], slipLine[0]]).distance >
+        3 + radius &&
       Math.hypot(x - FERRY_SLIP.bridgeFoot[0], z - FERRY_SLIP.bridgeFoot[1]) > 3 &&
-      closestOnPolyline(x, z, [[-142.8, 23.2], [-138.9, 17]]).distance > 1.1 + radius * 0.5
+      closestOnPolyline(x, z, [
+        [-142.8, 23.2],
+        [-138.9, 17],
+      ]).distance >
+        1.1 + radius * 0.5
     );
   }
 
@@ -348,29 +565,66 @@ WeirPool.createFerrySlipway = () => {
     for (let x = AREA.minX; x < AREA.minX + AREA.width; x += 0.85) {
       for (let z = AREA.minZ; z < AREA.minZ + AREA.depth; z += 0.85) {
         const [px, pz] = [x + random() * 0.8, z + random() * 0.8];
-        const thicket = Math.sin(px * 0.45 + 1) * Math.cos(pz * 0.5) + Math.sin(px * 0.9 - pz * 0.7) * 0.5;
+        const thicket =
+          Math.sin(px * 0.45 + 1) * Math.cos(pz * 0.5) + Math.sin(px * 0.9 - pz * 0.7) * 0.5;
         const isGrass = random() < 0.62 - 0.45 * thicket;
         const size = isGrass ? 0.45 + random() * 0.65 : 0.7 + random() * (0.6 + 0.4 * thicket);
         if (thicket < -0.45 && random() < 0.55) continue;
-        if (isScrubby(px, pz, size / 2)) plants[isGrass ? "grass" : "bramble"].push({ x: px, z: pz, size, shade: random() });
+        if (isScrubby(px, pz, size / 2))
+          plants[isGrass ? "grass" : "bramble"].push({ x: px, z: pz, size, shade: random() });
       }
     }
-    for (const { x, z } of walkPolyline([[-181.2, 14.4], [-174.6, 19.7]], 0.6)) {
-      for (let layer = 0; layer < 2; layer++) plants.bramble.push({ x: x + random() * 0.6, z: z - 0.1 - random() * 0.5, size: 1.35 + random() * 0.35, shade: random() * 0.4 });
+    for (const { x, z } of walkPolyline(
+      [
+        [-181.2, 14.4],
+        [-174.6, 19.7],
+      ],
+      0.6,
+    )) {
+      for (let layer = 0; layer < 2; layer++)
+        plants.bramble.push({
+          x: x + random() * 0.6,
+          z: z - 0.1 - random() * 0.5,
+          size: 1.35 + random() * 0.35,
+          shade: random() * 0.4,
+        });
     }
-    const material = new THREE.MeshStandardMaterial({ map: createScrubTexture(), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.95, envMapIntensity: 0.6 });
+    const material = new THREE.MeshStandardMaterial({
+      map: createScrubTexture(),
+      alphaTest: 0.4,
+      side: THREE.DoubleSide,
+      roughness: 0.95,
+      envMapIntensity: 0.6,
+    });
     material.onBeforeCompile = (shader) => {
-      const bothSidesLit = THREE.ShaderChunk.normal_fragment_begin.replace("float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;", "float faceDirection = 1.0;");
-      shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", bothSidesLit);
+      const bothSidesLit = THREE.ShaderChunk.normal_fragment_begin.replace(
+        "float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;",
+        "float faceDirection = 1.0;",
+      );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <normal_fragment_begin>",
+        bothSidesLit,
+      );
     };
-    const models = { bramble: plantGeometry(0, [-0.75, -0.55, -0.8, -0.6, -0.7]), grass: plantGeometry(1, [0, 0, 0]) };
+    const models = {
+      bramble: plantGeometry(0, [-0.75, -0.55, -0.8, -0.6, -0.7]),
+      grass: plantGeometry(1, [0, 0, 0]),
+    };
     const color = new THREE.Color();
     for (const [name, members] of Object.entries(plants)) {
       const mesh = new THREE.InstancedMesh(models[name], material, members.length);
       members.forEach(({ x, z, size, shade }, i) => {
-        const matrix = new THREE.Matrix4().makeRotationY(random() * 6.28).scale(new THREE.Vector3(size, size * 0.85, size)).setPosition(x, ferryForeshoreHeight(x, z) - 0.05, z);
+        const matrix = new THREE.Matrix4()
+          .makeRotationY(random() * 6.28)
+          .scale(new THREE.Vector3(size, size * 0.85, size))
+          .setPosition(x, ferryForeshoreHeight(x, z) - 0.05, z);
         mesh.setMatrixAt(i, matrix);
-        mesh.setColorAt(i, name === "grass" ? color.setHSL(lerp(0.15, 0.25, shade), 0.38, lerp(0.42, 0.3, shade)) : color.setHSL(lerp(0.27, 0.19, shade), 0.36, 0.22 + random() * 0.12));
+        mesh.setColorAt(
+          i,
+          name === "grass"
+            ? color.setHSL(lerp(0.15, 0.25, shade), 0.38, lerp(0.42, 0.3, shade))
+            : color.setHSL(lerp(0.27, 0.19, shade), 0.36, 0.22 + random() * 0.12),
+        );
       });
       mesh.name = `ferry-slipway-${name}`;
       mesh.castShadow = name === "bramble";
@@ -389,7 +643,11 @@ WeirPool.createFerrySlipway = () => {
   addGangway(solids);
   for (const table of PICNIC_TABLES) addPicnicTable(solids, ...table);
   addRetainingWalls(solids);
-  addMesh("solids", mergeParts(solids), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+  addMesh(
+    "solids",
+    mergeParts(solids),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }),
+  );
   addScrub();
   return group;
 };

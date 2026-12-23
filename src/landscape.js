@@ -2,26 +2,59 @@
 WeirPool.createLandscape = () => {
   const { world, util } = WeirPool;
   const { LEVELS, bounds, width, depth } = world;
-  const { toPoints, pointInPolygon, seededRandom, canvasTexture, mergeParts, rodBetween, lerp, clamp } = util;
+  const {
+    toPoints,
+    pointInPolygon,
+    seededRandom,
+    canvasTexture,
+    mergeParts,
+    rodBetween,
+    lerp,
+    clamp,
+  } = util;
   const group = new THREE.Group();
   const random = seededRandom(5);
   const woods = MAP_DATA.woods.map(toPoints);
   const waters = [world.tidalWater, world.upperWater, ...world.locks];
   const isWater = (x, z) => waters.some((polygon) => pointInPolygon(x, z, polygon));
   const [weirEndX, weirEndZ] = world.weir[world.weir.length - 1];
-  const townStart = world.tidalWater.findIndex(([x, z]) => Math.hypot(x - weirEndX, z - weirEndZ) < 0.5);
+  const townStart = world.tidalWater.findIndex(
+    ([x, z]) => Math.hypot(x - weirEndX, z - weirEndZ) < 0.5,
+  );
   const townEnd = world.tidalWater.findIndex(([x], i) => i > townStart && x < -460);
 
   /** Cross-sections of a natural bank, from dry land to river bed, as [metres outside the water's edge, height]. */
   const BANK_PROFILES = {
-    tidal: [[2.4, LEVELS.ground + 0.05], [1.5, 2.35], [0.5, 1.15], [-0.4, 0.2], [-2, -1.1]],
-    upper: [[1.1, LEVELS.ground + 0.05], [0.5, 2.5], [-0.1, 2.05], [-0.7, 1.6], [-1.4, 0.9]],
+    tidal: [
+      [2.4, LEVELS.ground + 0.05],
+      [1.5, 2.35],
+      [0.5, 1.15],
+      [-0.4, 0.2],
+      [-2, -1.1],
+    ],
+    upper: [
+      [1.1, LEVELS.ground + 0.05],
+      [0.5, 2.5],
+      [-0.1, 2.05],
+      [-0.7, 1.6],
+      [-1.4, 0.9],
+    ],
   };
 
   /** Tell whether a stretch of bank passes the lifeboat slipway or the boat rollers, where it must be cut finely to end neatly. */
-  const isNearSlipway = (ax, az, bx, bz) => [0, 0.25, 0.5, 0.75, 1].some((t) => [world.isOnSlipway, world.isOnRollers].some((isOn, i) => isOn(lerp(ax, bx, t), lerp(az, bz, t), i ? 1.5 : 6)));
+  const isNearSlipway = (ax, az, bx, bz) =>
+    [0, 0.25, 0.5, 0.75, 1].some((t) =>
+      [world.isOnSlipway, world.isOnRollers].some((isOn, i) =>
+        isOn(lerp(ax, bx, t), lerp(az, bz, t), i ? 1.5 : 6),
+      ),
+    );
 
-  const ANGLERS_CAR_PARK = [[-195, 90], [-179, 90], [-179, 112], [-195, 112]];
+  const ANGLERS_CAR_PARK = [
+    [-195, 90],
+    [-179, 90],
+    [-179, 112],
+    [-195, 112],
+  ];
   const stationYard = extendLine([world.SLIPWAY.top, world.SLIPWAY.bottom], 13).slice(0, 2);
 
   /**
@@ -30,7 +63,13 @@ WeirPool.createLandscape = () => {
    *   Steps with outward directions at each end; those of an earth step are zero where the bank must taper into a wall or gap.
    */
   function traceBank(polygon, isWalledAt) {
-    const winding = Math.sign(polygon.reduce((sum, [x, z], i) => sum + x * polygon[(i + 1) % polygon.length][1] - polygon[(i + 1) % polygon.length][0] * z, 0));
+    const winding = Math.sign(
+      polygon.reduce(
+        (sum, [x, z], i) =>
+          sum + x * polygon[(i + 1) % polygon.length][1] - polygon[(i + 1) % polygon.length][0] * z,
+        0,
+      ),
+    );
     const steps = [];
     let along = 0;
     polygon.forEach(([ax, az], i) => {
@@ -40,12 +79,30 @@ WeirPool.createLandscape = () => {
       const [outX, outZ] = [((bz - az) / length) * winding, (-(bx - ax) / length) * winding];
       const count = Math.max(1, Math.round(length / (isNearSlipway(ax, az, bx, bz) ? 0.3 : 4)));
       for (let s = 0; s < count; s++) {
-        const [x0, z0, x1, z1] = [lerp(ax, bx, s / count), lerp(az, bz, s / count), lerp(ax, bx, (s + 1) / count), lerp(az, bz, (s + 1) / count)];
+        const [x0, z0, x1, z1] = [
+          lerp(ax, bx, s / count),
+          lerp(az, bz, s / count),
+          lerp(ax, bx, (s + 1) / count),
+          lerp(az, bz, (s + 1) / count),
+        ];
         const [mx, mz] = [(x0 + x1) / 2, (z0 + z1) / 2];
-        const onEdge = mx < bounds.minX + 1 || mx > bounds.maxX - 1 || mz < bounds.minZ + 1 || mz > bounds.maxZ - 1;
+        const onEdge =
+          mx < bounds.minX + 1 ||
+          mx > bounds.maxX - 1 ||
+          mz < bounds.minZ + 1 ||
+          mz > bounds.maxZ - 1;
         const isFerryKerb = util.closestOnPolyline(mx, mz, world.FERRY_SLIP.shore).distance < 0.05;
         const isIslandEdge = world.isLockIslandEdge(mx, mz);
-        const kind = onEdge || isFerryKerb || world.isOnSlipway(mx, mz, 0.4) || (world.isOnRollers(mx, mz, 0.15) && !isIslandEdge) || isWater(mx + outX * 1.2, mz + outZ * 1.2) ? "open" : isWalledAt(i) || isIslandEdge || world.isTestReachWall(mx, mz) ? "wall" : "earth";
+        const kind =
+          onEdge ||
+          isFerryKerb ||
+          world.isOnSlipway(mx, mz, 0.4) ||
+          (world.isOnRollers(mx, mz, 0.15) && !isIslandEdge) ||
+          isWater(mx + outX * 1.2, mz + outZ * 1.2)
+            ? "open"
+            : isWalledAt(i) || isIslandEdge || world.isTestReachWall(mx, mz)
+              ? "wall"
+              : "earth";
         steps.push({ x0, z0, x1, z1, outX, outZ, kind, along, length: length / count });
         along += length / count;
       }
@@ -61,15 +118,28 @@ WeirPool.createLandscape = () => {
   }
 
   const banks = [
-    { profile: BANK_PROFILES.tidal, level: LEVELS.tidal, steps: traceBank(world.tidalWater, (i) => i >= townStart && i < townEnd) },
-    { profile: BANK_PROFILES.upper, level: LEVELS.upper, steps: traceBank(world.upperWater, () => false) },
-    ...world.locks.map((lock) => ({ profile: null, level: LEVELS.lock, steps: traceBank(lock, () => true) })),
+    {
+      profile: BANK_PROFILES.tidal,
+      level: LEVELS.tidal,
+      steps: traceBank(world.tidalWater, (i) => i >= townStart && i < townEnd),
+    },
+    {
+      profile: BANK_PROFILES.upper,
+      level: LEVELS.upper,
+      steps: traceBank(world.upperWater, () => false),
+    },
+    ...world.locks.map((lock) => ({
+      profile: null,
+      level: LEVELS.lock,
+      steps: traceBank(lock, () => true),
+    })),
   ];
 
   /** Trace points onto a map canvas drawn at a scale in pixels per metre. */
   function traceOnMap(context, points, scale) {
     context.beginPath();
-    for (const [x, z] of points) context.lineTo((x - bounds.minX) * scale, (z - bounds.minZ) * scale);
+    for (const [x, z] of points)
+      context.lineTo((x - bounds.minX) * scale, (z - bounds.minZ) * scale);
   }
 
   /** Paint grass, paths and roads, then erase the river and its sloping banks. */
@@ -89,7 +159,15 @@ WeirPool.createLandscape = () => {
       for (let i = 0; i < 2600; i++) {
         context.fillStyle = blotches[i % blotches.length];
         context.beginPath();
-        context.ellipse(random() * w, random() * h, 5 + random() * 46, 4 + random() * 22, random() * 3, 0, 7);
+        context.ellipse(
+          random() * w,
+          random() * h,
+          5 + random() * 46,
+          4 + random() * 22,
+          random() * 3,
+          0,
+          7,
+        );
         context.fill();
       }
       context.globalAlpha = 1;
@@ -102,8 +180,13 @@ WeirPool.createLandscape = () => {
         traceOnMap(context, points, scale);
         context.stroke();
       };
-      stroke(world.tidalWater.slice(townStart, townEnd).filter(([x]) => x > -124), "#b9ac90", 9);
-      for (const path of MAP_DATA.paths) stroke(toPoints(path.points), path.road ? "#74736f" : "#b9ac90", path.road ? 5.5 : 2.4);
+      stroke(
+        world.tidalWater.slice(townStart, townEnd).filter(([x]) => x > -124),
+        "#b9ac90",
+        9,
+      );
+      for (const path of MAP_DATA.paths)
+        stroke(toPoints(path.points), path.road ? "#74736f" : "#b9ac90", path.road ? 5.5 : 2.4);
       stroke(stationYard, "#a9a69c", 11);
       context.fillStyle = "#74736f";
       fillAll([ANGLERS_CAR_PARK]);
@@ -117,7 +200,15 @@ WeirPool.createLandscape = () => {
         if (!profile) continue;
         const [reach] = profile[0];
         for (const { x0, z0, x1, z1, start, end, kind } of steps) {
-          if (kind === "earth") fillAll([[[x0, z0], [x1, z1], [x1 + end[0] * reach, z1 + end[1] * reach], [x0 + start[0] * reach, z0 + start[1] * reach]]]);
+          if (kind === "earth")
+            fillAll([
+              [
+                [x0, z0],
+                [x1, z1],
+                [x1 + end[0] * reach, z1 + end[1] * reach],
+                [x0 + start[0] * reach, z0 + start[1] * reach],
+              ],
+            ]);
         }
       }
     });
@@ -130,8 +221,15 @@ WeirPool.createLandscape = () => {
     const texture = createGroundTexture();
     texture.premultiplyAlpha = false;
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2).translate(centreX, LEVELS.ground, centreZ),
-      new THREE.MeshStandardMaterial({ map: texture, alphaTest: 0.5, roughness: 1, envMapIntensity: 0.4 }),
+      new THREE.PlaneGeometry(width, depth)
+        .rotateX(-Math.PI / 2)
+        .translate(centreX, LEVELS.ground, centreZ),
+      new THREE.MeshStandardMaterial({
+        map: texture,
+        alphaTest: 0.5,
+        roughness: 1,
+        envMapIntensity: 0.4,
+      }),
     );
     ground.receiveShadow = true;
     group.add(ground);
@@ -142,8 +240,15 @@ WeirPool.createLandscape = () => {
       [far, far * 2, bounds.maxX + far / 2, 0],
       [width, far, centreX, bounds.minZ - far / 2],
       [width, far, centreX, bounds.maxZ + far / 2],
-    ].map(([w, d, x, z]) => ({ geometry: new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x, LEVELS.ground, z) }));
-    group.add(new THREE.Mesh(mergeParts(surround), new THREE.MeshStandardMaterial({ color: 0x6d8442, roughness: 1 })));
+    ].map(([w, d, x, z]) => ({
+      geometry: new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x, LEVELS.ground, z),
+    }));
+    group.add(
+      new THREE.Mesh(
+        mergeParts(surround),
+        new THREE.MeshStandardMaterial({ color: 0x6d8442, roughness: 1 }),
+      ),
+    );
   }
 
   /** Paint a tiling brick and stone river wall, dark and weedy towards the bottom. */
@@ -151,7 +256,7 @@ WeirPool.createLandscape = () => {
     return canvasTexture(
       512,
       256,
-      (context, w, h) => {
+      (context) => {
         for (let row = 0; row < 16; row++) {
           for (let column = -1; column < 16; column++) {
             const damp = clamp((row - 8) / 5, 0, 1);
@@ -176,18 +281,42 @@ WeirPool.createLandscape = () => {
       rows.forEach(([from, to], row) => {
         target.positions.push(...from, ...to);
         target.uvs.push(us[0], vs[row], us[1], vs[row]);
-        if (row) target.indices.push(base + row * 2 - 2, base + row * 2 - 1, base + row * 2, base + row * 2 - 1, base + row * 2 + 1, base + row * 2);
+        if (row)
+          target.indices.push(
+            base + row * 2 - 2,
+            base + row * 2 - 1,
+            base + row * 2,
+            base + row * 2 - 1,
+            base + row * 2 + 1,
+            base + row * 2,
+          );
       });
     };
     for (const { profile, level, steps } of banks) {
       for (const { x0, z0, x1, z1, start, end, kind, along, length } of steps) {
         const us = [along / 6, (along + length) / 6];
         if (kind === "wall") {
-          addStrip(walls, [LEVELS.ground, level - 1.1].map((y) => [[x0, y, z0], [x1, y, z1]]), us, [1, 0]);
+          addStrip(
+            walls,
+            [LEVELS.ground, level - 1.1].map((y) => [
+              [x0, y, z0],
+              [x1, y, z1],
+            ]),
+            us,
+            [1, 0],
+          );
           coping.push({ geometry: rodBetweenFlat(x0, z0, x1, z1), color: 0xb5afa0 });
         } else if (kind === "earth") {
-          const rows = profile.map(([out, y]) => [[x0 + start[0] * out, y, z0 + start[1] * out], [x1 + end[0] * out, y, z1 + end[1] * out]]);
-          addStrip(earth, rows, us, profile.map((_, row) => 1 - row / (profile.length - 1)));
+          const rows = profile.map(([out, y]) => [
+            [x0 + start[0] * out, y, z0 + start[1] * out],
+            [x1 + end[0] * out, y, z1 + end[1] * out],
+          ]);
+          addStrip(
+            earth,
+            rows,
+            us,
+            profile.map((_, row) => 1 - row / (profile.length - 1)),
+          );
         }
       }
     }
@@ -211,23 +340,47 @@ WeirPool.createLandscape = () => {
       },
       { repeat: true },
     );
-    for (const [raw, map] of [[walls, wallTexture], [earth, mud]]) {
+    for (const [raw, map] of [
+      [walls, wallTexture],
+      [earth, mud],
+    ]) {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute("position", new THREE.Float32BufferAttribute(raw.positions, 3));
       geometry.setAttribute("uv", new THREE.Float32BufferAttribute(raw.uvs, 2));
       geometry.setIndex(raw.indices);
       geometry.computeVertexNormals();
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map, roughness: 0.95, side: THREE.DoubleSide, envMapIntensity: 0.5 }));
+      const mesh = new THREE.Mesh(
+        geometry,
+        new THREE.MeshStandardMaterial({
+          map,
+          roughness: 0.95,
+          side: THREE.DoubleSide,
+          envMapIntensity: 0.5,
+        }),
+      );
       mesh.receiveShadow = true;
       group.add(mesh);
     }
-    group.add(new THREE.Mesh(mergeParts(coping), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })));
+    group.add(
+      new THREE.Mesh(
+        mergeParts(coping),
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
+      ),
+    );
   }
 
   /** Build one coping stone between two points on the wall top. */
   function rodBetweenFlat(x0, z0, x1, z1) {
     const length = Math.hypot(x1 - x0, z1 - z0);
-    return util.boxAt(0.55, 0.2, length + 0.1, (x0 + x1) / 2, LEVELS.ground + 0.08, (z0 + z1) / 2, Math.atan2(x1 - x0, z1 - z0));
+    return util.boxAt(
+      0.55,
+      0.2,
+      length + 0.1,
+      (x0 + x1) / 2,
+      LEVELS.ground + 0.08,
+      (z0 + z1) / 2,
+      Math.atan2(x1 - x0, z1 - z0),
+    );
   }
 
   /** Draw one tile of the foliage atlas: a spray of small leaves, hanging willow strands, or reeds. */
@@ -237,7 +390,14 @@ WeirPool.createLandscape = () => {
       for (let i = 0; i < 620; i++) {
         const angle = random() * Math.PI * 2;
         const radius = Math.pow(random(), 0.6) * size * (0.36 + 0.1 * Math.sin(angle * 5));
-        paintLeaf(context, size / 2 + Math.cos(angle) * radius, size / 2 + Math.sin(angle) * radius, 5 + random() * 8, 3 + random() * 3.5, random() * 6.28);
+        paintLeaf(
+          context,
+          size / 2 + Math.cos(angle) * radius,
+          size / 2 + Math.sin(angle) * radius,
+          5 + random() * 8,
+          3 + random() * 3.5,
+          random() * 6.28,
+        );
       }
     },
     /** Paint hanging willow strands. */
@@ -246,7 +406,15 @@ WeirPool.createLandscape = () => {
         const x = size * (0.08 + 0.84 * random());
         const length = size * (0.55 + random() * 0.42);
         const sway = (random() - 0.5) * 40;
-        for (let y = 8; y < length; y += 6) paintLeaf(context, x + sway * (y / size) ** 2 + (random() - 0.5) * 12, y, 9 + random() * 5, 2.4, 1.57 + (random() - 0.5) * 0.9);
+        for (let y = 8; y < length; y += 6)
+          paintLeaf(
+            context,
+            x + sway * (y / size) ** 2 + (random() - 0.5) * 12,
+            y,
+            9 + random() * 5,
+            2.4,
+            1.57 + (random() - 0.5) * 0.9,
+          );
       }
     },
     /** Paint reed blades with a few seed heads. */
@@ -268,7 +436,15 @@ WeirPool.createLandscape = () => {
       for (let twig = 0; twig < 34; twig++) {
         const angle = random() * Math.PI * 2;
         const reach = size * (0.25 + random() * 0.22);
-        for (let step = 0.1; step < 1; step += 0.06) paintLeaf(context, size / 2 + Math.cos(angle) * reach * step + (random() - 0.5) * 22, size / 2 + Math.sin(angle) * reach * step + (random() - 0.5) * 22, 6 + random() * 6, 3.6, angle + random() - 0.5);
+        for (let step = 0.1; step < 1; step += 0.06)
+          paintLeaf(
+            context,
+            size / 2 + Math.cos(angle) * reach * step + (random() - 0.5) * 22,
+            size / 2 + Math.sin(angle) * reach * step + (random() - 0.5) * 22,
+            6 + random() * 6,
+            3.6,
+            angle + random() - 0.5,
+          );
       }
     },
   ];
@@ -301,20 +477,48 @@ WeirPool.createLandscape = () => {
   const TILE = { leaves: 0, strands: 1, reeds: 2, twigs: 3 };
 
   /** Build a textured foliage card, with one soft normal over the whole card and brightness fading towards its foot. */
-  function foliageCard({ position, width: cardWidth, height, tilt = 0, roll = 0, spin, tile, normal, light, warmth = 0 }) {
+  function foliageCard({
+    position,
+    width: cardWidth,
+    height,
+    tilt = 0,
+    roll = 0,
+    spin,
+    tile,
+    normal,
+    light,
+    warmth = 0,
+  }) {
     const geometry = new THREE.PlaneGeometry(cardWidth, height);
     const { uv } = geometry.attributes;
-    for (let k = 0; k < 4; k++) uv.setXY(k, (uv.getX(k) + (tile % 2)) / 2, (uv.getY(k) + 1 - Math.floor(tile / 2)) / 2);
-    geometry.rotateZ(roll).rotateX(tilt).rotateY(spin).translate(position.x, position.y, position.z);
+    for (let k = 0; k < 4; k++)
+      uv.setXY(k, (uv.getX(k) + (tile % 2)) / 2, (uv.getY(k) + 1 - Math.floor(tile / 2)) / 2);
+    geometry
+      .rotateZ(roll)
+      .rotateX(tilt)
+      .rotateY(spin)
+      .translate(position.x, position.y, position.z);
     for (let k = 0; k < 4; k++) geometry.attributes.normal.setXYZ(k, normal.x, normal.y, normal.z);
-    return { geometry, color: new THREE.Color(light * (1 + warmth), light, light * (1 - warmth * 0.6)) };
+    return {
+      geometry,
+      color: new THREE.Color(light * (1 + warmth), light, light * (1 - warmth * 0.6)),
+    };
   }
 
   /**
    * Scatter leaf cards through a crown one unit tall.
    * @param {object} shape Card count and size, crown centre height, horizontal and vertical radius, and lumpiness of the outline.
    */
-  function crownParts({ cards, size, centre, radius, tall, lumps = 0.25, tile = TILE.leaves, seed = 0 }) {
+  function crownParts({
+    cards,
+    size,
+    centre,
+    radius,
+    tall,
+    lumps = 0.25,
+    tile = TILE.leaves,
+    seed = 0,
+  }) {
     const parts = [];
     for (let i = 0; i < cards; i++) {
       const up = 1 - ((i + 0.5) / cards) * 1.86;
@@ -322,26 +526,72 @@ WeirPool.createLandscape = () => {
       const angle = i * 2.39996;
       const bump = Math.sin(angle * 2 + seed + up * 3) * Math.cos(up * 5 + angle * 3 + seed * 2);
       const reach = (0.62 + random() * 0.38) * (1 + bump * lumps);
-      const position = new THREE.Vector3(Math.cos(angle) * ring * radius * reach, centre + up * tall * reach, Math.sin(angle) * ring * radius * reach);
-      const normal = new THREE.Vector3(Math.cos(angle) * ring, up * 0.7 + 0.45, Math.sin(angle) * ring).normalize();
-      const light = lerp(0.5, 1.05, clamp((up + 0.8) / 1.5, 0, 1)) * lerp(0.72, 1.08, clamp((reach - 0.6) / 0.5, 0, 1)) * (0.9 + random() * 0.2);
+      const position = new THREE.Vector3(
+        Math.cos(angle) * ring * radius * reach,
+        centre + up * tall * reach,
+        Math.sin(angle) * ring * radius * reach,
+      );
+      const normal = new THREE.Vector3(
+        Math.cos(angle) * ring,
+        up * 0.7 + 0.45,
+        Math.sin(angle) * ring,
+      ).normalize();
+      const light =
+        lerp(0.5, 1.05, clamp((up + 0.8) / 1.5, 0, 1)) *
+        lerp(0.72, 1.08, clamp((reach - 0.6) / 0.5, 0, 1)) *
+        (0.9 + random() * 0.2);
       const scale = size * (0.75 + random() * 0.5);
-      parts.push(foliageCard({ position, width: scale, height: scale, tilt: (random() - 0.5) * 2.2, roll: random() * 6, spin: random() * 6.28, tile, normal, light, warmth: (random() - 0.5) * 0.22 }));
+      parts.push(
+        foliageCard({
+          position,
+          width: scale,
+          height: scale,
+          tilt: (random() - 0.5) * 2.2,
+          roll: random() * 6,
+          spin: random() * 6.28,
+          tile,
+          normal,
+          light,
+          warmth: (random() - 0.5) * 0.22,
+        }),
+      );
     }
     return parts;
   }
 
   /** Build the trailing curtains of a weeping willow. */
   function willowParts() {
-    const parts = crownParts({ cards: 34, size: 0.34, centre: 0.72, radius: 0.36, tall: 0.24, lumps: 0.15 });
+    const parts = crownParts({
+      cards: 34,
+      size: 0.34,
+      centre: 0.72,
+      radius: 0.36,
+      tall: 0.24,
+      lumps: 0.15,
+    });
     for (let i = 0; i < 46; i++) {
       const angle = i * 2.39996;
       const reach = 0.24 + 0.26 * Math.sqrt((i + 0.5) / 46);
       const height = 0.26 + random() * 0.46;
       const top = 0.86 - reach * 0.55;
-      const position = new THREE.Vector3(Math.cos(angle) * reach, top - height / 2, Math.sin(angle) * reach);
+      const position = new THREE.Vector3(
+        Math.cos(angle) * reach,
+        top - height / 2,
+        Math.sin(angle) * reach,
+      );
       const normal = new THREE.Vector3(Math.cos(angle), 0.7, Math.sin(angle)).normalize();
-      parts.push(foliageCard({ position, width: 0.26, height, spin: Math.PI / 2 - angle + (random() - 0.5) * 0.9, tile: TILE.strands, normal, light: 0.72 + random() * 0.35, warmth: random() * 0.12 }));
+      parts.push(
+        foliageCard({
+          position,
+          width: 0.26,
+          height,
+          spin: Math.PI / 2 - angle + (random() - 0.5) * 0.9,
+          tile: TILE.strands,
+          normal,
+          light: 0.72 + random() * 0.35,
+          warmth: random() * 0.12,
+        }),
+      );
     }
     return parts;
   }
@@ -350,8 +600,20 @@ WeirPool.createLandscape = () => {
   function reedParts() {
     return Array.from({ length: 5 }, (_, i) => {
       const angle = (i / 5) * Math.PI;
-      const position = new THREE.Vector3(Math.cos(angle * 2) * 0.35, 0.5, Math.sin(angle * 2) * 0.35);
-      return foliageCard({ position, width: 1.2, height: 0.85 + random() * 0.3, spin: angle, tile: TILE.reeds, normal: new THREE.Vector3(0, 1, 0), light: 0.9 + random() * 0.2 });
+      const position = new THREE.Vector3(
+        Math.cos(angle * 2) * 0.35,
+        0.5,
+        Math.sin(angle * 2) * 0.35,
+      );
+      return foliageCard({
+        position,
+        width: 1.2,
+        height: 0.85 + random() * 0.3,
+        spin: angle,
+        tile: TILE.reeds,
+        normal: new THREE.Vector3(0, 1, 0),
+        light: 0.9 + random() * 0.2,
+      });
     });
   }
 
@@ -367,17 +629,151 @@ WeirPool.createLandscape = () => {
 
   /** Each species: its model, height range in metres, girth, and foliage hue, saturation and lightness ranges. */
   function createSpecies() {
-    const boughs = [[[0, -0.03, 0], [0.01, 0.5, 0], 0.026, 0.015], [[0, 0.26, 0], [0.15, 0.52, 0.06], 0.014, 0.006], [[0, 0.3, 0], [-0.14, 0.56, -0.07], 0.013, 0.006]];
+    const boughs = [
+      [[0, -0.03, 0], [0.01, 0.5, 0], 0.026, 0.015],
+      [[0, 0.26, 0], [0.15, 0.52, 0.06], 0.014, 0.006],
+      [[0, 0.3, 0], [-0.14, 0.56, -0.07], 0.013, 0.006],
+    ];
     const model = (...parts) => mergeParts(parts.flat());
     return {
-      oak: { model: model(crownParts({ cards: 88, size: 0.27, centre: 0.6, radius: 0.4, tall: 0.37, lumps: 0.3, seed: 1 }), trunkParts(boughs)), height: [9, 16], hue: [0.23, 0.3], saturation: 0.42, lightness: [0.27, 0.38] },
-      ash: { model: model(crownParts({ cards: 80, size: 0.24, centre: 0.61, radius: 0.29, tall: 0.39, lumps: 0.4, tile: TILE.twigs, seed: 4 }), trunkParts(boughs)), height: [11, 18], hue: [0.21, 0.27], saturation: 0.4, lightness: [0.3, 0.42] },
-      poplar: { model: model(crownParts({ cards: 84, size: 0.15, centre: 0.54, radius: 0.105, tall: 0.47, lumps: 0.2, seed: 7 }), trunkParts([[[0, -0.03, 0], [0, 0.5, 0], 0.016, 0.008]])), height: [18, 25], hue: [0.25, 0.3], saturation: 0.36, lightness: [0.26, 0.33] },
-      pine: { model: model(crownParts({ cards: 46, size: 0.26, centre: 0.78, radius: 0.3, tall: 0.2, lumps: 0.55, tile: TILE.twigs, seed: 6 }), trunkParts([[[0, -0.03, 0], [-0.03, 0.8, 0], 0.024, 0.012], [[-0.01, 0.5, 0], [0.2, 0.68, 0.05], 0.009, 0.004], [[-0.02, 0.6, 0], [-0.2, 0.76, -0.06], 0.009, 0.004]], [0.62, 0.42, 0.4])), height: [15, 20], hue: [0.27, 0.32], saturation: 0.26, lightness: [0.17, 0.22] },
-      willow: { model: model(willowParts(), trunkParts([[[0, -0.03, 0], [0.03, 0.4, 0], 0.04, 0.03], [[0.03, 0.38, 0], [0.18, 0.7, 0.05], 0.025, 0.01], [[0.03, 0.38, 0], [-0.15, 0.7, -0.06], 0.025, 0.01]])), height: [8, 12], hue: [0.21, 0.24], saturation: 0.36, lightness: [0.36, 0.44] },
-      distant: { model: model(crownParts({ cards: 20, size: 0.5, centre: 0.58, radius: 0.33, tall: 0.36, lumps: 0.3, seed: 2 }), trunkParts([[[0, -0.03, 0], [0, 0.4, 0], 0.026, 0.02]])), height: [9, 17], hue: [0.23, 0.3], saturation: 0.38, lightness: [0.27, 0.38] },
-      shrub: { model: model(crownParts({ cards: 24, size: 0.62, centre: 0.36, radius: 0.52, tall: 0.42, lumps: 0.35, tile: TILE.twigs, seed: 3 })), height: [1.4, 3.6], hue: [0.21, 0.31], saturation: 0.4, lightness: [0.27, 0.4] },
-      reeds: { model: model(reedParts()), height: [1.1, 2], hue: [0.16, 0.24], saturation: 0.34, lightness: [0.34, 0.46] },
+      oak: {
+        model: model(
+          crownParts({
+            cards: 88,
+            size: 0.27,
+            centre: 0.6,
+            radius: 0.4,
+            tall: 0.37,
+            lumps: 0.3,
+            seed: 1,
+          }),
+          trunkParts(boughs),
+        ),
+        height: [9, 16],
+        hue: [0.23, 0.3],
+        saturation: 0.42,
+        lightness: [0.27, 0.38],
+      },
+      ash: {
+        model: model(
+          crownParts({
+            cards: 80,
+            size: 0.24,
+            centre: 0.61,
+            radius: 0.29,
+            tall: 0.39,
+            lumps: 0.4,
+            tile: TILE.twigs,
+            seed: 4,
+          }),
+          trunkParts(boughs),
+        ),
+        height: [11, 18],
+        hue: [0.21, 0.27],
+        saturation: 0.4,
+        lightness: [0.3, 0.42],
+      },
+      poplar: {
+        model: model(
+          crownParts({
+            cards: 84,
+            size: 0.15,
+            centre: 0.54,
+            radius: 0.105,
+            tall: 0.47,
+            lumps: 0.2,
+            seed: 7,
+          }),
+          trunkParts([[[0, -0.03, 0], [0, 0.5, 0], 0.016, 0.008]]),
+        ),
+        height: [18, 25],
+        hue: [0.25, 0.3],
+        saturation: 0.36,
+        lightness: [0.26, 0.33],
+      },
+      pine: {
+        model: model(
+          crownParts({
+            cards: 46,
+            size: 0.26,
+            centre: 0.78,
+            radius: 0.3,
+            tall: 0.2,
+            lumps: 0.55,
+            tile: TILE.twigs,
+            seed: 6,
+          }),
+          trunkParts(
+            [
+              [[0, -0.03, 0], [-0.03, 0.8, 0], 0.024, 0.012],
+              [[-0.01, 0.5, 0], [0.2, 0.68, 0.05], 0.009, 0.004],
+              [[-0.02, 0.6, 0], [-0.2, 0.76, -0.06], 0.009, 0.004],
+            ],
+            [0.62, 0.42, 0.4],
+          ),
+        ),
+        height: [15, 20],
+        hue: [0.27, 0.32],
+        saturation: 0.26,
+        lightness: [0.17, 0.22],
+      },
+      willow: {
+        model: model(
+          willowParts(),
+          trunkParts([
+            [[0, -0.03, 0], [0.03, 0.4, 0], 0.04, 0.03],
+            [[0.03, 0.38, 0], [0.18, 0.7, 0.05], 0.025, 0.01],
+            [[0.03, 0.38, 0], [-0.15, 0.7, -0.06], 0.025, 0.01],
+          ]),
+        ),
+        height: [8, 12],
+        hue: [0.21, 0.24],
+        saturation: 0.36,
+        lightness: [0.36, 0.44],
+      },
+      distant: {
+        model: model(
+          crownParts({
+            cards: 20,
+            size: 0.5,
+            centre: 0.58,
+            radius: 0.33,
+            tall: 0.36,
+            lumps: 0.3,
+            seed: 2,
+          }),
+          trunkParts([[[0, -0.03, 0], [0, 0.4, 0], 0.026, 0.02]]),
+        ),
+        height: [9, 17],
+        hue: [0.23, 0.3],
+        saturation: 0.38,
+        lightness: [0.27, 0.38],
+      },
+      shrub: {
+        model: model(
+          crownParts({
+            cards: 24,
+            size: 0.62,
+            centre: 0.36,
+            radius: 0.52,
+            tall: 0.42,
+            lumps: 0.35,
+            tile: TILE.twigs,
+            seed: 3,
+          }),
+        ),
+        height: [1.4, 3.6],
+        hue: [0.21, 0.31],
+        saturation: 0.4,
+        lightness: [0.27, 0.4],
+      },
+      reeds: {
+        model: model(reedParts()),
+        height: [1.1, 2],
+        hue: [0.16, 0.24],
+        saturation: 0.34,
+        lightness: [0.34, 0.46],
+      },
     };
   }
 
@@ -402,19 +798,29 @@ WeirPool.createLandscape = () => {
     for (const wood of woods) draw(wood, "#0f0", 0.5, true);
     for (const water of waters) draw(water, "#f00", 3, true);
     draw(world.ferryForeshore, "#f00", 1.5, true);
-    for (const ground of [...Object.values(world.LOCK_ISLANDS), world.rollerOutline(-6, 14)]) draw(ground, "#f00", 1.5, true);
+    for (const ground of [...Object.values(world.LOCK_ISLANDS), world.rollerOutline(-6, 14)])
+      draw(ground, "#f00", 1.5, true);
     for (const building of MAP_DATA.buildings) draw(toPoints(building.points), "#f00", 5, true);
     draw(WeirPool.RIVERSIDE_GARDEN, "#f00", 1, true);
     draw(WeirPool.MANOR_ROAD_GROUNDS, "#f00", 1, true);
     for (const ground of Object.values(WeirPool.SLIPWAY_GROUNDS)) draw(ground, "#f00", 2, true);
-    for (const ground of Object.values(WeirPool.TWICKENHAM_ROAD_GROUNDS)) draw(ground, "#f00", 2, true);
+    for (const ground of Object.values(WeirPool.TWICKENHAM_ROAD_GROUNDS))
+      draw(ground, "#f00", 2, true);
     draw(WeirPool.TEST_REACH_GROUNDS, "#f00", 1, true);
-    for (const path of MAP_DATA.paths) draw(toPoints(path.points), "#f00", path.road ? 4.5 : 2, false);
-    for (const bridge of [MAP_DATA.suspensionBridge, MAP_DATA.girderBridge]) draw(extendLine(toPoints(bridge), 22), "#f00", 6, false);
+    for (const path of MAP_DATA.paths)
+      draw(toPoints(path.points), "#f00", path.road ? 4.5 : 2, false);
+    for (const bridge of [MAP_DATA.suspensionBridge, MAP_DATA.girderBridge])
+      draw(extendLine(toPoints(bridge), 22), "#f00", 6, false);
     draw([...stationYard, world.SLIPWAY.bottom], "#f00", 11, false);
     const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
     /** Find the red, green or blue channel of the cell under a point. */
-    const cell = (x, z, channel) => data[(Math.floor(clamp(z - bounds.minZ, 0, depth - 1)) * canvas.width + Math.floor(clamp(x - bounds.minX, 0, width - 1))) * 4 + channel];
+    const cell = (x, z, channel) =>
+      data[
+        (Math.floor(clamp(z - bounds.minZ, 0, depth - 1)) * canvas.width +
+          Math.floor(clamp(x - bounds.minX, 0, width - 1))) *
+          4 +
+          channel
+      ];
     return { isBlocked: (x, z) => cell(x, z, 0) > 60, isWood: (x, z) => cell(x, z, 1) > 127 };
   }
 
@@ -435,15 +841,41 @@ WeirPool.createLandscape = () => {
         const [chanceRoll, thinRoll, speciesRoll] = [random(), random(), random()];
         const reach = -world.clearance(px, pz);
         const isMapped = px > -486 && px < 486 && pz > -333;
-        const chance = map.isWood(px, pz) ? (reach < 90 ? 0.8 : 0.34) : isMapped ? 0.06 : reach < 45 ? 0.55 : 0.12;
-        if (chanceRoll > chance || (reach > 210 && thinRoll < 0.55) || map.isBlocked(px, pz)) continue;
+        const chance = map.isWood(px, pz)
+          ? reach < 90
+            ? 0.8
+            : 0.34
+          : isMapped
+            ? 0.06
+            : reach < 45
+              ? 0.55
+              : 0.12;
+        if (chanceRoll > chance || (reach > 210 && thinRoll < 0.55) || map.isBlocked(px, pz))
+          continue;
         const copse = Math.sin(px * 0.031 + 1.3) * Math.cos(pz * 0.027 + 0.4);
-        add(reach > 95 ? "distant" : speciesRoll < 0.45 + copse * 0.35 ? "oak" : speciesRoll < 0.96 ? "ash" : "poplar", px, pz);
+        add(
+          reach > 95
+            ? "distant"
+            : speciesRoll < 0.45 + copse * 0.35
+              ? "oak"
+              : speciesRoll < 0.96
+                ? "ash"
+                : "poplar",
+          px,
+          pz,
+        );
       }
     }
-    for (const [ax, az, bx, bz, count] of [[108, 121, 168, 128, 11], [20, 92, 58, 104, 4], [-330, -66, -296, -48, 5]]) {
+    for (const [ax, az, bx, bz, count] of [
+      [108, 121, 168, 128, 11],
+      [20, 92, 58, 104, 4],
+      [-330, -66, -296, -48, 5],
+    ]) {
       for (let i = 0; i < count; i++) {
-        const [px, pz] = [lerp(ax, bx, i / (count - 1)) + random() * 2, lerp(az, bz, i / (count - 1)) + random() * 3];
+        const [px, pz] = [
+          lerp(ax, bx, i / (count - 1)) + random() * 2,
+          lerp(az, bz, i / (count - 1)) + random() * 3,
+        ];
         if (!map.isBlocked(px, pz)) add("poplar", px, pz);
       }
     }
@@ -458,7 +890,10 @@ WeirPool.createLandscape = () => {
       const isTidal = level === LEVELS.tidal;
       for (const { x0, z0, x1, z1, start, end, kind, along, length } of steps) {
         if (kind !== "earth" || world.isLockIslandBank((x0 + x1) / 2, (z0 + z1) / 2)) continue;
-        const at = (t, out) => [lerp(x0, x1, t) + lerp(start[0], end[0], t) * out, lerp(z0, z1, t) + lerp(start[1], end[1], t) * out];
+        const at = (t, out) => [
+          lerp(x0, x1, t) + lerp(start[0], end[0], t) * out,
+          lerp(z0, z1, t) + lerp(start[1], end[1], t) * out,
+        ];
         const isReedy = Math.sin(along * 0.07) + Math.sin(along * 0.023 + 2) > 0.25;
         const [crestOut] = profile[0];
         for (let step = 0; step < length; step += 1.3) {
@@ -470,23 +905,39 @@ WeirPool.createLandscape = () => {
           }
           if (roll > (isReedy ? 0.75 : 0.42)) {
             const [x, z] = at(t, crestOut * (0.35 + slope));
-            plants.push({ species: "shrub", x, z, y: lerp(isTidal ? 1.1 : 2.2, LEVELS.ground, clamp(slope * 1.4, 0, 1)) - 0.3 });
+            plants.push({
+              species: "shrub",
+              x,
+              z,
+              y: lerp(isTidal ? 1.1 : 2.2, LEVELS.ground, clamp(slope * 1.4, 0, 1)) - 0.3,
+            });
           }
         }
         if (random() < 0.075) {
           const [x, z] = at(0.5, 3.4);
-          if (!map.isBlocked(x, z) || world.clearance(x, z) > -9) plants.push({ species: "willow", x, z, y: LEVELS.ground });
+          if (!map.isBlocked(x, z) || world.clearance(x, z) > -9)
+            plants.push({ species: "willow", x, z, y: LEVELS.ground });
         }
       }
     }
-    const isCrowdingRollers = ({ species, x, z }) => world.isOnRollers(x, z, species === "willow" ? 6 : 1.8);
-    const isOnGardenBank = ({ x, z }) => pointInPolygon(x, z, WeirPool.TWICKENHAM_ROAD_GROUNDS.winterLawn);
-    return plants.filter((plant) => !isCrowdingRollers(plant) && !isOnGardenBank(plant) && (plant.species !== "willow" || (!isNearCrossing(plant.x, plant.z) && !isWater(plant.x, plant.z))));
+    const isCrowdingRollers = ({ species, x, z }) =>
+      world.isOnRollers(x, z, species === "willow" ? 6 : 1.8);
+    const isOnGardenBank = ({ x, z }) =>
+      pointInPolygon(x, z, WeirPool.TWICKENHAM_ROAD_GROUNDS.winterLawn);
+    return plants.filter(
+      (plant) =>
+        !isCrowdingRollers(plant) &&
+        !isOnGardenBank(plant) &&
+        (plant.species !== "willow" ||
+          (!isNearCrossing(plant.x, plant.z) && !isWater(plant.x, plant.z))),
+    );
   }
 
   /** Tell whether a point is close enough to a footbridge or lock gate for a tree to foul it. */
   function isNearCrossing(x, z) {
-    return [MAP_DATA.suspensionBridge, MAP_DATA.girderBridge, ...MAP_DATA.lockGates].some((bridge) => util.closestOnPolyline(x, z, toPoints(bridge)).distance < 9);
+    return [MAP_DATA.suspensionBridge, MAP_DATA.girderBridge, ...MAP_DATA.lockGates].some(
+      (bridge) => util.closestOnPolyline(x, z, toPoints(bridge)).distance < 9,
+    );
   }
 
   /** Draw plants as instanced meshes, grouped by species and map cell so that unseen cells are skipped. */
@@ -509,9 +960,20 @@ WeirPool.createLandscape = () => {
         const height = plant.height ?? lerp(...kind.height, random());
         const girth = height * (0.85 + random() * 0.35);
         turn.setFromAxisAngle(up, random() * Math.PI * 2);
-        mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(plant.x, plant.y, plant.z), turn, new THREE.Vector3(girth, height, girth)));
+        mesh.setMatrixAt(
+          i,
+          matrix.compose(
+            new THREE.Vector3(plant.x, plant.y, plant.z),
+            turn,
+            new THREE.Vector3(girth, height, girth),
+          ),
+        );
         const isTurning = random() < 0.025 && !plant.staysGreen;
-        color.setHSL(isTurning ? 0.12 : lerp(...kind.hue, random()), kind.saturation, lerp(...kind.lightness, random()));
+        color.setHSL(
+          isTurning ? 0.12 : lerp(...kind.hue, random()),
+          kind.saturation,
+          lerp(...kind.lightness, random()),
+        );
         mesh.setColorAt(i, color);
       });
       mesh.computeBoundingSphere();
@@ -522,13 +984,37 @@ WeirPool.createLandscape = () => {
 
   /** Create the shared foliage material and plant everything. */
   function addVegetation() {
-    const foliage = new THREE.MeshStandardMaterial({ map: createFoliageAtlas(), vertexColors: true, alphaTest: 0.38, side: THREE.DoubleSide, roughness: 0.95, envMapIntensity: 0.8 });
-    const bothSidesLit = THREE.ShaderChunk.normal_fragment_begin.replace("float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;", "float faceDirection = 1.0;");
+    const foliage = new THREE.MeshStandardMaterial({
+      map: createFoliageAtlas(),
+      vertexColors: true,
+      alphaTest: 0.38,
+      side: THREE.DoubleSide,
+      roughness: 0.95,
+      envMapIntensity: 0.8,
+    });
+    const bothSidesLit = THREE.ShaderChunk.normal_fragment_begin.replace(
+      "float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;",
+      "float faceDirection = 1.0;",
+    );
     foliage.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", bothSidesLit);
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <normal_fragment_begin>",
+        bothSidesLit,
+      );
     };
     const map = createPlantingMap();
-    addPlants([...placeTrees(map), ...placeBankPlants(map), ...WeirPool.lockIslandPlants(), ...WeirPool.manorRoadPlants(), ...WeirPool.twickenhamRoadPlants(), ...WeirPool.testReachPlants()], createSpecies(), foliage);
+    addPlants(
+      [
+        ...placeTrees(map),
+        ...placeBankPlants(map),
+        ...WeirPool.lockIslandPlants(),
+        ...WeirPool.manorRoadPlants(),
+        ...WeirPool.twickenhamRoadPlants(),
+        ...WeirPool.testReachPlants(),
+      ],
+      createSpecies(),
+      foliage,
+    );
   }
 
   addGround();

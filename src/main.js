@@ -2,15 +2,41 @@
 (() => {
   const PHYSICS_STEP = 1 / 120;
   const MAX_FRAME = 0.1;
-  const DRIVE_KEYS = { ArrowUp: "ahead", KeyW: "ahead", ArrowDown: "astern", KeyS: "astern", ArrowLeft: "port", KeyA: "port", ArrowRight: "starboard", KeyD: "starboard" };
-  const VIEW_KEYS = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9", "Digit0", "Minus", "Equal"];
+  const DRIVE_KEYS = {
+    ArrowUp: "ahead",
+    KeyW: "ahead",
+    ArrowDown: "astern",
+    KeyS: "astern",
+    ArrowLeft: "port",
+    KeyA: "port",
+    ArrowRight: "starboard",
+    KeyD: "starboard",
+  };
+  const VIEW_KEYS = [
+    "Digit1",
+    "Digit2",
+    "Digit3",
+    "Digit4",
+    "Digit5",
+    "Digit6",
+    "Digit7",
+    "Digit8",
+    "Digit9",
+    "Digit0",
+    "Minus",
+    "Equal",
+  ];
   const WARM_UP_SECONDS = 5;
   const MAX_PIXEL_RATIO = window.matchMedia("(pointer: coarse)").matches ? 1.5 : 2;
   const element = (id) => document.getElementById(id);
   const options = new URLSearchParams(location.hash.slice(1));
 
   const canvas = element("scene");
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    powerPreference: "high-performance",
+  });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -28,7 +54,24 @@
   const slipway = WeirPool.createSlipway();
   const { boat } = dynamics;
   lifeboat.root.rotation.order = "YXZ";
-  scene.add(water.group, spray.group, lifeboat.root, WeirPool.createStructures(), slipway.group, WeirPool.createFerryRoad(), WeirPool.createFerrySlipway(), WeirPool.createWharf(), WeirPool.createWharfBoathouse(), WeirPool.createWharfFlats(), WeirPool.createRiversideFlats(), WeirPool.createManorRoadFlats(), WeirPool.createTwickenhamRoad(), WeirPool.createBoatTestReach(), WeirPool.createLockIslands(), WeirPool.createLandscape());
+  scene.add(
+    water.group,
+    spray.group,
+    lifeboat.root,
+    WeirPool.createStructures(),
+    slipway.group,
+    WeirPool.createFerryRoad(),
+    WeirPool.createFerrySlipway(),
+    WeirPool.createWharf(),
+    WeirPool.createWharfBoathouse(),
+    WeirPool.createWharfFlats(),
+    WeirPool.createRiversideFlats(),
+    WeirPool.createManorRoadFlats(),
+    WeirPool.createTwickenhamRoad(),
+    WeirPool.createBoatTestReach(),
+    WeirPool.createLockIslands(),
+    WeirPool.createLandscape(),
+  );
 
   const held = new Set();
   const touch = WeirPool.createTouchControls(() => isAutopilot && setAutopilot(false));
@@ -69,7 +112,10 @@
     const throttle = held.has("ahead") ? 1 : held.has("astern") ? -1 : 0;
     const steering = (held.has("port") ? 1 : 0) - (held.has("starboard") ? 1 : 0);
     const touched = touch.controls();
-    return { throttle: WeirPool.util.clamp(throttle + touched.throttle, -1, 1), steering: WeirPool.util.clamp(steering + touched.steering, -1, 1) };
+    return {
+      throttle: WeirPool.util.clamp(throttle + touched.throttle, -1, 1),
+      steering: WeirPool.util.clamp(steering + touched.steering, -1, 1),
+    };
   }
 
   /** Hide or show the panels and touch controls. */
@@ -108,7 +154,8 @@
     });
     window.addEventListener("keydown", (event) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      const isButton = event.target instanceof HTMLButtonElement || event.target instanceof HTMLSelectElement;
+      const isButton =
+        event.target instanceof HTMLButtonElement || event.target instanceof HTMLSelectElement;
       if (isButton && ["Space", "Enter", "ArrowUp", "ArrowDown"].includes(event.code)) return;
       const view = cameras.VIEWS[VIEW_KEYS.indexOf(event.code)];
       if (DRIVE_KEYS[event.code]) hold(DRIVE_KEYS[event.code], true);
@@ -118,13 +165,22 @@
       else return;
       event.preventDefault();
     });
-    window.addEventListener("keyup", (event) => DRIVE_KEYS[event.code] && hold(DRIVE_KEYS[event.code], false));
+    window.addEventListener(
+      "keyup",
+      (event) => DRIVE_KEYS[event.code] && hold(DRIVE_KEYS[event.code], false),
+    );
     window.addEventListener("blur", () => held.clear());
     document.addEventListener("visibilitychange", () => {
       held.clear();
       audio.setHidden(document.hidden);
     });
-    for (const [id, code] of [["next", "KeyC"], ["autopilot", "KeyP"], ["sound", "KeyM"], ["hide", "KeyH"], ["show", "KeyH"]]) {
+    for (const [id, code] of [
+      ["next", "KeyC"],
+      ["autopilot", "KeyP"],
+      ["sound", "KeyM"],
+      ["hide", "KeyH"],
+      ["show", "KeyH"],
+    ]) {
       element(id).addEventListener("click", (event) => {
         ACTIONS[code]();
         if (event.detail) event.currentTarget.blur();
@@ -164,7 +220,8 @@
       resize();
       return;
     }
-    const wanted = frameAverage > slowFrame ? quality - 0.15 : frameAverage < 13 ? quality + 0.1 : quality;
+    const wanted =
+      frameAverage > slowFrame ? quality - 0.15 : frameAverage < 13 ? quality + 0.1 : quality;
     const next = WeirPool.util.clamp(wanted, 0.45, qualityCeiling);
     if (next === quality) return;
     if (next < quality && wasQualityRaised) qualityCeiling = next;
@@ -188,7 +245,10 @@
       context.beginPath();
       for (const [x, z] of points) context.lineTo((x - area.minX) * scale, (z - area.minZ) * scale);
     };
-    for (const [polygon, color] of [[WeirPool.world.tidalWater, "#4f86a3"], [WeirPool.world.upperWater, "#33617c"]]) {
+    for (const [polygon, color] of [
+      [WeirPool.world.tidalWater, "#4f86a3"],
+      [WeirPool.world.upperWater, "#33617c"],
+    ]) {
       context.fillStyle = color;
       trace(polygon);
       context.fill();

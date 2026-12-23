@@ -7,7 +7,10 @@ WeirPool.createSky = (renderer, scene) => {
     vec3 skyColor(vec3 dir) {
       float up = max(dir.y, 0.0);
       vec3 color = mix(vec3(0.56, 0.67, 0.74), vec3(0.12, 0.27, 0.56), pow(up, 0.52));
-      float sun = max(dot(dir, normalize(vec3(${sunDirection.toArray().map((n) => n.toFixed(4)).join(", ")}))), 0.0);
+      float sun = max(dot(dir, normalize(vec3(${sunDirection
+        .toArray()
+        .map((n) => n.toFixed(4))
+        .join(", ")}))), 0.0);
       return color + vec3(1.0, 0.8, 0.5) * (pow(sun, 9.0) * 0.17 + pow(sun, 900.0) * 9.0);
     }`;
 
@@ -72,7 +75,14 @@ WeirPool.createSky = (renderer, scene) => {
   const sun = new THREE.DirectionalLight(0xfff0d6, 3.1);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 10, far: 260 });
+  Object.assign(sun.shadow.camera, {
+    left: -48,
+    right: 48,
+    top: 48,
+    bottom: -48,
+    near: 10,
+    far: 260,
+  });
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.05;
   scene.add(sun, sun.target, new THREE.HemisphereLight(0xcfe2f2, 0x5b6142, 0.55));
@@ -82,7 +92,11 @@ WeirPool.createSky = (renderer, scene) => {
     dome.position.copy(camera.position);
     dome.material.uniforms.time.value = time;
     const grid = 96 / 2048;
-    sun.target.position.set(Math.round(focus.x / grid) * grid, 0, Math.round(focus.z / grid) * grid);
+    sun.target.position.set(
+      Math.round(focus.x / grid) * grid,
+      0,
+      Math.round(focus.z / grid) * grid,
+    );
     sun.position.copy(sun.target.position).addScaledVector(sunDirection, 140);
   }
 

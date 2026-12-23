@@ -36,7 +36,12 @@
       <p id="driver">Autopilot, full speed</p>
     </section>
 
-    <canvas id="map" width="468" height="354" aria-label="Map of the river with the boat's position"></canvas>
+    <canvas
+      id="map"
+      width="468"
+      height="354"
+      aria-label="Map of the river with the boat's position"
+    ></canvas>
 
     <nav id="controls" aria-label="Controls">
       <label for="view">View</label>
@@ -46,23 +51,41 @@
       <button id="sound" type="button" aria-pressed="false">Sound: off</button>
       <button id="hide" type="button">Hide panels</button>
       <p id="keys">
-        <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows drive · <kbd>C</kbd> next view · <kbd>1</kbd>–<kbd>0</kbd> <kbd>-</kbd> <kbd>=</kbd> pick a view · <kbd>P</kbd> autopilot · <kbd>R</kbd> reset ·
-        <kbd>M</kbd> sound · <kbd>Space</kbd> pause · <kbd>H</kbd> hide this
+        <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows drive · <kbd>C</kbd> next view ·
+        <kbd>1</kbd>–<kbd>0</kbd> <kbd>-</kbd> <kbd>=</kbd> pick a view · <kbd>P</kbd> autopilot ·
+        <kbd>R</kbd> reset · <kbd>M</kbd> sound · <kbd>Space</kbd> pause · <kbd>H</kbd> hide this
       </p>
     </nav>
 
     <div id="touch">
-      <div id="steering" role="slider" aria-label="Steering" aria-orientation="horizontal" aria-valuemin="-100" aria-valuemax="100">
+      <div
+        id="steering"
+        role="slider"
+        aria-label="Steering"
+        aria-orientation="horizontal"
+        aria-valuemin="-100"
+        aria-valuemax="100"
+      >
         <span aria-hidden="true">◀</span><span aria-hidden="true">▶</span><span class="knob"></span>
       </div>
-      <div id="throttle" role="slider" aria-label="Throttle" aria-orientation="vertical" aria-valuemin="-100" aria-valuemax="100">
+      <div
+        id="throttle"
+        role="slider"
+        aria-label="Throttle"
+        aria-orientation="vertical"
+        aria-valuemin="-100"
+        aria-valuemax="100"
+      >
         <span aria-hidden="true">▲</span><span aria-hidden="true">▼</span><span class="knob"></span>
       </div>
     </div>
 
     <button id="show" type="button">Show panels</button>
 
-    <p id="credit">Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · Unofficial, not RNLI</p>
+    <p id="credit">
+      Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> ·
+      Unofficial, not RNLI
+    </p>
     <p id="copyright">© 2026 Sam Lowe</p>
 
     <script src="vendor/three.min.js"></script>

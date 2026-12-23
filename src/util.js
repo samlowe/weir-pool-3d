@@ -63,7 +63,12 @@ WeirPool.util = (() => {
       const t = clamp(((x - ax) * dx + (z - az) * dz) / (length * length), 0, 1);
       const distance = Math.hypot(x - ax - dx * t, z - az - dz * t);
       if (distance < best.distance) {
-        Object.assign(best, { distance, along: travelled + t * length, dirX: dx / length, dirZ: dz / length });
+        Object.assign(best, {
+          distance,
+          along: travelled + t * length,
+          dirX: dx / length,
+          dirZ: dz / length,
+        });
       }
       travelled += length;
     }
@@ -87,7 +92,12 @@ WeirPool.util = (() => {
       const length = Math.hypot(dx, dz);
       while (next <= travelled + length) {
         const t = (next - travelled) / length;
-        samples.push({ x: ax + dx * t, z: az + dz * t, angle: Math.atan2(dx, dz), runLength: length });
+        samples.push({
+          x: ax + dx * t,
+          z: az + dz * t,
+          angle: Math.atan2(dx, dz),
+          runLength: length,
+        });
         next += spacing;
       }
       travelled += length;
@@ -110,22 +120,32 @@ WeirPool.util = (() => {
 
   /** Merge geometries into one, applying an optional colour to each part's vertices. */
   function mergeParts(parts) {
-    const sources = parts.map(({ geometry }) => (geometry.index ? geometry.toNonIndexed() : geometry));
+    const sources = parts.map(({ geometry }) =>
+      geometry.index ? geometry.toNonIndexed() : geometry,
+    );
     const count = sources.reduce((sum, source) => sum + source.attributes.position.count, 0);
-    const arrays = { position: new Float32Array(count * 3), normal: new Float32Array(count * 3), uv: new Float32Array(count * 2), color: new Float32Array(count * 3) };
+    const arrays = {
+      position: new Float32Array(count * 3),
+      normal: new Float32Array(count * 3),
+      uv: new Float32Array(count * 2),
+      color: new Float32Array(count * 3),
+    };
     const tint = new THREE.Color();
     let start = 0;
     sources.forEach(({ attributes }, part) => {
       const vertices = attributes.position.count;
       for (const name of ["position", "normal", "uv"]) {
-        if (attributes[name]) arrays[name].set(attributes[name].array, start * attributes[name].itemSize);
+        if (attributes[name])
+          arrays[name].set(attributes[name].array, start * attributes[name].itemSize);
       }
       tint.set(parts[part].color ?? 0xffffff);
-      for (let i = start; i < start + vertices; i++) arrays.color.set([tint.r, tint.g, tint.b], i * 3);
+      for (let i = start; i < start + vertices; i++)
+        arrays.color.set([tint.r, tint.g, tint.b], i * 3);
       start += vertices;
     });
     const merged = new THREE.BufferGeometry();
-    for (const [name, array] of Object.entries(arrays)) merged.setAttribute(name, new THREE.BufferAttribute(array, name === "uv" ? 2 : 3));
+    for (const [name, array] of Object.entries(arrays))
+      merged.setAttribute(name, new THREE.BufferAttribute(array, name === "uv" ? 2 : 3));
     return merged;
   }
 
@@ -139,8 +159,13 @@ WeirPool.util = (() => {
     const from = new THREE.Vector3(...start);
     const axis = new THREE.Vector3(...end).sub(from);
     const geometry = new THREE.CylinderGeometry(endRadius, radius, axis.length(), sides);
-    const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.clone().normalize());
-    return geometry.applyQuaternion(turn).translate(from.x + axis.x / 2, from.y + axis.y / 2, from.z + axis.z / 2);
+    const turn = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      axis.clone().normalize(),
+    );
+    return geometry
+      .applyQuaternion(turn)
+      .translate(from.x + axis.x / 2, from.y + axis.y / 2, from.z + axis.z / 2);
   }
 
   /**
@@ -151,27 +176,56 @@ WeirPool.util = (() => {
    *   metres, colours, and whether diagonal braces turn the sides into trusses.
    * @returns {Array<{geometry: THREE.BufferGeometry, color: number}>} Parts ready to merge.
    */
-  function gangwayParts(start, end, { width = 1.7, railColor = 0xdfe2dd, deckColor = 0x77706a, isLatticed = true } = {}) {
+  function gangwayParts(
+    start,
+    end,
+    { width = 1.7, railColor = 0xdfe2dd, deckColor = 0x77706a, isLatticed = true } = {},
+  ) {
     const parts = [];
     const [from, to] = [new THREE.Vector3(...start), new THREE.Vector3(...end)];
     const forward = to.clone().sub(from);
     const length = forward.length();
     forward.normalize();
     const across = new THREE.Vector3(0, 1, 0).cross(forward).normalize();
-    const basis = new THREE.Matrix4().makeBasis(across, forward.clone().cross(across), forward).setPosition(from.clone().lerp(to, 0.5));
-    parts.push({ geometry: new THREE.BoxGeometry(width, 0.1, length).applyMatrix4(basis), color: deckColor });
-    const at = (side, along, rise) => from.clone().addScaledVector(forward, along).addScaledVector(across, (side * width) / 2).add(new THREE.Vector3(0, rise, 0)).toArray();
+    const basis = new THREE.Matrix4()
+      .makeBasis(across, forward.clone().cross(across), forward)
+      .setPosition(from.clone().lerp(to, 0.5));
+    parts.push({
+      geometry: new THREE.BoxGeometry(width, 0.1, length).applyMatrix4(basis),
+      color: deckColor,
+    });
+    const at = (side, along, rise) =>
+      from
+        .clone()
+        .addScaledVector(forward, along)
+        .addScaledVector(across, (side * width) / 2)
+        .add(new THREE.Vector3(0, rise, 0))
+        .toArray();
     const bays = Math.max(2, Math.round(length / 1.25));
     for (const side of [-1, 1]) {
-      for (const rise of [-0.08, 1.15]) parts.push({ geometry: rodBetween(at(side, 0, rise), at(side, length, rise), 0.055, 6), color: railColor });
-      for (const rise of [0.35, 0.75]) parts.push({ geometry: rodBetween(at(side, 0, rise), at(side, length, rise), 0.02, 4), color: railColor });
+      for (const rise of [-0.08, 1.15])
+        parts.push({
+          geometry: rodBetween(at(side, 0, rise), at(side, length, rise), 0.055, 6),
+          color: railColor,
+        });
+      for (const rise of [0.35, 0.75])
+        parts.push({
+          geometry: rodBetween(at(side, 0, rise), at(side, length, rise), 0.02, 4),
+          color: railColor,
+        });
       for (let bay = 0; bay <= bays; bay++) {
         const along = (bay / bays) * length;
-        parts.push({ geometry: rodBetween(at(side, along, -0.08), at(side, along, 1.15), 0.035, 5), color: railColor });
+        parts.push({
+          geometry: rodBetween(at(side, along, -0.08), at(side, along, 1.15), 0.035, 5),
+          color: railColor,
+        });
         if (bay === bays || !isLatticed) continue;
         const next = ((bay + 1) / bays) * length;
         const [low, high] = bay % 2 ? [1.15, -0.08] : [-0.08, 1.15];
-        parts.push({ geometry: rodBetween(at(side, along, low), at(side, next, high), 0.035, 5), color: railColor });
+        parts.push({
+          geometry: rodBetween(at(side, along, low), at(side, next, high), 0.035, 5),
+          color: railColor,
+        });
       }
     }
     return parts;

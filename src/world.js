@@ -1,6 +1,15 @@
 /* The map: water levels, the navigable-water distance field, and wave heights. */
 WeirPool.world = (() => {
-  const { clamp, lerp, smoothstep, toPoints, pointInPolygon, closestOnPolyline, walkPolyline, seededRandom } = WeirPool.util;
+  const {
+    clamp,
+    lerp,
+    smoothstep,
+    toPoints,
+    pointInPolygon,
+    closestOnPolyline,
+    walkPolyline,
+    seededRandom,
+  } = WeirPool.util;
 
   const LEVELS = { tidal: 0, lock: 0.9, upper: 2, ground: 2.7 };
   const bounds = MAP_DATA.bounds;
@@ -15,19 +24,53 @@ WeirPool.world = (() => {
    * height below ground level leaves the rest to a retaining wall.
    */
   const FERRY_SLIP = {
-    centre: [[-171.8, 22.8, 2.3], [-168.6, 19.9, 1.95], [-155.2, 6, -0.02], [-151.9, 2.1, -0.7]],
+    centre: [
+      [-171.8, 22.8, 2.3],
+      [-168.6, 19.9, 1.95],
+      [-155.2, 6, -0.02],
+      [-151.9, 2.1, -0.7],
+    ],
     halfWidth: { top: 1.9, bottom: 2.6 },
     kerbHeight: 0.62,
     shore: [
-      [-179.8, 1.6], [-175, -2.9], [-155.2, 6], [-151.2, 8], [-144.3, 10.7], [-143.4, 12.4], [-145.6, 18.4],
-      [-139.6, 21], [-137, 17.4], [-127.6, 22.8], [-129.7, 26.5],
+      [-179.8, 1.6],
+      [-175, -2.9],
+      [-155.2, 6],
+      [-151.2, 8],
+      [-144.3, 10.7],
+      [-143.4, 12.4],
+      [-145.6, 18.4],
+      [-139.6, 21],
+      [-137, 17.4],
+      [-127.6, 22.8],
+      [-129.7, 26.5],
     ],
     inland: [
-      [-179.8, 1.6, 1.45], [-174.2, 5.8, 1.45], [-176.4, 8.7, 2], [-179.1, 10.4, 2.7], [-182.7, 14.5, 2.7], [-175, 20.7, 2.2],
-      [-178.6, 25.3, 2.35], [-186, 29.3, 2.7], [-183.5, 34.3, 2.7], [-174.5, 30.4, 2.7], [-166.5, 28.2, 2.7],
-      [-158, 29.5, 1.9], [-150, 31.5, 1.9], [-142, 32.5, 2.7], [-133, 31, 2.7], [-129.7, 26.5, 1.2],
+      [-179.8, 1.6, 1.45],
+      [-174.2, 5.8, 1.45],
+      [-176.4, 8.7, 2],
+      [-179.1, 10.4, 2.7],
+      [-182.7, 14.5, 2.7],
+      [-175, 20.7, 2.2],
+      [-178.6, 25.3, 2.35],
+      [-186, 29.3, 2.7],
+      [-183.5, 34.3, 2.7],
+      [-174.5, 30.4, 2.7],
+      [-166.5, 28.2, 2.7],
+      [-158, 29.5, 1.9],
+      [-150, 31.5, 1.9],
+      [-142, 32.5, 2.7],
+      [-133, 31, 2.7],
+      [-129.7, 26.5, 1.2],
     ],
-    gangwayLanding: { x: -143.4, z: 24.2, inland: [-147, 33], height: 2.62, radius: 1.4, reach: 6.5 },
+    gangwayLanding: {
+      x: -143.4,
+      z: 24.2,
+      inland: [-147, 33],
+      height: 2.62,
+      radius: 1.4,
+      reach: 6.5,
+    },
     bridgeFoot: [-170.1, 24.6],
   };
   const FERRY_SLIP_LINE = FERRY_SLIP.centre.map(([x, z]) => [x, z]);
@@ -44,37 +87,95 @@ WeirPool.world = (() => {
    * The long pontoon off the lock island's river edge, and the short railed way down to it from the bank.
    * OpenStreetMap traces the pontoon's outline; the centre line follows its landward edge.
    */
-  const LOCK_ISLAND_PONTOON = { centre: [[-371.7, -220.6], [-331.9, -189]], halfWidth: 0.95, access: [[-329.7, -194.1], [-332.4, -190]] };
-  const isLockIslandPontoon = (pier) => closestOnPolyline(...LOCK_ISLAND_PONTOON.centre[0], pier).distance < 1.2;
+  const LOCK_ISLAND_PONTOON = {
+    centre: [
+      [-371.7, -220.6],
+      [-331.9, -189],
+    ],
+    halfWidth: 0.95,
+    access: [
+      [-329.7, -194.1],
+      [-332.4, -190],
+    ],
+  };
+  const isLockIslandPontoon = (pier) =>
+    closestOnPolyline(...LOCK_ISLAND_PONTOON.centre[0], pier).distance < 1.2;
   /** Tell whether a mapped pier is one of the moorings of the boat test reach, which are described separately. */
   const isTestReachPier = (pier) => pier.every(([x, z]) => x < -550 && z < -380 && z > -475);
-  const piers = MAP_DATA.piers.map(toPoints).filter((pier) => !isTestReachPier(pier)).map((pier) => (isLockIslandPontoon(pier) ? LOCK_ISLAND_PONTOON.centre : pier));
+  const piers = MAP_DATA.piers
+    .map(toPoints)
+    .filter((pier) => !isTestReachPier(pier))
+    .map((pier) => (isLockIslandPontoon(pier) ? LOCK_ISLAND_PONTOON.centre : pier));
 
-  const SLIPWAY = { top: [-405.7, -126], bottom: [-387, -151.2], width: 6, topHeight: LEVELS.ground, bottomHeight: -0.9 };
+  const SLIPWAY = {
+    top: [-405.7, -126],
+    bottom: [-387, -151.2],
+    width: 6,
+    topHeight: LEVELS.ground,
+    bottomHeight: -0.9,
+  };
 
   /**
    * The boat rollers between the two lock islands. The origin is the tidal end of their northern edge, along runs
    * upstream and across runs south. The profile lists [along, height] from the tidal toe, over the crest, to the upper river.
    */
   const ROLLERS = {
-    origin: [-219.1, -108.6], direction: [0.997, -0.078], width: 10, wallWidth: 0.4, awashFrom: -6.5,
-    profile: [[-9.5, -1.1], [-5.2, 0], [5.9, 2.95], [7.9, 2.95], [12.4, LEVELS.upper], [17, 1]],
+    origin: [-219.1, -108.6],
+    direction: [0.997, -0.078],
+    width: 10,
+    wallWidth: 0.4,
+    awashFrom: -6.5,
+    profile: [
+      [-9.5, -1.1],
+      [-5.2, 0],
+      [5.9, 2.95],
+      [7.9, 2.95],
+      [12.4, LEVELS.upper],
+      [17, 1],
+    ],
   };
   const LOCK_ISLANDS = createLockIslands();
 
   /** The low, grassy stretch of the lock island's river edge, and how far off it a row of mooring timbers stands. */
-  const LOCK_ISLAND_BANK = { edge: outlineBetween(tidalWater, [-387.7, -236.8], [-297, -167.1]), timbersOut: 0.9, timberWidth: 0.36 };
+  const LOCK_ISLAND_BANK = {
+    edge: outlineBetween(tidalWater, [-387.7, -236.8], [-297, -167.1]),
+    timbersOut: 0.9,
+    timberWidth: 0.36,
+  };
   const CRUISERS_AT_LOCKS = [
-    { x: -268.6, z: -149.6, angle: Math.atan2(-0.907, -0.421), length: 7.6, level: LEVELS.lock, style: 1 },
-    { x: -215.5, z: -127.3, angle: Math.atan2(-0.9, -0.43), length: 7, level: LEVELS.upper, style: 2 },
+    {
+      x: -268.6,
+      z: -149.6,
+      angle: Math.atan2(-0.907, -0.421),
+      length: 7.6,
+      level: LEVELS.lock,
+      style: 1,
+    },
+    {
+      x: -215.5,
+      z: -127.3,
+      angle: Math.atan2(-0.9, -0.43),
+      length: 7,
+      level: LEVELS.upper,
+      style: 2,
+    },
   ];
 
   const TEST_REACH = createTestReach();
   const TEST_REACH_OBSTACLES = [
     TEST_REACH.tender,
     ...TEST_REACH.berths.map(({ pontoon }) => pontoon),
-    ...TEST_REACH.berths.map(({ gangway: { top, foot, width: span } }) => ({ line: [top, foot], halfWidth: span / 2 })),
-    ...TEST_REACH.piles.map(({ x, z }) => ({ line: [[x - TEST_REACH.pileRadius, z], [x + TEST_REACH.pileRadius, z]], halfWidth: TEST_REACH.pileRadius })),
+    ...TEST_REACH.berths.map(({ gangway: { top, foot, width: span } }) => ({
+      line: [top, foot],
+      halfWidth: span / 2,
+    })),
+    ...TEST_REACH.piles.map(({ x, z }) => ({
+      line: [
+        [x - TEST_REACH.pileRadius, z],
+        [x + TEST_REACH.pileRadius, z],
+      ],
+      halfWidth: TEST_REACH.pileRadius,
+    })),
   ];
 
   const WHARF_GANGWAY = createWharfGangway();
@@ -99,7 +200,11 @@ WeirPool.world = (() => {
     const [pontoon, quay] = toPoints(MAP_DATA.boathouseGangway);
     const length = Math.hypot(pontoon[0] - quay[0], pontoon[1] - quay[1]);
     const lowFrom = 14.7 / length;
-    return { length, levelTo: 12.6, foot: [[lerp(quay[0], pontoon[0], lowFrom), lerp(quay[1], pontoon[1], lowFrom)], pontoon] };
+    return {
+      length,
+      levelTo: 12.6,
+      foot: [[lerp(quay[0], pontoon[0], lowFrom), lerp(quay[1], pontoon[1], lowFrom)], pontoon],
+    };
   }
 
   /**
@@ -110,7 +215,11 @@ WeirPool.world = (() => {
    */
   function createWharfGangway() {
     const points = toPoints(MAP_DATA.wharfGangway);
-    const [pontoon, corner, foot] = [points[0], points[points.length - 2], points[points.length - 1]];
+    const [pontoon, corner, foot] = [
+      points[0],
+      points[points.length - 2],
+      points[points.length - 1],
+    ];
     const levelShare = 0.6;
     const pile = [lerp(corner[0], pontoon[0], levelShare), lerp(corner[1], pontoon[1], levelShare)];
     return { foot, corner, pile, pontoon, height: 3.9 };
@@ -126,7 +235,10 @@ WeirPool.world = (() => {
   function createIslandGangway() {
     const [pontoon, pile, gate, bank] = toPoints(MAP_DATA.islandGangway);
     const lowFrom = 0.27;
-    const foot = [[lerp(pile[0], pontoon[0], lowFrom), lerp(pile[1], pontoon[1], lowFrom)], pontoon];
+    const foot = [
+      [lerp(pile[0], pontoon[0], lowFrom), lerp(pile[1], pontoon[1], lowFrom)],
+      pontoon,
+    ];
     return { ground: [-124.9, -60.9], bank, gate, pile, pontoon, foot, height: 3.5 };
   }
 
@@ -146,11 +258,23 @@ WeirPool.world = (() => {
     const [first, second, boathouse, landing, last] = [
       [pairStart, pair.at(gapStart)],
       [pair.at(gapStart + gapWidth), pairEnd],
-      [[-577.6, -420.5], [-582.8, -434.5]],
-      [[-579.2, -436.9], [-579.9, -440.3]],
-      [[-582.7, -450.8], [-584.9, -470.1]],
+      [
+        [-577.6, -420.5],
+        [-582.8, -434.5],
+      ],
+      [
+        [-579.2, -436.9],
+        [-579.9, -440.3],
+      ],
+      [
+        [-582.7, -450.8],
+        [-584.9, -470.1],
+      ],
     ];
-    const berth = (line, top, foot, style, halfWidth = 0.95) => ({ pontoon: { line, halfWidth }, gangway: { top, foot, width: 1.3, style } });
+    const berth = (line, top, foot, style, halfWidth = 0.95) => ({
+      pontoon: { line, halfWidth },
+      gangway: { top, foot, width: 1.3, style },
+    });
     const pile = (line, along, height, isLit = false) => {
       const [x, z] = createMooringLine(...line).at(along, -1.15);
       return { x, z, height, isLit };
@@ -169,11 +293,25 @@ WeirPool.world = (() => {
         berth(last, [-592.6, -451.1], [-583.1, -452.6], "grey"),
       ],
       piles: [
-        pile(first, 0.35, 4.6), pile(first, gapStart - 0.45, 3.7), pile(second, 1.1, 3.8, true), pile(second, 7.6, 3.8, true),
-        pile(boathouse, 0.3, 5.2), pile(boathouse, 10, 3.6, true), pile(boathouse, 14.4, 4), pile(landing, 3.1, 3.8, true), pile(last, 0.6, 4), pile(last, 18.6, 4),
+        pile(first, 0.35, 4.6),
+        pile(first, gapStart - 0.45, 3.7),
+        pile(second, 1.1, 3.8, true),
+        pile(second, 7.6, 3.8, true),
+        pile(boathouse, 0.3, 5.2),
+        pile(boathouse, 10, 3.6, true),
+        pile(boathouse, 14.4, 4),
+        pile(landing, 3.1, 3.8, true),
+        pile(last, 0.6, 4),
+        pile(last, 18.6, 4),
       ],
       pileRadius: 0.16,
-      tender: { line: [[-578.2, -440.9], [-577.6, -437.9]], halfWidth: 0.66 },
+      tender: {
+        line: [
+          [-578.2, -440.9],
+          [-577.6, -437.9],
+        ],
+        halfWidth: 0.66,
+      },
       boats: [moored(second, 6.5, 2.4, 8.6, 4), moored(boathouse, 5.4, 2.35, 7.2, 1)],
       wall: outlineBetween(tidalWater, [-516.7, -293.6], [-598.6, -516.7]),
     };
@@ -187,7 +325,10 @@ WeirPool.world = (() => {
   function createMooringLine([ax, az], [bx, bz]) {
     const length = Math.hypot(bx - ax, bz - az);
     const [dx, dz] = [(bx - ax) / length, (bz - az) / length];
-    return { angle: Math.atan2(dx, dz), at: (along, out = 0) => [ax + dx * along - dz * out, az + dz * along + dx * out] };
+    return {
+      angle: Math.atan2(dx, dz),
+      at: (along, out = 0) => [ax + dx * along - dz * out, az + dz * along + dx * out],
+    };
   }
 
   /** Test whether a point lies on the walled river edge behind the boat test reach. */
@@ -206,8 +347,14 @@ WeirPool.world = (() => {
     const across = (z - az) * dx - (x - ax) * dz;
     const [past, beside] = [Math.abs(along) - length / 2, Math.abs(across) - halfWidth];
     const isOutside = past > 0 || beside > 0;
-    const distance = isOutside ? Math.hypot(Math.max(past, 0), Math.max(beside, 0)) : Math.max(past, beside);
-    const [ahead, aside] = isOutside ? [Math.max(past, 0) / distance, Math.max(beside, 0) / distance] : past > beside ? [1, 0] : [0, 1];
+    const distance = isOutside
+      ? Math.hypot(Math.max(past, 0), Math.max(beside, 0))
+      : Math.max(past, beside);
+    const [ahead, aside] = isOutside
+      ? [Math.max(past, 0) / distance, Math.max(beside, 0) / distance]
+      : past > beside
+        ? [1, 0]
+        : [0, 1];
     const [u, v] = [ahead * (along < 0 ? -1 : 1), aside * (across < 0 ? -1 : 1)];
     return { distance, x: dx * u - dz * v, z: dz * u + dx * v };
   }
@@ -218,20 +365,35 @@ WeirPool.world = (() => {
    * @returns {{distance: number, x: number, z: number}} Metres to the nearest pontoon, gangway or pile, and the way off it.
    */
   function testReachRoom(x, z) {
-    return TEST_REACH_OBSTACLES.map((obstacle) => roomBesideRectangle(x, z, obstacle)).reduce((nearest, room) => (room.distance < nearest.distance ? room : nearest));
+    return TEST_REACH_OBSTACLES.map((obstacle) => roomBesideRectangle(x, z, obstacle)).reduce(
+      (nearest, room) => (room.distance < nearest.distance ? room : nearest),
+    );
   }
 
   /** Extend the tidal water into the point of the launch lock's mitre gate, which the map leaves out. */
   function reachLaunchGate(water) {
     const isSame = ([ax, az], [bx, bz]) => Math.hypot(ax - bx, az - bz) < 0.1;
     const ends = [water[water.length - 1], water[0]];
-    const gate = MAP_DATA.lockGates.map(toPoints).find((points) => points.length === 3 && ends.every((end) => isSame(end, points[0]) || isSame(end, points[2])));
+    const gate = MAP_DATA.lockGates
+      .map(toPoints)
+      .find(
+        (points) =>
+          points.length === 3 &&
+          ends.every((end) => isSame(end, points[0]) || isSame(end, points[2])),
+      );
     return [...water, gate[1]];
   }
 
   /** List a closed outline's corners from one map position forward to another. */
   function outlineBetween(outline, from, to) {
-    const nearest = ([px, pz]) => outline.reduce((best, [x, z], i) => (Math.hypot(x - px, z - pz) < Math.hypot(outline[best][0] - px, outline[best][1] - pz) ? i : best), 0);
+    const nearest = ([px, pz]) =>
+      outline.reduce(
+        (best, [x, z], i) =>
+          Math.hypot(x - px, z - pz) < Math.hypot(outline[best][0] - px, outline[best][1] - pz)
+            ? i
+            : best,
+        0,
+      );
     const [first, last] = [nearest(from), nearest(to)];
     const count = ((last - first + outline.length) % outline.length) + 1;
     return Array.from({ length: count }, (_, i) => outline[(first + i) % outline.length]);
@@ -256,7 +418,10 @@ WeirPool.world = (() => {
         ...outlineBetween(upperWater, [-245.5, -129.5], [-237.5, -130.2]),
         ...outlineBetween(launch, [-237.5, -130.2], [-287.7, -153.7]).slice(1, -1),
       ],
-      rollerSpur: [...outlineBetween(tidalWater, [-261.1, -134.8], [-219.1, -108.6]), ...outlineBetween(upperWater, [-213, -109.1], [-246, -128])],
+      rollerSpur: [
+        ...outlineBetween(tidalWater, [-261.1, -134.8], [-219.1, -108.6]),
+        ...outlineBetween(upperWater, [-213, -109.1], [-246, -128]),
+      ],
     };
   }
 
@@ -267,34 +432,61 @@ WeirPool.world = (() => {
 
   /** Test whether a point lies on the walled edge of the man-made lock islands. */
   function isLockIslandEdge(x, z) {
-    return !isLockIslandBank(x, z) && Object.values(LOCK_ISLANDS).some((outline) => closestOnPolyline(x, z, [...outline, outline[0]]).distance < 0.05);
+    return (
+      !isLockIslandBank(x, z) &&
+      Object.values(LOCK_ISLANDS).some(
+        (outline) => closestOnPolyline(x, z, [...outline, outline[0]]).distance < 0.05,
+      )
+    );
   }
 
   /** Find the world position of a point on the rollers from metres upstream and metres south of their origin. */
   function rollerPoint(along, across) {
-    const { origin, direction: [dx, dz] } = ROLLERS;
+    const {
+      origin,
+      direction: [dx, dz],
+    } = ROLLERS;
     return [origin[0] + dx * along - dz * across, origin[1] + dz * along + dx * across];
   }
 
   /** Outline the rollers and their flanking walls between two distances along them. */
   function rollerOutline(from, to) {
     const { width: span, wallWidth } = ROLLERS;
-    return [[from, -wallWidth], [to, -wallWidth], [to, span + wallWidth], [from, span + wallWidth]].map(([along, across]) => rollerPoint(along, across));
+    return [
+      [from, -wallWidth],
+      [to, -wallWidth],
+      [to, span + wallWidth],
+      [from, span + wallWidth],
+    ].map(([along, across]) => rollerPoint(along, across));
   }
 
   /** Test whether a point lies on the rollers, or within a margin of them. */
   function isOnRollers(x, z, margin = 0) {
-    const { origin, direction: [dx, dz], profile, width: span } = ROLLERS;
+    const {
+      origin,
+      direction: [dx, dz],
+      profile,
+      width: span,
+    } = ROLLERS;
     const along = (x - origin[0]) * dx + (z - origin[1]) * dz;
     const across = (z - origin[1]) * dx - (x - origin[0]) * dz;
-    return along > profile[0][0] - margin && along < profile[profile.length - 1][0] + margin && across > -margin && across < span + margin;
+    return (
+      along > profile[0][0] - margin &&
+      along < profile[profile.length - 1][0] + margin &&
+      across > -margin &&
+      across < span + margin
+    );
   }
 
   /** Redraw the mapped water's edge along the foreshore's kerb. */
   function followFerryKerb(water) {
     const [first, last] = [FERRY_SLIP.shore[FERRY_SLIP.shore.length - 1], FERRY_SLIP.shore[0]];
     const indexOf = ([px, pz]) => water.findIndex(([x, z]) => Math.hypot(x - px, z - pz) < 0.1);
-    return [...water.slice(0, indexOf(first)), ...FERRY_SLIP.shore.slice().reverse(), ...water.slice(indexOf(last) + 1)];
+    return [
+      ...water.slice(0, indexOf(first)),
+      ...FERRY_SLIP.shore.slice().reverse(),
+      ...water.slice(indexOf(last) + 1),
+    ];
   }
 
   /** Sample the foreshore's inland edge about every two metres as [x, z, height]. */
@@ -302,7 +494,11 @@ WeirPool.world = (() => {
     return FERRY_SLIP.inland.slice(1).flatMap(([bx, bz, bh], i) => {
       const [ax, az, ah] = FERRY_SLIP.inland[i];
       const count = Math.ceil(Math.hypot(bx - ax, bz - az) / 2);
-      return Array.from({ length: count + 1 }, (_, k) => [lerp(ax, bx, k / count), lerp(az, bz, k / count), lerp(ah, bh, k / count)]);
+      return Array.from({ length: count + 1 }, (_, k) => [
+        lerp(ax, bx, k / count),
+        lerp(az, bz, k / count),
+        lerp(ah, bh, k / count),
+      ]);
     });
   }
 
@@ -317,10 +513,17 @@ WeirPool.world = (() => {
     let [travelled, height] = [0, centre[0][2]];
     for (let i = 1; i < centre.length; i++) {
       const run = Math.hypot(centre[i][0] - centre[i - 1][0], centre[i][1] - centre[i - 1][1]);
-      if (along >= travelled) height = lerp(centre[i - 1][2], centre[i][2], clamp((along - travelled) / run, 0, 1));
+      if (along >= travelled)
+        height = lerp(centre[i - 1][2], centre[i][2], clamp((along - travelled) / run, 0, 1));
       travelled += run;
     }
-    return { distance, along, length: travelled, halfWidth: lerp(halfWidth.top, halfWidth.bottom, along / travelled), height };
+    return {
+      distance,
+      along,
+      length: travelled,
+      halfWidth: lerp(halfWidth.top, halfWidth.bottom, along / travelled),
+      height,
+    };
   }
 
   /**
@@ -339,13 +542,24 @@ WeirPool.world = (() => {
       heights += weight * height;
     }
     const slope = clamp(toShore, 0, 1e3) / (Math.max(toShore, 0) + toInland + 1e-3);
-    const bumps = (Math.sin(x * 1.1 + z * 0.4) + Math.sin(z * 1.4 - x * 0.5)) * 0.16 * slope * (1 - slope);
+    const bumps =
+      (Math.sin(x * 1.1 + z * 0.4) + Math.sin(z * 1.4 - x * 0.5)) * 0.16 * slope * (1 - slope);
     const bank = lerp(kerbHeight, heights / weights, slope) + bumps;
-    const besideLanding = closestOnPolyline(x, z, [[gangwayLanding.x, gangwayLanding.z], gangwayLanding.inland]).distance;
-    const mound = lerp(bank, Math.max(bank, gangwayLanding.height), 1 - smoothstep(gangwayLanding.radius, gangwayLanding.reach, besideLanding));
+    const besideLanding = closestOnPolyline(x, z, [
+      [gangwayLanding.x, gangwayLanding.z],
+      gangwayLanding.inland,
+    ]).distance;
+    const mound = lerp(
+      bank,
+      Math.max(bank, gangwayLanding.height),
+      1 - smoothstep(gangwayLanding.radius, gangwayLanding.reach, besideLanding),
+    );
     const ground = lerp(-1.3, mound, smoothstep(-0.1, 0.45, toShore));
     const slip = ferrySlipPosition(x, z);
-    return Math.min(LEVELS.ground - 0.03, lerp(slip.height, ground, smoothstep(slip.halfWidth, slip.halfWidth + 1.7, slip.distance)));
+    return Math.min(
+      LEVELS.ground - 0.03,
+      lerp(slip.height, ground, smoothstep(slip.halfWidth, slip.halfWidth + 1.7, slip.distance)),
+    );
   }
 
   /**
@@ -360,19 +574,27 @@ WeirPool.world = (() => {
     const dirZ = (bottom[1] - top[1]) / length;
     const along = (x - top[0]) * dirX + (z - top[1]) * dirZ;
     const across = (x - top[0]) * dirZ - (z - top[1]) * dirX;
-    return { along, across, length, height: lerp(topHeight, bottomHeight, clamp(along / length, 0, 1)) };
+    return {
+      along,
+      across,
+      length,
+      height: lerp(topHeight, bottomHeight, clamp(along / length, 0, 1)),
+    };
   }
 
   /** Test whether a point lies on the slipway, or within a margin of it. */
   function isOnSlipway(x, z, margin = 0) {
     const { along, across, length } = slipwayPosition(x, z);
-    return along > -margin && along < length + margin && Math.abs(across) < SLIPWAY.width / 2 + margin;
+    return (
+      along > -margin && along < length + margin && Math.abs(across) < SLIPWAY.width / 2 + margin
+    );
   }
 
   /** Trace a polygon or polyline onto a map canvas context. */
   function tracePath(context, points, scale) {
     context.beginPath();
-    for (const [x, z] of points) context.lineTo((x - bounds.minX) * scale, (z - bounds.minZ) * scale);
+    for (const [x, z] of points)
+      context.lineTo((x - bounds.minX) * scale, (z - bounds.minZ) * scale);
   }
 
   /** Create a canvas covering the whole map at the given pixels per metre. */
@@ -409,17 +631,26 @@ WeirPool.world = (() => {
   }
 
   /** Points along a moored boat's centre line, from stern to bow. */
-  const hullPoints = ({ x, z, angle, length }) => [-0.45, -0.22, 0, 0.22, 0.45].map((t) => [x + Math.sin(angle) * length * t, z + Math.cos(angle) * length * t]);
+  const hullPoints = ({ x, z, angle, length }) =>
+    [-0.45, -0.22, 0, 0.22, 0.45].map((t) => [
+      x + Math.sin(angle) * length * t,
+      z + Math.cos(angle) * length * t,
+    ]);
 
   /** Test whether a boat lies alongside its pontoon, clear of the others, the raised gangways and boats already moored. */
   function isMooringFree(boat, pontoon, boats) {
-    const gangways = [[WHARF_GANGWAY.corner, WHARF_GANGWAY.pontoon], [ISLAND_GANGWAY.bank, ISLAND_GANGWAY.pile, ISLAND_GANGWAY.pontoon]];
+    const gangways = [
+      [WHARF_GANGWAY.corner, WHARF_GANGWAY.pontoon],
+      [ISLAND_GANGWAY.bank, ISLAND_GANGWAY.pile, ISLAND_GANGWAY.pontoon],
+    ];
     return hullPoints(boat).every(
       ([x, z]) =>
         closestOnPolyline(x, z, pontoon).distance < 3.8 &&
         piers.every((pier) => closestOnPolyline(x, z, pier).distance > 2.1) &&
         gangways.every((gangway) => closestOnPolyline(x, z, gangway).distance > 3) &&
-        boats.every((other) => hullPoints(other).every(([ox, oz]) => Math.hypot(ox - x, oz - z) > 2.4)),
+        boats.every((other) =>
+          hullPoints(other).every(([ox, oz]) => Math.hypot(ox - x, oz - z) > 2.4),
+        ),
     );
   }
 
@@ -428,7 +659,9 @@ WeirPool.world = (() => {
     const random = seededRandom(7);
     const boats = [];
     for (const pier of piers) {
-      const length = pier.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - pier[i][0], p[1] - pier[i][1]), 0);
+      const length = pier
+        .slice(1)
+        .reduce((sum, p, i) => sum + Math.hypot(p[0] - pier[i][0], p[1] - pier[i][1]), 0);
       if (length < 90) continue;
       for (const side of [-1, 1]) {
         for (const spot of walkPolyline(pier, 9.5, 6 + random() * 3)) {
@@ -483,7 +716,11 @@ WeirPool.world = (() => {
     const values = new Float64Array(columns * rows);
     for (let i = 0; i < values.length; i++) values[i] = test(i) ? 0 : 1e9;
     const size = Math.max(columns, rows) + 1;
-    const scratch = { line: new Float64Array(size), sites: new Int32Array(size), edges: new Float64Array(size + 1) };
+    const scratch = {
+      line: new Float64Array(size),
+      sites: new Int32Array(size),
+      edges: new Float64Array(size + 1),
+    };
     for (let c = 0; c < columns; c++) distancePass(values, c, columns, rows, scratch);
     for (let r = 0; r < rows; r++) distancePass(values, r * columns, 1, columns, scratch);
     return values;
@@ -501,7 +738,11 @@ WeirPool.world = (() => {
   function ferrySlipMouth() {
     const [, bend, waterline, bottom] = FERRY_SLIP_LINE;
     const reach = 0.08;
-    return [[lerp(waterline[0], bend[0], reach), lerp(waterline[1], bend[1], reach)], waterline, bottom];
+    return [
+      [lerp(waterline[0], bend[0], reach), lerp(waterline[1], bend[1], reach)],
+      waterline,
+      bottom,
+    ];
   }
 
   /** Build a signed field: metres of open water around each cell, negative on land. */
@@ -516,16 +757,28 @@ WeirPool.world = (() => {
       tracePath(context, pier, 1);
       context.stroke();
     }
-    for (const sloping of [[WHARF_GANGWAY.pile, WHARF_GANGWAY.pontoon], BOATHOUSE_GANGWAY.foot, ISLAND_GANGWAY.foot]) {
+    for (const sloping of [
+      [WHARF_GANGWAY.pile, WHARF_GANGWAY.pontoon],
+      BOATHOUSE_GANGWAY.foot,
+      ISLAND_GANGWAY.foot,
+    ]) {
       tracePath(context, sloping, 1);
       context.stroke();
     }
     context.fillStyle = "#000";
-    for (const [x, z] of [ISLAND_GANGWAY.gate, ISLAND_GANGWAY.pile]) context.fillRect(x - bounds.minX - 0.8, z - bounds.minZ - 0.8, 1.6, 1.6);
+    for (const [x, z] of [ISLAND_GANGWAY.gate, ISLAND_GANGWAY.pile])
+      context.fillRect(x - bounds.minX - 0.8, z - bounds.minZ - 0.8, 1.6, 1.6);
     for (const boat of mooredBoats) {
       const dx = (Math.sin(boat.angle) * boat.length) / 2;
       const dz = (Math.cos(boat.angle) * boat.length) / 2;
-      tracePath(context, [[boat.x - dx, boat.z - dz], [boat.x + dx, boat.z + dz]], 1);
+      tracePath(
+        context,
+        [
+          [boat.x - dx, boat.z - dz],
+          [boat.x + dx, boat.z + dz],
+        ],
+        1,
+      );
       context.stroke();
     }
     context.lineWidth = LOCK_ISLAND_BANK.timbersOut * 2 + LOCK_ISLAND_BANK.timberWidth;
@@ -550,7 +803,8 @@ WeirPool.world = (() => {
     const toLand = distanceTo((i) => pixels[i * 4] < 128, columns, rows);
     const toWater = distanceTo((i) => pixels[i * 4] >= 128, columns, rows);
     const values = new Float32Array(columns * rows);
-    for (let i = 0; i < values.length; i++) values[i] = Math.sqrt(toLand[i]) - Math.sqrt(toWater[i]);
+    for (let i = 0; i < values.length; i++)
+      values[i] = Math.sqrt(toLand[i]) - Math.sqrt(toWater[i]);
     return { values, columns, rows };
   }
 
@@ -564,7 +818,11 @@ WeirPool.world = (() => {
     const r = Math.floor(v);
     const i = r * field.columns + c;
     const top = lerp(field.values[i], field.values[i + 1], u - c);
-    const bottom = lerp(field.values[i + field.columns], field.values[i + field.columns + 1], u - c);
+    const bottom = lerp(
+      field.values[i + field.columns],
+      field.values[i + field.columns + 1],
+      u - c,
+    );
     return lerp(top, bottom, v - r);
   }
 
@@ -581,7 +839,8 @@ WeirPool.world = (() => {
   /** How hard the weir discharges at a distance along it: gates and the sluice run strongest. */
   function weirStrength(along) {
     const spillway = 1 - smoothstep(98, 106, along);
-    const gates = smoothstep(98, 106, along) * (1 - smoothstep(weirLength - 46, weirLength - 38, along));
+    const gates =
+      smoothstep(98, 106, along) * (1 - smoothstep(weirLength - 46, weirLength - 38, along));
     const sluice = smoothstep(weirLength - 38, weirLength - 22, along);
     return spillway * 0.62 + gates * 0.85 + sluice;
   }
@@ -626,7 +885,8 @@ WeirPool.world = (() => {
   /** Height of the tidal water surface, matching the vertex shader in water.js. */
   function waveHeight(x, z, time, chop) {
     let height = 0;
-    for (const wave of WAVES) height += Math.sin(x * wave.x + z * wave.z + time * wave.speed) * wave.height;
+    for (const wave of WAVES)
+      height += Math.sin(x * wave.x + z * wave.z + time * wave.speed) * wave.height;
     return height * chop;
   }
 

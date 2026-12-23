@@ -33,14 +33,20 @@ WeirPool.createWater = (renderer, sky) => {
       const angle = random() * Math.PI * 2;
       const kx = Math.round(Math.cos(angle) * cycles);
       const ky = Math.round(Math.sin(angle) * cycles);
-      return { kx, ky, phase: random() * 6.28, size: 0.05 / Math.pow(Math.hypot(kx, ky) + 1, 1.15) };
+      return {
+        kx,
+        ky,
+        phase: random() * 6.28,
+        size: 0.05 / Math.pow(Math.hypot(kx, ky) + 1, 1.15),
+      };
     });
     const values = new Float32Array(size * size * 4);
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
         const i = (y * size + x) * 4;
         for (const wave of waves) {
-          const steepness = Math.cos(((x * wave.kx + y * wave.ky) / size) * Math.PI * 2 + wave.phase) * wave.size;
+          const steepness =
+            Math.cos(((x * wave.kx + y * wave.ky) / size) * Math.PI * 2 + wave.phase) * wave.size;
           values[i] += steepness * wave.kx;
           values[i + 1] += steepness * wave.ky;
         }
@@ -116,7 +122,13 @@ WeirPool.createWater = (renderer, sky) => {
   function gridTexture(values, columns, rows) {
     const half = new Uint16Array(values.length);
     for (let i = 0; i < values.length; i++) half[i] = THREE.DataUtils.toHalfFloat(values[i]);
-    const texture = new THREE.DataTexture(half, columns, rows, THREE.RGBAFormat, THREE.HalfFloatType);
+    const texture = new THREE.DataTexture(
+      half,
+      columns,
+      rows,
+      THREE.RGBAFormat,
+      THREE.HalfFloatType,
+    );
     texture.magFilter = texture.minFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
     return texture;
@@ -128,7 +140,8 @@ WeirPool.createWater = (renderer, sky) => {
     const rows = SIM.depth;
     const values = new Float32Array(columns * rows * 4);
     for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < columns; c++) values[(r * columns + c) * 4] = world.clearance(SIM.minX + c + 0.5, SIM.minZ + r + 0.5);
+      for (let c = 0; c < columns; c++)
+        values[(r * columns + c) * 4] = world.clearance(SIM.minX + c + 0.5, SIM.minZ + r + 0.5);
     }
     return gridTexture(values, columns, rows);
   }
@@ -144,7 +157,13 @@ WeirPool.createWater = (renderer, sky) => {
           const i = (r * columns + c) * 4;
           for (const channel of [0, 2, 3]) {
             const k = i + channel;
-            next[k] = (current[k] * 2 + current[k - 4] + current[k + 4] + current[k - columns * 4] + current[k + columns * 4]) / 6;
+            next[k] =
+              (current[k] * 2 +
+                current[k - 4] +
+                current[k + 4] +
+                current[k - columns * 4] +
+                current[k + columns * 4]) /
+              6;
           }
         }
       }
@@ -162,7 +181,12 @@ WeirPool.createWater = (renderer, sky) => {
   /** Build the ping-pong simulation storing height (R), velocity (G) and foam (B). */
   function createWakeSimulation() {
     const createTarget = () =>
-      new THREE.WebGLRenderTarget(SIM.columns, SIM.rows, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+      new THREE.WebGLRenderTarget(SIM.columns, SIM.rows, {
+        type: THREE.HalfFloatType,
+        depthBuffer: false,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+      });
     let current = createTarget();
     let next = createTarget();
     const material = new THREE.ShaderMaterial({
@@ -223,8 +247,18 @@ WeirPool.createWater = (renderer, sky) => {
       pending -= steps * SIM_STEP;
       for (let i = 1; i <= steps; i++) {
         const t = i / steps;
-        material.uniforms.boat.value.set(util.lerp(last.x, boat.x, t), util.lerp(last.y, boat.z, t), Math.sin(boat.heading), Math.cos(boat.heading));
-        material.uniforms.drive.value.set(Math.min(1, Math.abs(boat.speed) / 12.8), Math.abs(boat.throttle), boat.contact, boat.slide);
+        material.uniforms.boat.value.set(
+          util.lerp(last.x, boat.x, t),
+          util.lerp(last.y, boat.z, t),
+          Math.sin(boat.heading),
+          Math.cos(boat.heading),
+        );
+        material.uniforms.drive.value.set(
+          Math.min(1, Math.abs(boat.speed) / 12.8),
+          Math.abs(boat.throttle),
+          boat.contact,
+          boat.slide,
+        );
         material.uniforms.state.value = current.texture;
         renderFullScreen(material, next);
         [current, next] = [next, current];
@@ -239,7 +273,10 @@ WeirPool.createWater = (renderer, sky) => {
 
   /** Build the mirrored camera that renders reflections in the tidal river. */
   function createReflection() {
-    const target = new THREE.WebGLRenderTarget(1024, 1024, { type: THREE.HalfFloatType, samples: 0 });
+    const target = new THREE.WebGLRenderTarget(1024, 1024, {
+      type: THREE.HalfFloatType,
+      samples: 0,
+    });
     const camera = new THREE.PerspectiveCamera();
     const matrix = new THREE.Matrix4();
     const plane = new THREE.Plane();
@@ -252,7 +289,12 @@ WeirPool.createWater = (renderer, sky) => {
       plane.set(new THREE.Vector3(0, 1, 0), 0.03).applyMatrix4(camera.matrixWorldInverse);
       clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
       const e = camera.projectionMatrix.elements;
-      corner.set((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
+      corner.set(
+        (Math.sign(clip.x) + e[8]) / e[0],
+        (Math.sign(clip.y) + e[9]) / e[5],
+        -1,
+        (1 + e[10]) / e[14],
+      );
       clip.multiplyScalar(2 / clip.dot(corner));
       e[2] = clip.x;
       e[6] = clip.y;
@@ -265,7 +307,9 @@ WeirPool.createWater = (renderer, sky) => {
       viewer.updateMatrixWorld();
       const position = new THREE.Vector3().setFromMatrixPosition(viewer.matrixWorld);
       const forward = viewer.getWorldDirection(new THREE.Vector3());
-      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(viewer.getWorldQuaternion(new THREE.Quaternion()));
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(
+        viewer.getWorldQuaternion(new THREE.Quaternion()),
+      );
       const mirrored = (v) => v.clone().applyMatrix4(flip);
       camera.position.copy(mirrored(position));
       camera.up.copy(mirrored(up));
@@ -294,7 +338,14 @@ WeirPool.createWater = (renderer, sky) => {
 
   const reflection = createReflection();
 
-  const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { time: { value: 0 }, sunDirection: { value: sky.sunDirection.clone() }, sunColor: { value: new THREE.Color(1, 0.9, 0.72) } }]);
+  const uniforms = THREE.UniformsUtils.merge([
+    THREE.UniformsLib.fog,
+    {
+      time: { value: 0 },
+      sunDirection: { value: sky.sunDirection.clone() },
+      sunColor: { value: new THREE.Color(1, 0.9, 0.72) },
+    },
+  ]);
   Object.assign(uniforms, {
     ripples: { value: rippleTexture },
     froth: { value: foamTexture },
@@ -310,7 +361,10 @@ WeirPool.createWater = (renderer, sky) => {
 
   /** Create the detailed tidal river material, or the simpler calm one used above the weir. */
   function createWaterMaterial(isTidal) {
-    const waves = WAVES.map((w) => `h += sin(p.x * ${w.x.toFixed(3)} + p.y * ${w.z.toFixed(3)} + time * ${w.speed.toFixed(3)}) * ${w.height.toFixed(4)};`).join("\n");
+    const waves = WAVES.map(
+      (w) =>
+        `h += sin(p.x * ${w.x.toFixed(3)} + p.y * ${w.z.toFixed(3)} + time * ${w.speed.toFixed(3)}) * ${w.height.toFixed(4)};`,
+    ).join("\n");
     return new THREE.ShaderMaterial({
       uniforms,
       fog: true,
@@ -460,12 +514,15 @@ WeirPool.createWater = (renderer, sky) => {
   function createTidalSurface() {
     const { bounds, width, depth } = world;
     const cell = 2.5;
-    const geometry = new THREE.PlaneGeometry(width, depth, width / cell, depth / cell).rotateX(-Math.PI / 2).translate((bounds.minX + bounds.maxX) / 2, 0, (bounds.minZ + bounds.maxZ) / 2);
+    const geometry = new THREE.PlaneGeometry(width, depth, width / cell, depth / cell)
+      .rotateX(-Math.PI / 2)
+      .translate((bounds.minX + bounds.maxX) / 2, 0, (bounds.minZ + bounds.maxZ) / 2);
     const { position } = geometry.attributes;
     const kept = [];
     for (let i = 0; i < geometry.index.count; i += 6) {
       const corners = Array.from({ length: 6 }, (_, k) => geometry.index.getX(i + k));
-      if (world.clearance(position.getX(corners[0]), position.getZ(corners[0])) > -9) kept.push(...corners);
+      if (world.clearance(position.getX(corners[0]), position.getZ(corners[0])) > -9)
+        kept.push(...corners);
     }
     geometry.setIndex(kept);
     const mesh = new THREE.Mesh(geometry, createWaterMaterial(true));
@@ -547,8 +604,30 @@ WeirPool.createWater = (renderer, sky) => {
 
   /** Build the white cascade that pours over the weir: a solid sheet with a ragged veil thrown in front. */
   function createCascade() {
-    const SHEET = [[-0.9, 2.04, 0], [-0.35, 2.03, 0.05], [0.1, 2.0, 0.12], [0.45, 1.9, 0.24], [0.75, 1.64, 0.38], [1.0, 1.28, 0.54], [1.2, 0.86, 0.72], [1.36, 0.46, 0.9], [1.6, 0.3, 1.05], [2.0, 0.32, 1.2], [2.5, 0.3, 1.35], [3.2, 0.2, 1.55], [4.0, 0.12, 1.78], [4.9, 0.03, 2]];
-    const VEIL = [[0.5, 1.95, 0.2], [0.95, 1.7, 0.38], [1.27, 1.3, 0.54], [1.5, 0.86, 0.72], [1.68, 0.4, 0.9], [1.95, 0.12, 1.05]];
+    const SHEET = [
+      [-0.9, 2.04, 0],
+      [-0.35, 2.03, 0.05],
+      [0.1, 2.0, 0.12],
+      [0.45, 1.9, 0.24],
+      [0.75, 1.64, 0.38],
+      [1.0, 1.28, 0.54],
+      [1.2, 0.86, 0.72],
+      [1.36, 0.46, 0.9],
+      [1.6, 0.3, 1.05],
+      [2.0, 0.32, 1.2],
+      [2.5, 0.3, 1.35],
+      [3.2, 0.2, 1.55],
+      [4.0, 0.12, 1.78],
+      [4.9, 0.03, 2],
+    ];
+    const VEIL = [
+      [0.5, 1.95, 0.2],
+      [0.95, 1.7, 0.38],
+      [1.27, 1.3, 0.54],
+      [1.5, 0.86, 0.72],
+      [1.68, 0.4, 0.9],
+      [1.95, 0.12, 1.05],
+    ];
     const LEAKAGE = 0.32;
     const positions = [];
     const uvs = [];
@@ -559,7 +638,10 @@ WeirPool.createWater = (renderer, sky) => {
     function mitreLean(joint) {
       if (joint === 0 || joint === world.weir.length - 1) return 0;
       const [before, corner, after] = [joint - 1, joint, joint + 1].map((i) => world.weir[i]);
-      const turn = util.wrapAngle(Math.atan2(after[1] - corner[1], after[0] - corner[0]) - Math.atan2(corner[1] - before[1], corner[0] - before[0]));
+      const turn = util.wrapAngle(
+        Math.atan2(after[1] - corner[1], after[0] - corner[0]) -
+          Math.atan2(corner[1] - before[1], corner[0] - before[0]),
+      );
       return Math.abs(turn) < 1 ? Math.tan(turn / 2) : 0;
     }
 
@@ -577,12 +659,18 @@ WeirPool.createWater = (renderer, sky) => {
         const t = s / steps;
         const along = startAlong + t * length;
         const strength = Math.max(LEAKAGE, world.weirStrength(along));
-        const lean = startLean * Math.max(0, 1 - (t * length) / 2.5) - endLean * Math.max(0, 1 - ((1 - t) * length) / 2.5);
+        const lean =
+          startLean * Math.max(0, 1 - (t * length) / 2.5) -
+          endLean * Math.max(0, 1 - ((1 - t) * length) / 2.5);
         let travelled = 0;
         profile.forEach(([out, y, stage], k) => {
           if (k) travelled += Math.hypot(out - profile[k - 1][0], y - profile[k - 1][1]);
           const reach = out * (0.72 + strength * 0.5);
-          positions.push(util.lerp(ax, bx, t) + (dirX * lean - dirZ) * reach, y, util.lerp(az, bz, t) + (dirZ * lean + dirX) * reach);
+          positions.push(
+            util.lerp(ax, bx, t) + (dirX * lean - dirZ) * reach,
+            y,
+            util.lerp(az, bz, t) + (dirZ * lean + dirX) * reach,
+          );
           uvs.push(along, travelled);
           courses.push(stage, strength, veil);
           if (s < steps && k < profile.length - 1) {
@@ -595,7 +683,10 @@ WeirPool.createWater = (renderer, sky) => {
       return length;
     }
 
-    for (const [profile, veil] of [[SHEET, 0], [VEIL, 1]]) {
+    for (const [profile, veil] of [
+      [SHEET, 0],
+      [VEIL, 1],
+    ]) {
       let along = 0;
       for (let i = 1; i < world.weir.length; i++) along += sweep(profile, veil, i, along);
     }
@@ -612,12 +703,19 @@ WeirPool.createWater = (renderer, sky) => {
   const calmMaterial = createWaterMaterial(false);
   const tidal = createTidalSurface();
   const group = new THREE.Group();
-  group.add(tidal, createFlatSurface(world.upperWater, LEVELS.upper, calmMaterial), createCascade());
+  group.add(
+    tidal,
+    createFlatSurface(world.upperWater, LEVELS.upper, calmMaterial),
+    createCascade(),
+  );
   for (const lock of world.locks) group.add(createFlatSurface(lock, LEVELS.lock, calmMaterial));
 
   /** Match the reflection's resolution to the window. */
   function resize(width, height, quality) {
-    reflection.target.setSize(Math.max(64, Math.round(width * quality)), Math.max(64, Math.round(height * quality)));
+    reflection.target.setSize(
+      Math.max(64, Math.round(width * quality)),
+      Math.max(64, Math.round(height * quality)),
+    );
   }
 
   /** Refresh the shader inputs and the reflection for the current camera. */

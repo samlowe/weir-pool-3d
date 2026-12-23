@@ -5,21 +5,55 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
   const damp = THREE.MathUtils.damp;
 
   const TRACKSIDE_SPOTS = [
-    [-68, 1.4, 24], [-1, 3.9, 52], [63, 1.4, 46], [67, 3.9, 57], [24, 1.4, 45], [-26, 3.9, 15], [-97, 1.4, 13],
-    [-170, 3.9, -10], [-232, 1.4, -47], [-291, 3.9, -95], [-341, 1.4, -146], [-427, 1.4, -264],
-    [-470, 3.9, -310], [-434, 1.4, -273], [-375, 3.9, -222], [-320, 1.4, -177], [-271, 3.9, -122], [-237, 1.4, -50],
-    [-172, 3.9, -17], [-106, 1.4, 14],
+    [-68, 1.4, 24],
+    [-1, 3.9, 52],
+    [63, 1.4, 46],
+    [67, 3.9, 57],
+    [24, 1.4, 45],
+    [-26, 3.9, 15],
+    [-97, 1.4, 13],
+    [-170, 3.9, -10],
+    [-232, 1.4, -47],
+    [-291, 3.9, -95],
+    [-341, 1.4, -146],
+    [-427, 1.4, -264],
+    [-470, 3.9, -310],
+    [-434, 1.4, -273],
+    [-375, 3.9, -222],
+    [-320, 1.4, -177],
+    [-271, 3.9, -122],
+    [-237, 1.4, -50],
+    [-172, 3.9, -17],
+    [-106, 1.4, 14],
   ];
   const SLIPWAY_EYE = [-405, 10, -133.6];
   const TRACTOR = [-393.8, 1.5, -142];
   const SLIPWAY_TILT = 0.115;
-  const SLIPWAY_STRETCH = { anchorX: -372, anchorZ: -194, halfAngle: 0.6, reach: 85, seconds: 7, interval: 60 };
+  const SLIPWAY_STRETCH = {
+    anchorX: -372,
+    anchorZ: -194,
+    halfAngle: 0.6,
+    reach: 85,
+    seconds: 7,
+    interval: 60,
+  };
   const SLIPWAY_SPOT = [...SLIPWAY_EYE, SLIPWAY_STRETCH.anchorX, SLIPWAY_STRETCH.anchorZ];
   TRACKSIDE_SPOTS.push(SLIPWAY_SPOT);
   const WEIR_GANTRY = [64, 7.4, 1.5];
   const WEIR_GANTRY_RANGE = 90;
 
-  const DIRECTOR_CUTS = [["trackside", 9], ["chase", 6], ["helicopter", 8], ["waterline", 6], ["trackside", 9], ["crew", 5], ["helm", 6], ["drone", 7], ["weir", 7], ["bow", 5]];
+  const DIRECTOR_CUTS = [
+    ["trackside", 9],
+    ["chase", 6],
+    ["helicopter", 8],
+    ["waterline", 6],
+    ["trackside", 9],
+    ["crew", 5],
+    ["helm", 6],
+    ["drone", 7],
+    ["weir", 7],
+    ["bow", 5],
+  ];
 
   const DRAG_THRESHOLD = 6;
 
@@ -40,12 +74,21 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
   /** Ease a vector towards a goal, or jump there on a cut. */
   function ease(vector, goal, rate, dt) {
     if (isCut) vector.copy(goal);
-    else vector.set(damp(vector.x, goal.x, rate, dt), damp(vector.y, goal.y, rate, dt), damp(vector.z, goal.z, rate, dt));
+    else
+      vector.set(
+        damp(vector.x, goal.x, rate, dt),
+        damp(vector.y, goal.y, rate, dt),
+        damp(vector.z, goal.z, rate, dt),
+      );
   }
 
   /** Place the camera at a point in the boat's frame of reference that ignores pitch and roll. */
   const besideBoat = (boat, heading, across, height, ahead) =>
-    scratch.set(boat.x + Math.sin(heading) * ahead + Math.cos(heading) * across, height, boat.z + Math.cos(heading) * ahead - Math.sin(heading) * across);
+    scratch.set(
+      boat.x + Math.sin(heading) * ahead + Math.cos(heading) * across,
+      height,
+      boat.z + Math.cos(heading) * ahead - Math.sin(heading) * across,
+    );
 
   /** Aim the camera, setting its field of view. */
   function aim(eye, lookAt, fov, dt) {
@@ -66,7 +109,11 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
   /** Fix the camera to the hull so it shares every bounce, looking along a local direction. */
   function mountOnHull(eye, lookAt, fov) {
     boatRoot.updateMatrixWorld();
-    camera.up.set(0, 1, 0).transformDirection(boatRoot.matrixWorld).lerp(scratch.set(0, 1, 0), 0.45).normalize();
+    camera.up
+      .set(0, 1, 0)
+      .transformDirection(boatRoot.matrixWorld)
+      .lerp(scratch.set(0, 1, 0), 0.45)
+      .normalize();
     camera.position.copy(boatRoot.localToWorld(position.set(...eye)));
     camera.lookAt(boatRoot.localToWorld(target.set(...lookAt)));
     camera.fov = fitToScreen(fov);
@@ -74,7 +121,9 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
 
   /** Swing behind the boat with a slight lag. */
   function follow(boat, dt, { across, height, back, lookAhead, lookHeight, fov }) {
-    followHeading = isCut ? boat.heading : followHeading + util.wrapAngle(boat.heading - followHeading) * (1 - Math.exp(-3.2 * dt));
+    followHeading = isCut
+      ? boat.heading
+      : followHeading + util.wrapAngle(boat.heading - followHeading) * (1 - Math.exp(-3.2 * dt));
     position.copy(besideBoat(boat, followHeading, across, height, -back));
     position.y = Math.max(position.y, waterFloor(position));
     target.copy(besideBoat(boat, boat.heading, 0, lookHeight, lookAhead));
@@ -82,34 +131,52 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
   }
 
   /** Lowest sensible camera height: above the bank when over land. */
-  const waterFloor = (point) => (world.clearance(point.x, point.z) < 0.6 ? world.LEVELS.ground + 0.9 : 0.35);
+  const waterFloor = (point) =>
+    world.clearance(point.x, point.z) < 0.6 ? world.LEVELS.ground + 0.9 : 0.35;
 
   /** Film from a fixed point, tracking and zooming like a trackside operator. */
   function filmFrom(boat, spot, dt, size, narrowest = 7) {
     const lead = 0.12 * Math.min(1, camera.aspect) ** 2;
     position.set(...spot);
-    ease(target, scratch.set(boat.x + boat.velocityX * lead, 0.65, boat.z + boat.velocityZ * lead), 9, dt);
+    ease(
+      target,
+      scratch.set(boat.x + boat.velocityX * lead, 0.65, boat.z + boat.velocityZ * lead),
+      9,
+      dt,
+    );
     const distance = position.distanceTo(target);
-    aim(position, target, clamp(THREE.MathUtils.radToDeg(2 * Math.atan(size / distance)), narrowest, 58), dt);
+    aim(
+      position,
+      target,
+      clamp(THREE.MathUtils.radToDeg(2 * Math.atan(size / distance)), narrowest, 58),
+      dt,
+    );
   }
 
   /** Compass bearing from the slipway camera to a point. */
   const bearingFromSlipway = (x, z) => Math.atan2(x - SLIPWAY_EYE[0], z - SLIPWAY_EYE[2]);
 
   /** How far the boat appears to one side of the tractor, as seen by the slipway camera. */
-  const offTractor = (boat) => util.wrapAngle(bearingFromSlipway(boat.x, boat.z) - bearingFromSlipway(TRACTOR[0], TRACTOR[2]));
+  const offTractor = (boat) =>
+    util.wrapAngle(bearingFromSlipway(boat.x, boat.z) - bearingFromSlipway(TRACTOR[0], TRACTOR[2]));
 
   /** Test whether the boat is out on the river behind the tractor. */
   const isPassingSlipway = (boat) =>
-    Math.abs(offTractor(boat)) < SLIPWAY_STRETCH.halfAngle && Math.hypot(boat.x - SLIPWAY_EYE[0], boat.z - SLIPWAY_EYE[2]) < SLIPWAY_STRETCH.reach;
+    Math.abs(offTractor(boat)) < SLIPWAY_STRETCH.halfAngle &&
+    Math.hypot(boat.x - SLIPWAY_EYE[0], boat.z - SLIPWAY_EYE[2]) < SLIPWAY_STRETCH.reach;
 
   /** Look down the slip past the driver, tractor and trailer to the river, panning part of the way after the boat. */
   function filmSlipway(boat, dt) {
-    const bearing = bearingFromSlipway(TRACTOR[0], TRACTOR[2]) + clamp(offTractor(boat) * 0.5, -0.27, 0.27);
+    const bearing =
+      bearingFromSlipway(TRACTOR[0], TRACTOR[2]) + clamp(offTractor(boat) * 0.5, -0.27, 0.27);
     const range = Math.hypot(TRACTOR[0] - SLIPWAY_EYE[0], TRACTOR[2] - SLIPWAY_EYE[2]);
     const pitch = Math.atan2(TRACTOR[1] - SLIPWAY_EYE[1], range) + SLIPWAY_TILT;
     position.set(...SLIPWAY_EYE);
-    scratch.set(SLIPWAY_EYE[0] + Math.sin(bearing) * range, SLIPWAY_EYE[1] + Math.tan(pitch) * range, SLIPWAY_EYE[2] + Math.cos(bearing) * range);
+    scratch.set(
+      SLIPWAY_EYE[0] + Math.sin(bearing) * range,
+      SLIPWAY_EYE[1] + Math.tan(pitch) * range,
+      SLIPWAY_EYE[2] + Math.cos(bearing) * range,
+    );
     ease(target, scratch, 4, dt);
     aim(position, target, 40, dt);
   }
@@ -117,10 +184,14 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
   /** Choose the trackside position the boat is heading towards. */
   function chooseTrackside(boat, dt) {
     trackside.heldFor += dt;
-    const score = ([eyeX, , eyeZ, x = eyeX, z = eyeZ]) => Math.abs(Math.hypot(x - boat.x - boat.velocityX * 1.6, z - boat.z - boat.velocityZ * 1.6) - 9);
+    const score = ([eyeX, , eyeZ, x = eyeX, z = eyeZ]) =>
+      Math.abs(
+        Math.hypot(x - boat.x - boat.velocityX * 1.6, z - boat.z - boat.velocityZ * 1.6) - 9,
+      );
     const best = TRACKSIDE_SPOTS.reduce((a, b) => (score(b) < score(a) ? b : a));
     const isShotEnding = current === "replay" && shotSeconds() - director.elapsed < 2.5;
-    const isStale = trackside.heldFor > 3.2 && !isShotEnding && score(trackside.spot) > score(best) * 1.5 + 14;
+    const isStale =
+      trackside.heldFor > 3.2 && !isShotEnding && score(trackside.spot) > score(best) * 1.5 + 14;
     if (best !== trackside.spot && (isCut || isStale)) {
       trackside = { spot: best, heldFor: 0 };
       isCut = true;
@@ -128,12 +199,22 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
   }
 
   const SHOTS = {
-    chase: (boat, dt) => follow(boat, dt, { across: 0, height: 2.5, back: 7.4, lookAhead: 3.2, lookHeight: 0.8, fov: 52 }),
+    chase: (boat, dt) =>
+      follow(boat, dt, {
+        across: 0,
+        height: 2.5,
+        back: 7.4,
+        lookAhead: 3.2,
+        lookHeight: 0.8,
+        fov: 52,
+      }),
     helm: () => mountOnHull([-0.2, 1.8, -0.96], [-0.04, 0.8, 3], 74),
     bow: () => mountOnHull([0, 1.45, 1.55], [0, 0.45, 7], 78),
     crew: () => mountOnHull([0.42, 1.42, 2.3], [-0.12, 0.85, -1.2], 66),
     waterline: (boat, dt) => {
-      const heading = (followHeading = isCut ? boat.heading : followHeading + util.wrapAngle(boat.heading - followHeading) * (1 - Math.exp(-2.4 * dt)));
+      const heading = (followHeading = isCut
+        ? boat.heading
+        : followHeading + util.wrapAngle(boat.heading - followHeading) * (1 - Math.exp(-2.4 * dt)));
       chooseWaterlineSide(boat, heading);
       position.copy(besideBoat(boat, heading, waterlineSide * 5.6, 0.75, 2.6));
       position.y = Math.max(position.y, waterFloor(position));
@@ -148,26 +229,37 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
     weir: (boat, dt) => filmFrom(boat, WEIR_GANTRY, dt, 6, 3.5),
     helicopter: (boat, dt) => {
       helicopterAngle += dt * 0.11;
-      position.set(boat.x + Math.sin(helicopterAngle) * 19, 11.5, boat.z + Math.cos(helicopterAngle) * 19);
+      position.set(
+        boat.x + Math.sin(helicopterAngle) * 19,
+        11.5,
+        boat.z + Math.cos(helicopterAngle) * 19,
+      );
       target.set(boat.x + boat.velocityX * 0.15, 0.4, boat.z + boat.velocityZ * 0.15);
       aim(position, target, 40, dt);
     },
     drone: (boat, dt) => {
-      followHeading = isCut ? boat.heading : followHeading + util.wrapAngle(boat.heading - followHeading) * (1 - Math.exp(-1.6 * dt));
+      followHeading = isCut
+        ? boat.heading
+        : followHeading + util.wrapAngle(boat.heading - followHeading) * (1 - Math.exp(-1.6 * dt));
       position.copy(besideBoat(boat, followHeading, 0, 27, -12));
       target.copy(besideBoat(boat, followHeading, 0, 0, 5));
       aim(position, target, 44, dt);
     },
     orbit: (boat, dt) => {
       const flat = Math.cos(orbit.pitch) * orbit.distance;
-      position.set(boat.x + Math.sin(orbit.yaw) * flat, 0.7 + Math.sin(orbit.pitch) * orbit.distance, boat.z + Math.cos(orbit.yaw) * flat);
+      position.set(
+        boat.x + Math.sin(orbit.yaw) * flat,
+        0.7 + Math.sin(orbit.pitch) * orbit.distance,
+        boat.z + Math.cos(orbit.yaw) * flat,
+      );
       position.y = Math.max(position.y, waterFloor(position));
       aim(position, target.set(boat.x, 0.7, boat.z), 48, dt);
     },
   };
 
   /** Metres of open water to one side of the boat. */
-  const roomBeside = (boat, heading, across) => world.clearance(boat.x + Math.cos(heading) * across, boat.z - Math.sin(heading) * across);
+  const roomBeside = (boat, heading, across) =>
+    world.clearance(boat.x + Math.cos(heading) * across, boat.z - Math.sin(heading) * across);
 
   /** Keep the low camera on one side of the boat, cutting across only when a bank gets in the way. */
   function chooseWaterlineSide(boat, heading) {
@@ -209,7 +301,8 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
   }
 
   /** Seconds the director holds the current shot. */
-  const shotSeconds = () => (shot === "slipway" ? SLIPWAY_STRETCH.seconds : DIRECTOR_CUTS[director.index][1]);
+  const shotSeconds = () =>
+    shot === "slipway" ? SLIPWAY_STRETCH.seconds : DIRECTOR_CUTS[director.index][1];
 
   /** Move the director on when the shot has run its time, breaking off to the slipway as the boat passes it. */
   function direct(boat, dt) {
@@ -223,8 +316,10 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
     }
     if (director.elapsed < shotSeconds()) return;
     director = { index: (director.index + 1) % DIRECTOR_CUTS.length, elapsed: 0 };
-    const isOutOfRange = Math.hypot(boat.x - WEIR_GANTRY[0], boat.z - WEIR_GANTRY[2]) > WEIR_GANTRY_RANGE;
-    if (DIRECTOR_CUTS[director.index][0] === "weir" && isOutOfRange) director.index = (director.index + 1) % DIRECTOR_CUTS.length;
+    const isOutOfRange =
+      Math.hypot(boat.x - WEIR_GANTRY[0], boat.z - WEIR_GANTRY[2]) > WEIR_GANTRY_RANGE;
+    if (DIRECTOR_CUTS[director.index][0] === "weir" && isOutOfRange)
+      director.index = (director.index + 1) % DIRECTOR_CUTS.length;
     shot = DIRECTOR_CUTS[director.index][0];
     isCut = true;
   }
@@ -265,5 +360,13 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
     { passive: false },
   );
 
-  return { VIEWS, select, cycle, update, currentId: () => current, shotId: () => shot, hidesHelm: () => shot === "helm" };
+  return {
+    VIEWS,
+    select,
+    cycle,
+    update,
+    currentId: () => current,
+    shotId: () => shot,
+    hidesHelm: () => shot === "helm",
+  };
 };

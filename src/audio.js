@@ -35,7 +35,11 @@ WeirPool.createAudio = () => {
     master.gain.value = 0;
     master.connect(context.destination);
     const engine = createChannel(master, "lowpass", 500);
-    const oscillators = [["sawtooth", 1], ["square", 0.5], ["sawtooth", 1.51]].map(([type, ratio]) => {
+    const oscillators = [
+      ["sawtooth", 1],
+      ["square", 0.5],
+      ["sawtooth", 1.51],
+    ].map(([type, ratio]) => {
       const oscillator = context.createOscillator();
       oscillator.type = type;
       oscillator.connect(engine.filter);
@@ -75,9 +79,18 @@ WeirPool.createAudio = () => {
     const toBoat = Math.hypot(listener.x - boat.x, listener.y, listener.z - boat.z);
     const toWeir = util.closestOnPolyline(listener.x, listener.z, world.weir).distance;
     const nearness = 1 / (1 + toBoat / 13);
-    for (const { oscillator, ratio } of nodes.oscillators) oscillator.frequency.setTargetAtTime(revs * ratio, now, 0.06);
-    nodes.engine.filter.frequency.setTargetAtTime(260 + Math.abs(boat.throttle) * 900 * nearness + 200, now, 0.1);
-    nodes.engine.gain.gain.setTargetAtTime((0.1 + Math.abs(boat.throttle) * 0.16) * nearness, now, 0.08);
+    for (const { oscillator, ratio } of nodes.oscillators)
+      oscillator.frequency.setTargetAtTime(revs * ratio, now, 0.06);
+    nodes.engine.filter.frequency.setTargetAtTime(
+      260 + Math.abs(boat.throttle) * 900 * nearness + 200,
+      now,
+      0.1,
+    );
+    nodes.engine.gain.gain.setTargetAtTime(
+      (0.1 + Math.abs(boat.throttle) * 0.16) * nearness,
+      now,
+      0.08,
+    );
     nodes.wash.gain.gain.setTargetAtTime(pace * pace * 0.5 * nearness, now, 0.1);
     nodes.weir.gain.gain.setTargetAtTime(0.75 / (1 + toWeir / 16), now, 0.2);
   }

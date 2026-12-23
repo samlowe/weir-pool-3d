@@ -16,12 +16,23 @@ WeirPool.createSpray = (sky) => {
     const lives = new Float32Array(capacity * 3); // age, lifetime, size
     let cursor = 0;
     const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
-    geometry.setAttribute("look", new THREE.BufferAttribute(looks, 3).setUsage(THREE.DynamicDrawUsage));
+    geometry.setAttribute(
+      "position",
+      new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage),
+    );
+    geometry.setAttribute(
+      "look",
+      new THREE.BufferAttribute(looks, 3).setUsage(THREE.DynamicDrawUsage),
+    );
     const material = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { viewHeight: { value: 800 }, light: { value: 0.95 + sky.sunDirection.y * 0.35 }, opacity: { value: opacity }, raggedness: { value: raggedness } },
+      uniforms: {
+        viewHeight: { value: 800 },
+        light: { value: 0.95 + sky.sunDirection.y * 0.35 },
+        opacity: { value: opacity },
+        raggedness: { value: raggedness },
+      },
       vertexShader: /* glsl */ `
         attribute vec3 look;
         uniform float viewHeight;
@@ -101,9 +112,27 @@ WeirPool.createSpray = (sky) => {
     return { emit, update, material };
   }
 
-  const sheets = createPool(3200, { gravity: 9, drag: 1.5, opacity: 0.8, raggedness: 1, growth: 1.7 });
-  const droplets = createPool(2600, { gravity: 9.8, drag: 0.5, opacity: 0.85, raggedness: 0, growth: 0 });
-  const mist = createPool(1700, { gravity: 0.25, drag: 0.9, opacity: 0.24, raggedness: 0, growth: 1.5 });
+  const sheets = createPool(3200, {
+    gravity: 9,
+    drag: 1.5,
+    opacity: 0.8,
+    raggedness: 1,
+    growth: 1.7,
+  });
+  const droplets = createPool(2600, {
+    gravity: 9.8,
+    drag: 0.5,
+    opacity: 0.85,
+    raggedness: 0,
+    growth: 0,
+  });
+  const mist = createPool(1700, {
+    gravity: 0.25,
+    drag: 0.9,
+    opacity: 0.24,
+    raggedness: 0,
+    growth: 1.5,
+  });
   const pools = [sheets, droplets, mist];
   const SPOT_SPACING = 0.8;
   const weirSpots = util.walkPolyline(world.weir, SPOT_SPACING);
@@ -123,13 +152,24 @@ WeirPool.createSpray = (sky) => {
       const isPlume = random() < 0.3;
       const side = random() < 0.5 + boat.roll * -0.9 ? 1 : -1;
       const across = isPlume ? between(-0.6, 0.6) : side * between(0.85, 1.1);
-      const ahead = (isPlume ? between(-3.1, -2.5) : between(-2.3, 0.3)) - boat.speed * dt * random();
+      const ahead =
+        (isPlume ? between(-3.1, -2.5) : between(-2.3, 0.3)) - boat.speed * dt * random();
       const outward = (isPlume ? between(-1.3, 1.3) : side * between(1.2, 3.9)) * vigour;
       const along = boat.speed * (isPlume ? between(0.1, 0.4) : between(0.3, 0.6));
       const rise = (isPlume ? between(1.4, 3.6) : between(0.7, 2.9)) * vigour;
-      const position = [boat.x + sin * ahead + cos * across, 0.1, boat.z + cos * ahead - sin * across];
+      const position = [
+        boat.x + sin * ahead + cos * across,
+        0.1,
+        boat.z + cos * ahead - sin * across,
+      ];
       const velocity = [sin * along + cos * outward, rise, cos * along - sin * outward];
-      if (random() < 0.4) droplets.emit(position, velocity.map((v) => v * 1.2), between(0.02, 0.055), between(0.5, 0.9));
+      if (random() < 0.4)
+        droplets.emit(
+          position,
+          velocity.map((v) => v * 1.2),
+          between(0.02, 0.055),
+          between(0.5, 0.9),
+        );
       else sheets.emit(position, velocity, between(0.22, 0.62), between(0.35, 0.8));
     }
   }
@@ -146,12 +186,34 @@ WeirPool.createSpray = (sky) => {
       const outZ = Math.sin(spot.angle);
       const reach = between(1.3, 3.4);
       const jitter = between(-0.4, 0.4);
-      const position = [spot.x + outX * reach + outZ * jitter, 0.3, spot.z + outZ * reach - outX * jitter];
+      const position = [
+        spot.x + outX * reach + outZ * jitter,
+        0.3,
+        spot.z + outZ * reach - outX * jitter,
+      ];
       const kind = random();
       const push = between(0.5, 2.2);
-      if (kind < 0.55) sheets.emit(position, [outX * push, between(1, 3.4) * strength, outZ * push], between(0.3, 0.8), between(0.4, 0.8));
-      else if (kind < 0.75) droplets.emit(position, [outX * push, between(1.6, 4) * strength, outZ * push], between(0.025, 0.06), between(0.5, 0.9));
-      else mist.emit(position, [outX * push, between(0.4, 1.3), outZ * push], between(1, 2.8), between(1.6, 3.8));
+      if (kind < 0.55)
+        sheets.emit(
+          position,
+          [outX * push, between(1, 3.4) * strength, outZ * push],
+          between(0.3, 0.8),
+          between(0.4, 0.8),
+        );
+      else if (kind < 0.75)
+        droplets.emit(
+          position,
+          [outX * push, between(1.6, 4) * strength, outZ * push],
+          between(0.025, 0.06),
+          between(0.5, 0.9),
+        );
+      else
+        mist.emit(
+          position,
+          [outX * push, between(0.4, 1.3), outZ * push],
+          between(1, 2.8),
+          between(1.6, 3.8),
+        );
     }
   }
 

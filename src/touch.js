@@ -32,8 +32,11 @@ WeirPool.createTouchControls = (onDrive) => {
     /** Read the value under the pointer and take the helm. */
     function follow(event) {
       const box = track.getBoundingClientRect();
-      const offset = isVertical ? box.top + box.height / 2 - event.clientY : event.clientX - box.left - box.width / 2;
-      const travel = ((isVertical ? box.height - knob.offsetHeight : box.width - knob.offsetWidth) / 2) || 1;
+      const offset = isVertical
+        ? box.top + box.height / 2 - event.clientY
+        : event.clientX - box.left - box.width / 2;
+      const travel =
+        (isVertical ? box.height - knob.offsetHeight : box.width - knob.offsetWidth) / 2 || 1;
       const raw = clamp(offset / travel, -1, 1);
       onDrive();
       show(Math.sign(raw) * Math.max(0, (Math.abs(raw) - DEAD_ZONE) / (1 - DEAD_ZONE)));
@@ -60,8 +63,12 @@ WeirPool.createTouchControls = (onDrive) => {
     return { value: () => value, release };
   }
 
-  const steering = createSlider("steering", false, (percent) => (percent ? `${Math.abs(percent)}% to ${percent > 0 ? "starboard" : "port"}` : "Straight ahead"));
-  const throttle = createSlider("throttle", true, (percent) => (percent ? `${Math.abs(percent)}% ${percent > 0 ? "ahead" : "astern"}` : "Neutral"));
+  const steering = createSlider("steering", false, (percent) =>
+    percent ? `${Math.abs(percent)}% to ${percent > 0 ? "starboard" : "port"}` : "Straight ahead",
+  );
+  const throttle = createSlider("throttle", true, (percent) =>
+    percent ? `${Math.abs(percent)}% ${percent > 0 ? "ahead" : "astern"}` : "Neutral",
+  );
 
   /** Return both controls to neutral. */
   function release() {
@@ -71,7 +78,10 @@ WeirPool.createTouchControls = (onDrive) => {
 
   /** Choose the compact layout for touch screens and narrow windows. */
   function fitLayout() {
-    document.body.classList.toggle("compact", narrowScreen.matches || document.body.classList.contains("touch"));
+    document.body.classList.toggle(
+      "compact",
+      narrowScreen.matches || document.body.classList.contains("touch"),
+    );
   }
 
   /** Show the touch controls from now on. */
@@ -96,7 +106,8 @@ WeirPool.createTouchControls = (onDrive) => {
     });
     button.addEventListener(
       "click",
-      (event) => event.isTrusted && event.timeStamp - pressedAt < 500 && event.stopImmediatePropagation(),
+      (event) =>
+        event.isTrusted && event.timeStamp - pressedAt < 500 && event.stopImmediatePropagation(),
       { capture: true },
     );
   }
@@ -105,7 +116,11 @@ WeirPool.createTouchControls = (onDrive) => {
   if (window.matchMedia("(pointer: coarse)").matches) enableTouch();
   else fitLayout();
   narrowScreen.addEventListener("change", fitLayout);
-  window.addEventListener("pointerdown", (event) => event.pointerType === "touch" && enableTouch(), { capture: true });
+  window.addEventListener(
+    "pointerdown",
+    (event) => event.pointerType === "touch" && enableTouch(),
+    { capture: true },
+  );
   for (const type of ["contextmenu", "gesturestart"]) document.addEventListener(type, suppress);
   for (const type of ["blur", "pagehide"]) window.addEventListener(type, release);
   document.addEventListener("visibilitychange", release);

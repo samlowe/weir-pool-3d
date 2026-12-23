@@ -16,19 +16,58 @@ WeirPool.createDynamics = () => {
   const KNOTS_PER_MS = 1.94384;
 
   const WAYPOINTS = [
-    [-105, 3], [-62, 14], [-30, 33], [-2, 45], [22, 42], [45, 30], [66, 22], [87, 30], [97, 49], [90, 69],
-    [69, 77], [50, 69], [36, 49], [24, 25], [8, 8], [-18, 0], [-58, -1], [-105, -4],
-    [-146, -20], [-190, -44], [-238, -66], [-272, -92], [-306, -132], [-352, -168], [-398, -210], [-436, -256],
-    [-468, -283], [-470, -306], [-455, -319], [-435, -311], [-418, -284], [-392, -243], [-345, -188], [-300, -138],
-    [-268, -98], [-232, -68], [-186, -46], [-146, -20],
+    [-105, 3],
+    [-62, 14],
+    [-30, 33],
+    [-2, 45],
+    [22, 42],
+    [45, 30],
+    [66, 22],
+    [87, 30],
+    [97, 49],
+    [90, 69],
+    [69, 77],
+    [50, 69],
+    [36, 49],
+    [24, 25],
+    [8, 8],
+    [-18, 0],
+    [-58, -1],
+    [-105, -4],
+    [-146, -20],
+    [-190, -44],
+    [-238, -66],
+    [-272, -92],
+    [-306, -132],
+    [-352, -168],
+    [-398, -210],
+    [-436, -256],
+    [-468, -283],
+    [-470, -306],
+    [-455, -319],
+    [-435, -311],
+    [-418, -284],
+    [-392, -243],
+    [-345, -188],
+    [-300, -138],
+    [-268, -98],
+    [-232, -68],
+    [-186, -46],
+    [-146, -20],
   ];
-
 
   /** Turn the waypoints into an even loop, eased away from banks, pontoons and the weir. */
   function createRoute() {
-    const curve = new THREE.CatmullRomCurve3(WAYPOINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, "centripetal");
+    const curve = new THREE.CatmullRomCurve3(
+      WAYPOINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+      true,
+      "centripetal",
+    );
     const count = Math.round(curve.getLength() / 3);
-    let route = curve.getSpacedPoints(count).slice(0, count).map(({ x, z }) => ({ x, z }));
+    let route = curve
+      .getSpacedPoints(count)
+      .slice(0, count)
+      .map(({ x, z }) => ({ x, z }));
     for (let pass = 0; pass < 175; pass++) {
       const push = pass < 160 ? 0.16 : 0;
       route = route.map((point, i) => {
@@ -50,12 +89,24 @@ WeirPool.createDynamics = () => {
 
   const route = createRoute();
   const boat = {
-    x: 0, y: 0, z: 0,
-    heading: 0, pitch: 0, roll: 0,
-    velocityX: 0, velocityZ: 0, velocityY: 0,
-    yawRate: 0, pitchRate: 0, rollRate: 0,
-    speed: 0, slide: 0, throttle: 0, steering: 0,
-    contact: 1, impact: 0,
+    x: 0,
+    y: 0,
+    z: 0,
+    heading: 0,
+    pitch: 0,
+    roll: 0,
+    velocityX: 0,
+    velocityZ: 0,
+    velocityY: 0,
+    yawRate: 0,
+    pitchRate: 0,
+    rollRate: 0,
+    speed: 0,
+    slide: 0,
+    throttle: 0,
+    steering: 0,
+    contact: 1,
+    impact: 0,
   };
   let routeIndex = 0;
   let stuckFor = 0;
@@ -67,7 +118,19 @@ WeirPool.createDynamics = () => {
     const ahead = route[(index + 2) % route.length];
     routeIndex = index % route.length;
     const heading = Math.atan2(ahead.x - here.x, ahead.z - here.z);
-    Object.assign(boat, { x: here.x, y: 0.05, z: here.z, heading, pitch: 0, roll: 0, velocityY: 0, yawRate: 0, pitchRate: 0, rollRate: 0, speed });
+    Object.assign(boat, {
+      x: here.x,
+      y: 0.05,
+      z: here.z,
+      heading,
+      pitch: 0,
+      roll: 0,
+      velocityY: 0,
+      yawRate: 0,
+      pitchRate: 0,
+      rollRate: 0,
+      speed,
+    });
     boat.velocityX = Math.sin(heading) * speed;
     boat.velocityZ = Math.cos(heading) * speed;
     stuckFor = 0;
@@ -79,7 +142,9 @@ WeirPool.createDynamics = () => {
     let bestScore = Infinity;
     route.forEach((point, i) => {
       const next = route[(i + 1) % route.length];
-      const misalignment = Math.abs(wrapAngle(Math.atan2(next.x - point.x, next.z - point.z) - boat.heading));
+      const misalignment = Math.abs(
+        wrapAngle(Math.atan2(next.x - point.x, next.z - point.z) - boat.heading),
+      );
       const score = Math.hypot(point.x - boat.x, point.z - boat.z) + misalignment * 9;
       if (score < bestScore) {
         bestScore = score;
@@ -94,14 +159,18 @@ WeirPool.createDynamics = () => {
     for (let i = 0; i < 12; i++) {
       const next = route[(routeIndex + 1) % route.length];
       const here = route[routeIndex];
-      if (Math.hypot(next.x - boat.x, next.z - boat.z) > Math.hypot(here.x - boat.x, here.z - boat.z)) break;
+      if (
+        Math.hypot(next.x - boat.x, next.z - boat.z) > Math.hypot(here.x - boat.x, here.z - boat.z)
+      )
+        break;
       routeIndex = (routeIndex + 1) % route.length;
     }
     const lookAhead = 6 + Math.max(0, boat.speed) * 0.62;
     const target = route[(routeIndex + Math.round(lookAhead / 3)) % route.length];
     const distance = Math.hypot(target.x - boat.x, target.z - boat.z);
     const error = wrapAngle(Math.atan2(target.x - boat.x, target.z - boat.z) - boat.heading);
-    const wantedRate = (2 * Math.max(3, boat.speed) * Math.sin(clamp(error, -1.5, 1.5))) / Math.max(5, distance);
+    const wantedRate =
+      (2 * Math.max(3, boat.speed) * Math.sin(clamp(error, -1.5, 1.5))) / Math.max(5, distance);
     return { throttle: 1, steering: clamp((wantedRate * 1.12) / TURN_RATE, -1, 1) };
   }
 
@@ -113,13 +182,19 @@ WeirPool.createDynamics = () => {
     const acrossX = x - lerp(top[0], bottom[0], t);
     const acrossZ = z - lerp(top[1], bottom[1], t);
     const offCentre = Math.hypot(acrossX, acrossZ) || 1e-6;
-    return { distance: offCentre - width / 2, away: () => ({ x: acrossX / offCentre, z: acrossZ / offCentre }) };
+    return {
+      distance: offCentre - width / 2,
+      away: () => ({ x: acrossX / offCentre, z: acrossZ / offCentre }),
+    };
   }
 
   /** Distance from the moorings of the boat test reach, eased so that only the hull's true beam has to fit between them. */
   function testReachRoom(x, z) {
     const room = world.testReachRoom(x, z);
-    return { distance: room.distance + HULL_RADIUS - HULL_HALF_BEAM, away: () => ({ x: room.x, z: room.z }) };
+    return {
+      distance: room.distance + HULL_RADIUS - HULL_HALF_BEAM,
+      away: () => ({ x: room.x, z: room.z }),
+    };
   }
 
   /** Open water around a point, counting the slipway, the boat test moorings and the downstream end of the playable reach as banks. */
@@ -149,7 +224,11 @@ WeirPool.createDynamics = () => {
       boat.velocityX -= away.x * closing * 1.35;
       boat.velocityZ -= away.z * closing * 1.35;
       const turn = Math.cos(boat.heading) * away.x - Math.sin(boat.heading) * away.z;
-      boat.yawRate = clamp(boat.yawRate + turn * reach * Math.min(5, -closing) * 0.12, -TURN_RATE * 1.8, TURN_RATE * 1.8);
+      boat.yawRate = clamp(
+        boat.yawRate + turn * reach * Math.min(5, -closing) * 0.12,
+        -TURN_RATE * 1.8,
+        TURN_RATE * 1.8,
+      );
       boat.impact = Math.max(boat.impact, -closing);
     }
   }
@@ -159,7 +238,12 @@ WeirPool.createDynamics = () => {
     const chop = world.turbulence(boat.x, boat.z).chop;
     const forward = [Math.sin(boat.heading), Math.cos(boat.heading)];
     const heightAt = (ahead, side) =>
-      world.waveHeight(boat.x + forward[0] * ahead + forward[1] * side, boat.z + forward[1] * ahead - forward[0] * side, time, chop);
+      world.waveHeight(
+        boat.x + forward[0] * ahead + forward[1] * side,
+        boat.z + forward[1] * ahead - forward[0] * side,
+        time,
+        chop,
+      );
     const bow = heightAt(1.7, 0);
     const stern = heightAt(-1.7, 0);
     const port = heightAt(0, 0.9);
@@ -193,16 +277,25 @@ WeirPool.createDynamics = () => {
     const cos = Math.cos(boat.heading);
     let surge = boat.velocityX * sin + boat.velocityZ * cos;
     let sway = boat.velocityX * cos - boat.velocityZ * sin;
-    const push = boat.throttle > 0 ? boat.throttle * THRUST : boat.throttle * THRUST * REVERSE_THRUST;
-    const drag = (THRUST / TOP_SPEED ** 2) * surge * Math.abs(surge) + (1 - Math.abs(boat.throttle)) * surge * 0.42;
+    const push =
+      boat.throttle > 0 ? boat.throttle * THRUST : boat.throttle * THRUST * REVERSE_THRUST;
+    const drag =
+      (THRUST / TOP_SPEED ** 2) * surge * Math.abs(surge) +
+      (1 - Math.abs(boat.throttle)) * surge * 0.42;
     surge += (push - drag) * dt;
     sway -= sway * 3.1 * dt;
     boat.velocityX = surge * sin + sway * cos;
     boat.velocityZ = surge * cos - sway * sin;
 
     const grip = clamp(surge / 4.5, -1, 1);
-    const jet = (boat.throttle * 0.25 + (1 - Math.abs(boat.throttle)) * IDLE_STEERING) * (1 - Math.abs(grip));
-    boat.yawRate = THREE.MathUtils.damp(boat.yawRate, boat.steering * TURN_RATE * (grip + jet), 5, dt);
+    const jet =
+      (boat.throttle * 0.25 + (1 - Math.abs(boat.throttle)) * IDLE_STEERING) * (1 - Math.abs(grip));
+    boat.yawRate = THREE.MathUtils.damp(
+      boat.yawRate,
+      boat.steering * TURN_RATE * (grip + jet),
+      5,
+      dt,
+    );
     boat.heading = wrapAngle(boat.heading + boat.yawRate * dt);
 
     const current = world.turbulence(boat.x, boat.z);
