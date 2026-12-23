@@ -11,8 +11,25 @@
     <div id="loading" role="status">
       <span class="spinner" aria-hidden="true"></span>
       <p class="title">Teddington Weir Pool</p>
-      <p>Loading the 3D scene…</p>
+      <p class="message">Loading the 3D scene…</p>
+      <button class="retry" type="button" hidden>Try again</button>
     </div>
+    <script>
+      /** Swap the loading spinner for an explanation and a retry button if start-up fails. */
+      function showLoadingFailure(event) {
+        const loading = document.getElementById("loading");
+        if (!loading) return;
+        const isDownloadFailure = event.target instanceof HTMLScriptElement;
+        loading.querySelector(".spinner").hidden = true;
+        loading.querySelector(".message").textContent = isDownloadFailure
+          ? "Couldn't finish loading. Check your connection and try again."
+          : "Couldn't start the 3D scene. Your browser or device may not support it.";
+        const retry = loading.querySelector(".retry");
+        retry.hidden = false;
+        retry.addEventListener("click", () => location.reload());
+      }
+      window.addEventListener("error", showLoadingFailure, { capture: true, once: true });
+    </script>
 
     <section id="instruments" aria-label="Boat instruments">
       <p id="readout"><span id="speed">0</span> knots</p>
