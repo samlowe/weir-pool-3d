@@ -10,6 +10,7 @@ WeirPool.createDynamics = () => {
   const DOWNSTREAM_LIMIT = -480;
   const TURN_RATE = 0.8;
   const HULL_RADIUS = 1.7;
+  const HULL_HALF_BEAM = 1.03;
   const MAX_PUSH = 0.25;
   const STUCK_SECONDS = 4;
   const KNOTS_PER_MS = 1.94384;
@@ -115,12 +116,19 @@ WeirPool.createDynamics = () => {
     return { distance: offCentre - width / 2, away: () => ({ x: acrossX / offCentre, z: acrossZ / offCentre }) };
   }
 
-  /** Open water around a point, counting the slipway and the downstream end of the playable reach as banks. */
+  /** Distance from the moorings of the boat test reach, eased so that only the hull's true beam has to fit between them. */
+  function testReachRoom(x, z) {
+    const room = world.testReachRoom(x, z);
+    return { distance: room.distance + HULL_RADIUS - HULL_HALF_BEAM, away: () => ({ x: room.x, z: room.z }) };
+  }
+
+  /** Open water around a point, counting the slipway, the boat test moorings and the downstream end of the playable reach as banks. */
   function room(x, z) {
     return [
       { distance: world.clearance(x, z), away: () => world.clearanceDirection(x, z) },
       { distance: z - DOWNSTREAM_LIMIT, away: () => ({ x: 0, z: 1 }) },
       slipwayRoom(x, z),
+      testReachRoom(x, z),
     ].reduce((nearest, bank) => (bank.distance < nearest.distance ? bank : nearest));
   }
 

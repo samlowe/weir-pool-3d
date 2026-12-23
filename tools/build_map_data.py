@@ -58,6 +58,9 @@ LANDMARKS = {
     "813719191": "twickenhamRoad44",
     "813719192": "twickenhamRoad42",
     "813719193": "twickenhamRoad40",
+    "813719194": "stoneyDeep",
+    "813719195": "stoneyDeep",
+    "813719200": "kingfisherLodge",
     "47836801": "lockKeepers",
     "1411621614": "lockHut",
 }

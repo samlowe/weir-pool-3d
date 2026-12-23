@@ -23,6 +23,7 @@ WeirPool.createStructures = () => {
     brick: 0x7d6252,
     glass: 0x24343f,
   };
+  const CRUISER_STYLES = 5;
   const group = new THREE.Group();
   const painted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
   const random = seededRandom(23);
@@ -482,29 +483,7 @@ WeirPool.createStructures = () => {
   }
 
   /** Add a white truss-sided gangway between two raised points. */
-  function addTrussGangway(parts, start, end, width = 1.7) {
-    const [from, to] = [new THREE.Vector3(...start), new THREE.Vector3(...end)];
-    const forward = to.clone().sub(from);
-    const length = forward.length();
-    forward.normalize();
-    const across = new THREE.Vector3(0, 1, 0).cross(forward).normalize();
-    const basis = new THREE.Matrix4().makeBasis(across, forward.clone().cross(across), forward).setPosition(from.clone().lerp(to, 0.5));
-    parts.push({ geometry: new THREE.BoxGeometry(width, 0.1, length).applyMatrix4(basis), color: COLORS.deck });
-    const at = (side, along, rise) => from.clone().addScaledVector(forward, along).addScaledVector(across, (side * width) / 2).add(new THREE.Vector3(0, rise, 0)).toArray();
-    const bays = Math.max(2, Math.round(length / 1.25));
-    for (const side of [-1, 1]) {
-      for (const rise of [-0.08, 1.15]) parts.push({ geometry: rodBetween(at(side, 0, rise), at(side, length, rise), 0.055, 6), color: COLORS.white });
-      for (const rise of [0.35, 0.75]) parts.push({ geometry: rodBetween(at(side, 0, rise), at(side, length, rise), 0.02, 4), color: COLORS.white });
-      for (let bay = 0; bay <= bays; bay++) {
-        const along = (bay / bays) * length;
-        parts.push({ geometry: rodBetween(at(side, along, -0.08), at(side, along, 1.15), 0.035, 5), color: COLORS.white });
-        if (bay === bays) continue;
-        const next = ((bay + 1) / bays) * length;
-        const [low, high] = bay % 2 ? [1.15, -0.08] : [-0.08, 1.15];
-        parts.push({ geometry: rodBetween(at(side, along, low), at(side, next, high), 0.035, 5), color: COLORS.white });
-      }
-    }
-  }
+  const addTrussGangway = (parts, start, end) => parts.push(...util.gangwayParts(start, end));
 
   /** Build the Wharf's gangway: up along the quay, high across the water, then down to the pontoon. */
   function addWharfGangway() {
@@ -614,8 +593,9 @@ WeirPool.createStructures = () => {
   }
 
   /**
-   * Build one of four cruisers in units of its own length, with the bow along +Z: a day boat under
-   * its cover, a small cabin cruiser, a larger wheelhouse cruiser and a varnished river launch.
+   * Build one of five cruisers in units of its own length, with the bow along +Z: a day boat under
+   * its cover, a small cabin cruiser, a larger wheelhouse cruiser, a varnished river launch and an
+   * old maroon workboat with a low grey cabin and a tarpaulin over its stern.
    */
   function cruiserParts(style) {
     const { beam, hull, stripe, canvas, cockpit } = [
@@ -623,6 +603,7 @@ WeirPool.createStructures = () => {
       { beam: 0.175, hull: 0xeeeee8, stripe: 0x8c1f2a, canvas: 0x1d3a6e, cockpit: -0.1 },
       { beam: 0.17, hull: 0xf4f3ee, stripe: 0x1a2c4a, canvas: 0x23355a, cockpit: -0.22 },
       { beam: 0.16, hull: 0x1f3b5e, stripe: 0xd9c9a0, canvas: 0xcfc6b0, cockpit: -0.16 },
+      { beam: 0.145, hull: 0x5c1c26, stripe: 0x6d2a33, canvas: 0x7f9fc4, cockpit: -0.2 },
     ][style];
     const parts = [];
     const band = (from, to, color, options) => hullBand(beam, from, to, options).forEach((geometry) => parts.push({ geometry, color }));
@@ -656,12 +637,16 @@ WeirPool.createStructures = () => {
       solid([[-0.25, 0.13], [-0.25, 0.34], [-0.4, 0.32], [-0.47, 0.13]], 0.27, canvas, 0.82);
       parts.push({ geometry: rodBetween([0, 0.355, -0.1], [0, 0.5, -0.12], 0.005, 4), color: 0xe5e5e5 });
       parts.push({ geometry: boxAt(0.12, 0.012, 0.03, 0, 0.42, -0.11), color: 0xe5e5e5 });
-    } else {
+    } else if (style === 3) {
       solid([[0.28, 0.16], [0.25, 0.25], [-0.14, 0.255], [-0.14, 0.13], [0.26, 0.13]], 0.23, 0x8a5a2e, 0.88);
       solid([[0.235, 0.195], [0.225, 0.237], [-0.12, 0.24], [-0.12, 0.195]], 0.236, COLORS.glass, 0.92);
       solid([[0.29, 0.25], [0.26, 0.272], [-0.15, 0.275], [-0.16, 0.25]], 0.25, 0xe9e0c8, 0.85);
       solid([[-0.15, 0.255], [-0.16, 0.275], [-0.44, 0.27], [-0.45, 0.25]], 0.27, canvas, 0.85);
       for (const z of [-0.2, -0.43]) for (const side of [-0.115, 0.115]) parts.push({ geometry: rodBetween([side, 0.12, z], [side, 0.26, z], 0.005, 4), color: 0xb08a4a });
+    } else {
+      solid([[0.12, 0.15], [0.09, 0.215], [-0.2, 0.225], [-0.2, 0.12], [0.1, 0.12]], 0.2, 0x9a9c98, 0.86);
+      solid([[0.07, 0.17], [0.06, 0.2], [-0.17, 0.207], [-0.17, 0.17]], 0.207, COLORS.glass, 0.92);
+      solid([[-0.2, 0.12], [-0.22, 0.25], [-0.42, 0.23], [-0.48, 0.12]], 0.23, canvas, 0.78);
     }
     if (style < 2) parts.push(...outboardParts());
     if (style !== 3) {
@@ -705,7 +690,7 @@ WeirPool.createStructures = () => {
     const matrix = new THREE.Matrix4();
     const turn = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
-    for (let style = 0; style < 4; style++) {
+    for (let style = 0; style < CRUISER_STYLES; style++) {
       const boats = world.mooredBoats.filter((boat) => boat.style === style);
       const mesh = new THREE.InstancedMesh(mergeParts(cruiserParts(style)), doubleSided, boats.length);
       boats.forEach((boat, i) => {

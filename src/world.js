@@ -46,7 +46,9 @@ WeirPool.world = (() => {
    */
   const LOCK_ISLAND_PONTOON = { centre: [[-371.7, -220.6], [-331.9, -189]], halfWidth: 0.95, access: [[-329.7, -194.1], [-332.4, -190]] };
   const isLockIslandPontoon = (pier) => closestOnPolyline(...LOCK_ISLAND_PONTOON.centre[0], pier).distance < 1.2;
-  const piers = MAP_DATA.piers.map(toPoints).map((pier) => (isLockIslandPontoon(pier) ? LOCK_ISLAND_PONTOON.centre : pier));
+  /** Tell whether a mapped pier is one of the moorings of the boat test reach, which are described separately. */
+  const isTestReachPier = (pier) => pier.every(([x, z]) => x < -550 && z < -380 && z > -475);
+  const piers = MAP_DATA.piers.map(toPoints).filter((pier) => !isTestReachPier(pier)).map((pier) => (isLockIslandPontoon(pier) ? LOCK_ISLAND_PONTOON.centre : pier));
 
   const SLIPWAY = { top: [-405.7, -126], bottom: [-387, -151.2], width: 6, topHeight: LEVELS.ground, bottomHeight: -0.9 };
 
@@ -65,6 +67,14 @@ WeirPool.world = (() => {
   const CRUISERS_AT_LOCKS = [
     { x: -268.6, z: -149.6, angle: Math.atan2(-0.907, -0.421), length: 7.6, level: LEVELS.lock, style: 1 },
     { x: -215.5, z: -127.3, angle: Math.atan2(-0.9, -0.43), length: 7, level: LEVELS.upper, style: 2 },
+  ];
+
+  const TEST_REACH = createTestReach();
+  const TEST_REACH_OBSTACLES = [
+    TEST_REACH.tender,
+    ...TEST_REACH.berths.map(({ pontoon }) => pontoon),
+    ...TEST_REACH.berths.map(({ gangway: { top, foot, width: span } }) => ({ line: [top, foot], halfWidth: span / 2 })),
+    ...TEST_REACH.piles.map(({ x, z }) => ({ line: [[x - TEST_REACH.pileRadius, z], [x + TEST_REACH.pileRadius, z]], halfWidth: TEST_REACH.pileRadius })),
   ];
 
   const WHARF_GANGWAY = createWharfGangway();
@@ -118,6 +128,97 @@ WeirPool.world = (() => {
     const lowFrom = 0.27;
     const foot = [[lerp(pile[0], pontoon[0], lowFrom), lerp(pile[1], pontoon[1], lowFrom)], pontoon];
     return { ground: [-124.9, -60.9], bank, gate, pile, pontoon, foot, height: 3.5 };
+  }
+
+  /**
+   * Describe the reach where crews are tested on boat handling, and the private moorings downstream of it.
+   *
+   * The first two pontoons lie end to end, and the boat must enter through the gap between them, turn in the
+   * pocket behind and come out again, touching nothing and staying out from under either gangway. Positions
+   * follow OpenStreetMap; the gap, piles and boats were measured from a photograph taken on the river.
+   * @returns {{berths: object[], piles: object[], pileRadius: number, tender: object, boats: object[], wall: number[][]}} Pontoons as
+   *   centre lines running downstream, each with its gangway from bank to water; mooring piles, some
+   *   carrying lamps; the small tender at the landing, from stern to bow; the boats alongside; and the walled river edge.
+   */
+  function createTestReach() {
+    const [pairStart, pairEnd, gapStart, gapWidth] = [[-558.1, -386.6], [-568.7, -406], 10.65, 2.7];
+    const pair = createMooringLine(pairStart, pairEnd);
+    const [first, second, boathouse, landing, last] = [
+      [pairStart, pair.at(gapStart)],
+      [pair.at(gapStart + gapWidth), pairEnd],
+      [[-577.6, -420.5], [-582.8, -434.5]],
+      [[-579.2, -436.9], [-579.9, -440.3]],
+      [[-582.7, -450.8], [-584.9, -470.1]],
+    ];
+    const berth = (line, top, foot, style, halfWidth = 0.95) => ({ pontoon: { line, halfWidth }, gangway: { top, foot, width: 1.3, style } });
+    const pile = (line, along, height, isLit = false) => {
+      const [x, z] = createMooringLine(...line).at(along, -1.15);
+      return { x, z, height, isLit };
+    };
+    const moored = (line, along, out, length, style) => {
+      const { at, angle } = createMooringLine(...line);
+      const [x, z] = at(along, out);
+      return { x, z, angle: angle + Math.PI, length, level: LEVELS.tidal, style };
+    };
+    return {
+      berths: [
+        berth(first, [-567.9, -383.9], [-559.5, -388.6], "white"),
+        berth(second, [-575.8, -398.1], [-567.3, -401.8], "timber"),
+        berth(boathouse, [-583.9, -419.9], [-578.4, -422.1], "red"),
+        berth(landing, [-589.5, -436.6], [-579.8, -438.5], "grey"),
+        berth(last, [-592.6, -451.1], [-583.1, -452.6], "grey"),
+      ],
+      piles: [
+        pile(first, 0.35, 4.6), pile(first, gapStart - 0.45, 3.7), pile(second, 1.1, 3.8, true), pile(second, 7.6, 3.8, true),
+        pile(boathouse, 0.3, 5.2), pile(boathouse, 10, 3.6, true), pile(boathouse, 14.4, 4), pile(landing, 3.1, 3.8, true), pile(last, 0.6, 4), pile(last, 18.6, 4),
+      ],
+      pileRadius: 0.16,
+      tender: { line: [[-578.2, -440.9], [-577.6, -437.9]], halfWidth: 0.66 },
+      boats: [moored(second, 6.5, 2.4, 8.6, 4), moored(boathouse, 5.4, 2.35, 7.2, 1)],
+      wall: outlineBetween(tidalWater, [-516.7, -293.6], [-598.6, -516.7]),
+    };
+  }
+
+  /**
+   * Measure along and out from a line of moorings that runs downstream.
+   * @returns {{angle: number, at: (along: number, out: number) => number[]}} The rotation about Y that turns +Z
+   *   to face along the line, and the map position so many metres along it and out towards mid-river.
+   */
+  function createMooringLine([ax, az], [bx, bz]) {
+    const length = Math.hypot(bx - ax, bz - az);
+    const [dx, dz] = [(bx - ax) / length, (bz - az) / length];
+    return { angle: Math.atan2(dx, dz), at: (along, out = 0) => [ax + dx * along - dz * out, az + dz * along + dx * out] };
+  }
+
+  /** Test whether a point lies on the walled river edge behind the boat test reach. */
+  function isTestReachWall(x, z) {
+    return closestOnPolyline(x, z, TEST_REACH.wall).distance < 0.05;
+  }
+
+  /**
+   * Find the room between a point and a rectangle, given as its centre line and half its width.
+   * @returns {{distance: number, x: number, z: number}} Metres clear, negative inside, and the unit direction out.
+   */
+  function roomBesideRectangle(x, z, { line: [[ax, az], [bx, bz]], halfWidth }) {
+    const length = Math.hypot(bx - ax, bz - az);
+    const [dx, dz] = [(bx - ax) / length, (bz - az) / length];
+    const along = (x - ax) * dx + (z - az) * dz - length / 2;
+    const across = (z - az) * dx - (x - ax) * dz;
+    const [past, beside] = [Math.abs(along) - length / 2, Math.abs(across) - halfWidth];
+    const isOutside = past > 0 || beside > 0;
+    const distance = isOutside ? Math.hypot(Math.max(past, 0), Math.max(beside, 0)) : Math.max(past, beside);
+    const [ahead, aside] = isOutside ? [Math.max(past, 0) / distance, Math.max(beside, 0) / distance] : past > beside ? [1, 0] : [0, 1];
+    const [u, v] = [ahead * (along < 0 ? -1 : 1), aside * (across < 0 ? -1 : 1)];
+    return { distance, x: dx * u - dz * v, z: dz * u + dx * v };
+  }
+
+  /**
+   * Find the room around a point among the moorings of the boat test reach. Their gap is too tight for the
+   * metre-wide cells of the clearance field, so they are measured exactly instead of being drawn into it.
+   * @returns {{distance: number, x: number, z: number}} Metres to the nearest pontoon, gangway or pile, and the way off it.
+   */
+  function testReachRoom(x, z) {
+    return TEST_REACH_OBSTACLES.map((obstacle) => roomBesideRectangle(x, z, obstacle)).reduce((nearest, room) => (room.distance < nearest.distance ? room : nearest));
   }
 
   /** Extend the tidal water into the point of the launch lock's mitre gate, which the map leaves out. */
@@ -346,7 +447,7 @@ WeirPool.world = (() => {
         }
       }
     }
-    return [...boats, ...CRUISERS_AT_LOCKS];
+    return [...boats, ...CRUISERS_AT_LOCKS, ...TEST_REACH.boats];
   }
 
   const mooredBoats = placeMooredBoats();
@@ -538,6 +639,7 @@ WeirPool.world = (() => {
     LOCK_ISLANDS,
     LOCK_ISLAND_BANK,
     LOCK_ISLAND_PONTOON,
+    TEST_REACH,
     WHARF_GANGWAY,
     BOATHOUSE_GANGWAY,
     ISLAND_GANGWAY,
@@ -561,6 +663,8 @@ WeirPool.world = (() => {
     isOnRollers,
     isLockIslandEdge,
     isLockIslandBank,
+    isTestReachWall,
+    testReachRoom,
     rollerPoint,
     rollerOutline,
     ferrySlipPosition,

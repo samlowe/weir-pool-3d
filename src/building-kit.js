@@ -1,0 +1,312 @@
+/* Shared parts for detailed buildings: walls, windows, roofs, railings and the materials that dress them. */
+
+/**
+ * Create a kit whose parts gather into one mesh per material.
+ * @param {{name: string, seed: number}} options Prefix for the mesh names, and the seed for varied windows and textures.
+ * @returns {object} The palette, surfaces and building functions, the group being filled, and addMeshes() to finish it.
+ */
+WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
+  const GROUND = WeirPool.world.LEVELS.ground;
+  const { seededRandom, canvasTexture } = WeirPool.util;
+  const random = seededRandom(seed);
+  const group = new THREE.Group();
+
+  const COLOR = {
+    brownBrick: 0x8a6a52, darkBrick: 0x4c4440, redBrick: 0x8f5f50, creamBrick: 0xd9c592, buffBrick: 0xa98f6b, timber: 0x4a3a35, black: 0x24211f, white: 0xf1f1ec, offWhite: 0xdedfda,
+    concrete: 0xb9b6ac, deck: 0x8d8a83, gravel: 0x77746d, charcoal: 0x3d3e42, tile: 0x7a5444, slate: 0x5d5c62, teal: 0x5b7577, stone: 0xcac3af, paving: 0xb0a898, box: 0x47632c, yew: 0x2f4526, gold: 0xa3a03a,
+  };
+
+  /** Regions of the openings atlas, as [left, top, width, height] in pixels. */
+  const ATLAS_SIZE = 1024;
+  const ATLAS = {
+    casement: [0, 0, 224, 128], casementCurtained: [232, 0, 224, 128], doors: [464, 0, 224, 256], glazing: [696, 0, 320, 256], gable: [0, 264, 384, 256],
+    teal: [392, 264, 384, 256], sash: [784, 264, 112, 200], dormer: [904, 264, 112, 128], square: [0, 136, 112, 112], ribbon: [120, 136, 336, 120], arch: [0, 528, 320, 192],
+  };
+
+  const createSurface = () => ({ positions: [], normals: [], uvs: [], colors: [] });
+  const surfaces = { brick: createSurface(), render: createSurface(), timber: createSurface(), roof: createSurface(), plain: createSurface(), openings: createSurface(), rails: createSurface(), foliage: createSurface() };
+  const tint = new THREE.Color();
+
+  /** Pick a random entry from a list. */
+  const pick = (list) => list[Math.floor(random() * list.length)];
+
+  /** Add a flat convex panel to a surface, its corners anticlockwise as seen from outside. */
+  function addPanel(surface, corners, uvs, color) {
+    const [a, b, c] = corners.map((corner) => new THREE.Vector3(...corner));
+    const normal = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+    tint.set(color);
+    for (let i = 2; i < corners.length; i++) {
+      for (const index of [0, i - 1, i]) {
+        surface.positions.push(...corners[index]);
+        surface.normals.push(normal.x, normal.y, normal.z);
+        surface.uvs.push(...uvs[index]);
+        surface.colors.push(tint.r, tint.g, tint.b);
+      }
+    }
+  }
+
+  /** Create a building's frame, whose at() turns metres to the right, up and inland, as seen from the front, into a world position. */
+  function createFrame([x, z], [rightX, rightZ]) {
+    const size = Math.hypot(rightX, rightZ);
+    const [rx, rz] = [rightX / size, rightZ / size];
+    return { at: (u, y, v) => [x + rx * u + rz * v, GROUND + y, z + rz * u - rx * v] };
+  }
+
+  /**
+   * Describe an upright wall between two [u, v] points, running left to right as seen from outside.
+   * @returns {{length: number, at: (along: number, y: number, out: number) => number[]}} at() gives a world position.
+   */
+  function createWall(frame, [u0, v0], [u1, v1]) {
+    const length = Math.hypot(u1 - u0, v1 - v0);
+    const [du, dv] = [(u1 - u0) / length, (v1 - v0) / length];
+    return { length, at: (along, y, out = 0) => frame.at(u0 + du * along + dv * out, y, v0 + dv * along - du * out) };
+  }
+
+  /** Describe the four walls of a [u0, u1, v0, v1] rectangle, by side. */
+  const wallsOf = (frame, [u0, u1, v0, v1]) => ({
+    front: createWall(frame, [u0, v0], [u1, v0]),
+    right: createWall(frame, [u1, v0], [u1, v1]),
+    back: createWall(frame, [u1, v1], [u0, v1]),
+    left: createWall(frame, [u0, v1], [u0, v0]),
+  });
+
+  /** Clad a polygon of [along, height] points on a wall, its texture laid out in metres. */
+  function clad(wall, points, surface, color, out = 0) {
+    addPanel(surface, points.map(([s, y]) => wall.at(s, y, out)), points, color);
+  }
+
+  /** Lay a level polygon of [u, v] points facing upwards, listed clockwise as seen on a plan with v downwards. */
+  function addDeck(frame, points, y, color, surface = surfaces.plain) {
+    addPanel(surface, points.map(([u, v]) => frame.at(u, y, v)), points, color);
+  }
+
+  /** Raise a solid rectangular mass over [u0, u1, v0, v1] between two heights, with a flat top of its own colour. */
+  function addMass(frame, rect, [low, high], surface, color, top = color) {
+    const [u0, u1, v0, v1] = rect;
+    for (const wall of Object.values(wallsOf(frame, rect))) clad(wall, [[0, low], [wall.length, low], [wall.length, high], [0, high]], surface, color);
+    addDeck(frame, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], high, top);
+  }
+
+  /** Fix a box to a wall, spanning lengths, heights and distances out from it. */
+  function addBar(wall, [s0, s1], [low, high], [inner, outer], color, surface = surfaces.plain) {
+    const [a, b, c, d] = [[s0, low], [s1, low], [s1, high], [s0, high]].map(([s, y]) => wall.at(s, y, outer));
+    const [e, f, g, h] = [[s0, low], [s1, low], [s1, high], [s0, high]].map(([s, y]) => wall.at(s, y, inner));
+    const [across, deep, tall] = [[s0, s1], [inner, outer], [low, high]];
+    const uvs = ([x0, x1], [y0, y1]) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    addPanel(surface, [a, b, c, d], uvs(across, tall), color);
+    addPanel(surface, [d, c, g, h], uvs(across, deep), color);
+    addPanel(surface, [e, f, b, a], uvs(across, deep), color);
+    addPanel(surface, [e, a, d, h], uvs(deep, tall), color);
+    addPanel(surface, [b, f, g, c], uvs(deep, tall), color);
+  }
+
+  /** Add an upright rectangle showing one region of the openings atlas, by its left edge, foot, width and height. */
+  function addOpening(wall, region, [from, bottom, width, height], out = 0.04, color = 0xffffff) {
+    const [left, top, across, down] = ATLAS[region];
+    const [u0, u1, v0, v1] = [(left + 1) / ATLAS_SIZE, (left + across - 1) / ATLAS_SIZE, 1 - (top + down - 1) / ATLAS_SIZE, 1 - (top + 1) / ATLAS_SIZE];
+    const corners = [[from, bottom], [from + width, bottom], [from + width, bottom + height], [from, bottom + height]];
+    addPanel(surfaces.openings, corners.map(([s, y]) => wall.at(s, y, out)), [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], color);
+  }
+
+  /** Run a thin metal railing along [u, v] points at a height. */
+  function addRailing(frame, points, y, color = COLOR.offWhite, height = 1) {
+    for (let i = 1; i < points.length; i++) {
+      const [[u0, v0], [u1, v1]] = [points[i - 1], points[i]];
+      const length = Math.hypot(u1 - u0, v1 - v0);
+      addPanel(surfaces.rails, [frame.at(u0, y, v0), frame.at(u1, y, v1), frame.at(u1, y + height, v1), frame.at(u0, y + height, v0)], [[0, 0], [length / 1.2, 0], [length / 1.2, 1], [0, 1]], color);
+    }
+  }
+
+  /** Crown a flat roof with a parapet all round, standing slightly proud of the walls. */
+  function addParapet(frame, rect, [low, high], color, surface = surfaces.timber) {
+    const [u0, u1, v0, v1] = rect;
+    const thickness = 0.35;
+    for (const wall of Object.values(wallsOf(frame, [u0 - 0.15, u1 + 0.15, v0 - 0.15, v1 + 0.15]))) {
+      addBar(wall, [0, wall.length], [low, high], [-thickness, 0], color, surface);
+      clad(wall, [[wall.length - thickness, low], [thickness, low], [thickness, high], [wall.length - thickness, high]], surface, color, -thickness);
+    }
+  }
+
+  /** Raise one range, white unless told otherwise, with a steep tiled roof, its gable end facing front with black bargeboards. */
+  function addGabledRange(frame, { from, width, front, depth, eaves, ridge, surface = surfaces.render, color = COLOR.white, roof = COLOR.tile }) {
+    const rect = [from, from + width, front, depth];
+    const { front: gable, back } = wallsOf(frame, rect);
+    addMass(frame, rect, [0, eaves], surface, color);
+    const half = width / 2;
+    for (const wall of [gable, back]) clad(wall, [[0, eaves], [width, eaves], [half, ridge]], surface, color);
+    const pitch = (ridge - eaves) / half;
+    const [reach, verge, thickness] = [0.55, 0.45, 0.3];
+    const slopes = [-1, 1].map((side) => ({ foot: from + half + side * (half + reach), drop: eaves - reach * pitch }));
+    for (const { foot, drop } of slopes) {
+      const crest = from + half;
+      const run = Math.hypot(half + reach, ridge - drop);
+      const corners = [[foot, drop, front - verge], [crest, ridge, front - verge], [crest, ridge, depth + verge], [foot, drop, depth + verge]];
+      const uvs = [[0, 0], [0, run], [depth - front, run], [depth - front, 0]];
+      addPanel(surfaces.roof, corners.map(([u, y, v]) => frame.at(u, y + thickness, v)), uvs, roof);
+      addPanel(surfaces.plain, corners.map(([u, y, v]) => frame.at(u, y, v)).reverse(), uvs, COLOR.black);
+      for (const v of [front - verge, depth + verge]) addPanel(surfaces.plain, [[foot, drop - 0.12], [crest, ridge - 0.18], [crest, ridge + thickness], [foot, drop + thickness]].map(([u, y]) => frame.at(u, y, v)), uvs, COLOR.black);
+      addPanel(surfaces.plain, [[front - verge, 0], [depth + verge, 0], [depth + verge, thickness], [front - verge, thickness]].map(([v, y]) => frame.at(foot, drop + y, v)), uvs, COLOR.black);
+    }
+  }
+
+  /** Roof a rectangle with four slopes rising from overhanging eaves to a level top, each running back by the inset. */
+  function addSlopedRoof(frame, rect, { eaves, crown, inset, color }) {
+    const [u0, u1, v0, v1] = rect;
+    const rise = Math.hypot(crown - eaves, inset);
+    addDeck(frame, [[u0 + inset, v0 + inset], [u1 - inset, v0 + inset], [u1 - inset, v1 - inset], [u0 + inset, v1 - inset]], crown, color, surfaces.roof);
+    for (const { length, at } of Object.values(wallsOf(frame, rect))) {
+      const corners = [at(-0.25, eaves, 0.25), at(length + 0.25, eaves, 0.25), at(length - inset, crown, -inset), at(inset, crown, -inset)];
+      addPanel(surfaces.roof, corners, [[0, 0], [length, 0], [length - inset, rise], [inset, rise]], color);
+    }
+  }
+
+  /** Paint pale brick courses that take their colour from the wall they cover. */
+  const createBrickTexture = () => canvasTexture(256, 256, (context, w, h) => {
+    context.fillStyle = "#cfcac2";
+    context.fillRect(0, 0, w, h);
+    const [rows, columns] = [32, 11];
+    for (let row = 0; row < rows; row++) {
+      for (let column = -1; column < columns; column++) {
+        const tone = 195 + random() * 60;
+        context.fillStyle = `rgb(${tone},${tone - 3},${tone - 7})`;
+        context.fillRect((column + (row % 2) / 2) * (w / columns) + 1, row * (h / rows) + 1, w / columns - 1.5, h / rows - 1.3);
+      }
+    }
+  }, { repeat: true });
+
+  /** Paint faintly weathered render. */
+  const createRenderTexture = () => canvasTexture(256, 256, (context, w, h) => {
+    context.fillStyle = "#f6f6f3";
+    context.fillRect(0, 0, w, h);
+    for (let i = 0; i < 70; i++) {
+      context.fillStyle = `rgba(70,75,70,${random() * 0.035})`;
+      context.fillRect(random() * w, random() * h * 0.5, 4 + random() * 30, h * 0.5);
+    }
+    context.fillStyle = "rgba(60,62,62,0.22)";
+    context.fillRect(0, h - 3, w, 3);
+    context.fillRect(0, 0, 2, h);
+  }, { repeat: true });
+
+  /** Paint horizontal boarding. */
+  const createBoardTexture = () => canvasTexture(256, 128, (context, w, h) => {
+    const boards = 8;
+    for (let board = 0; board < boards; board++) {
+      const tone = 205 + random() * 50;
+      context.fillStyle = `rgb(${tone},${tone},${tone})`;
+      context.fillRect(0, (board * h) / boards, w, h / boards);
+      context.fillStyle = "rgba(0,0,0,0.5)";
+      context.fillRect(0, (board * h) / boards, w, 2);
+      context.fillStyle = "rgba(0,0,0,0.12)";
+      for (let streak = 0; streak < 4; streak++) context.fillRect(random() * w, (board * h) / boards + random() * 14, 30 + random() * 90, 1);
+    }
+  }, { repeat: true });
+
+  /** Paint overlapping roof tiles in rows. */
+  const createTileTexture = () => canvasTexture(256, 256, (context, w, h) => {
+    const [rows, columns] = [14, 14];
+    for (let row = 0; row < rows; row++) {
+      for (let column = -1; column < columns; column++) {
+        const tone = 165 + random() * 90;
+        context.fillStyle = `rgb(${tone},${tone - random() * 14},${tone - random() * 18})`;
+        context.fillRect((column + (row % 2) / 2) * (w / columns), row * (h / rows), w / columns - 1, h / rows - 2.5);
+      }
+    }
+  }, { repeat: true });
+
+  /** Paint a transparent strip of upright rails between a handrail and a kerb. */
+  const createRailTexture = () => canvasTexture(128, 128, (context, w, h) => {
+    context.fillStyle = "#fff";
+    for (let bar = 0; bar < 8; bar++) context.fillRect(bar * (w / 8) + 4, 0, 4, h);
+    context.fillRect(0, 0, w, 11);
+    context.fillRect(0, h - 14, w, 5);
+  }, { repeat: true });
+
+  /** Paint dense small leaves in greys, to be tinted by each hedge. */
+  const createLeafTexture = () => canvasTexture(256, 256, (context, w, h) => {
+    context.fillStyle = "#54584c";
+    context.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2200; i++) {
+      const tone = 90 + (i / 2200) * 100 + random() * 60;
+      context.fillStyle = `rgb(${tone},${tone},${tone * 0.88})`;
+      context.beginPath();
+      context.ellipse(random() * w, random() * h, 4 + random() * 3, 2 + random() * 2, random() * 3.1, 0, 7);
+      context.fill();
+    }
+  }, { repeat: true });
+
+  /** Fill a rectangle with glass, dark or curtained, reflecting a pale sky at the top. */
+  function paintGlass(context, x, y, w, h, isCurtained = false) {
+    const shade = context.createLinearGradient(0, y, 0, y + h);
+    for (const [stop, color] of isCurtained ? [[0, "#9fabaf"], [0.3, "#ccd0cc"], [1, "#adb1ad"]] : [[0, "#7c8f99"], [0.35, "#3f4c54"], [1, "#23292d"]]) shade.addColorStop(stop, color);
+    context.fillStyle = shade;
+    context.fillRect(x, y, w, h);
+    context.fillStyle = isCurtained ? "rgba(60,70,75,0.3)" : "rgba(170,190,200,0.16)";
+    for (let i = 0; i < 5; i++) context.fillRect(x + random() * (w - 6), y, 2 + random() * 4, h);
+  }
+
+  /** Paint every window and door on one sheet. */
+  const createOpeningsTexture = () => canvasTexture(ATLAS_SIZE, ATLAS_SIZE, (context) => {
+    /** Paint a framed grid of panes in a region. */
+    const framed = (region, frame, columns, rows, margin, isCurtained = () => false) => {
+      const [x, y, w, h] = ATLAS[region];
+      context.fillStyle = frame;
+      context.fillRect(x, y, w, h);
+      const [across, down] = [(w - margin) / columns, (h - margin) / rows.length];
+      let top = y + margin;
+      for (const share of rows) {
+        for (let column = 0; column < columns; column++) paintGlass(context, x + margin + column * across, top, across - margin, down * share - margin, isCurtained(column));
+        top += down * share;
+      }
+    };
+    framed("casement", "#eff0ec", 2, [1], 10);
+    framed("casementCurtained", "#eff0ec", 2, [1], 10, (column) => column === 0);
+    framed("doors", "#eff0ec", 3, [1], 12, (column) => column === 1);
+    framed("glazing", "#4a4f53", 4, [1], 8, (column) => column === 3);
+    framed("gable", "#8c989c", 6, [0.45, 1.55], 7, () => true);
+    framed("teal", "#5d787a", 5, [0.4, 1.6], 12, (column) => column % 2 === 0);
+    framed("sash", "#eeeee8", 1, [1, 1], 11);
+    framed("dormer", "#eeeee8", 2, [1], 11);
+    framed("square", "#3c4144", 1, [1], 9);
+    framed("ribbon", "#e6e8e6", 4, [1], 8, (column) => column % 3 !== 1);
+    const [x, y, w, h] = ATLAS.arch;
+    context.fillStyle = "#3a3431";
+    context.fillRect(x, y, w, h);
+    context.fillStyle = "#121212";
+    context.beginPath();
+    context.ellipse(x + w / 2, y + h * 0.62, w * 0.46, h * 0.56, 0, Math.PI, 0);
+    context.lineTo(x + w * 0.96, y + h);
+    context.lineTo(x + w * 0.04, y + h);
+    context.fill();
+  });
+
+  /** Merge each surface into one mesh with its own material. */
+  function addMeshes() {
+    /** Set how many metres one repeat of a texture covers. */
+    const spread = (map, across, up = across) => {
+      map.repeat.set(1 / across, 1 / up);
+      return map;
+    };
+    const kinds = {
+      brick: { map: spread(createBrickTexture(), 2.4), roughness: 0.93 },
+      render: { map: spread(createRenderTexture(), 2.65), roughness: 0.88 },
+      timber: { map: spread(createBoardTexture(), 2.4, 1.1), roughness: 0.85 },
+      roof: { map: spread(createTileTexture(), 2.8), roughness: 0.9 },
+      plain: { roughness: 0.85 },
+      openings: { map: createOpeningsTexture(), roughness: 0.32 },
+      rails: { map: createRailTexture(), roughness: 0.6, transparent: true, alphaTest: 0.1 },
+      foliage: { map: spread(createLeafTexture(), 1.6), roughness: 1 },
+    };
+    for (const [name, settings] of Object.entries(kinds)) {
+      const { positions, normals, uvs, colors } = surfaces[name];
+      const geometry = new THREE.BufferGeometry();
+      for (const [attribute, array, size] of [["position", positions, 3], ["normal", normals, 3], ["uv", uvs, 2], ["color", colors, 3]]) geometry.setAttribute(attribute, new THREE.Float32BufferAttribute(array, size));
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, ...settings }));
+      mesh.name = `${kitName}-${name}`;
+      mesh.castShadow = !["openings", "rails"].includes(name);
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+  }
+
+  return { group, COLOR, surfaces, pick, addPanel, createFrame, createWall, wallsOf, clad, addDeck, addMass, addBar, addOpening, addRailing, addParapet, addGabledRange, addSlopedRoof, addMeshes };
+};

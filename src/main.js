@@ -28,7 +28,7 @@
   const slipway = WeirPool.createSlipway();
   const { boat } = dynamics;
   lifeboat.root.rotation.order = "YXZ";
-  scene.add(water.group, spray.group, lifeboat.root, WeirPool.createStructures(), slipway.group, WeirPool.createFerryRoad(), WeirPool.createFerrySlipway(), WeirPool.createWharf(), WeirPool.createWharfBoathouse(), WeirPool.createWharfFlats(), WeirPool.createRiversideFlats(), WeirPool.createManorRoadFlats(), WeirPool.createTwickenhamRoad(), WeirPool.createLockIslands(), WeirPool.createLandscape());
+  scene.add(water.group, spray.group, lifeboat.root, WeirPool.createStructures(), slipway.group, WeirPool.createFerryRoad(), WeirPool.createFerrySlipway(), WeirPool.createWharf(), WeirPool.createWharfBoathouse(), WeirPool.createWharfFlats(), WeirPool.createRiversideFlats(), WeirPool.createManorRoadFlats(), WeirPool.createTwickenhamRoad(), WeirPool.createBoatTestReach(), WeirPool.createLockIslands(), WeirPool.createLandscape());
 
   const held = new Set();
   const touch = WeirPool.createTouchControls(() => isAutopilot && setAutopilot(false));

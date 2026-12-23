@@ -143,6 +143,40 @@ WeirPool.util = (() => {
     return geometry.applyQuaternion(turn).translate(from.x + axis.x / 2, from.y + axis.y / 2, from.z + axis.z / 2);
   }
 
+  /**
+   * Build a gangway between two raised points, with handrails and posts along both sides.
+   * @param {number[]} start World position of one end of the deck.
+   * @param {number[]} end World position of the other end.
+   * @param {{width: number, railColor: number, deckColor: number, isLatticed: boolean}} options Its width in
+   *   metres, colours, and whether diagonal braces turn the sides into trusses.
+   * @returns {Array<{geometry: THREE.BufferGeometry, color: number}>} Parts ready to merge.
+   */
+  function gangwayParts(start, end, { width = 1.7, railColor = 0xdfe2dd, deckColor = 0x77706a, isLatticed = true } = {}) {
+    const parts = [];
+    const [from, to] = [new THREE.Vector3(...start), new THREE.Vector3(...end)];
+    const forward = to.clone().sub(from);
+    const length = forward.length();
+    forward.normalize();
+    const across = new THREE.Vector3(0, 1, 0).cross(forward).normalize();
+    const basis = new THREE.Matrix4().makeBasis(across, forward.clone().cross(across), forward).setPosition(from.clone().lerp(to, 0.5));
+    parts.push({ geometry: new THREE.BoxGeometry(width, 0.1, length).applyMatrix4(basis), color: deckColor });
+    const at = (side, along, rise) => from.clone().addScaledVector(forward, along).addScaledVector(across, (side * width) / 2).add(new THREE.Vector3(0, rise, 0)).toArray();
+    const bays = Math.max(2, Math.round(length / 1.25));
+    for (const side of [-1, 1]) {
+      for (const rise of [-0.08, 1.15]) parts.push({ geometry: rodBetween(at(side, 0, rise), at(side, length, rise), 0.055, 6), color: railColor });
+      for (const rise of [0.35, 0.75]) parts.push({ geometry: rodBetween(at(side, 0, rise), at(side, length, rise), 0.02, 4), color: railColor });
+      for (let bay = 0; bay <= bays; bay++) {
+        const along = (bay / bays) * length;
+        parts.push({ geometry: rodBetween(at(side, along, -0.08), at(side, along, 1.15), 0.035, 5), color: railColor });
+        if (bay === bays || !isLatticed) continue;
+        const next = ((bay + 1) / bays) * length;
+        const [low, high] = bay % 2 ? [1.15, -0.08] : [-0.08, 1.15];
+        parts.push({ geometry: rodBetween(at(side, along, low), at(side, next, high), 0.035, 5), color: railColor });
+      }
+    }
+    return parts;
+  }
+
   return {
     seededRandom,
     clamp,
@@ -157,5 +191,6 @@ WeirPool.util = (() => {
     mergeParts,
     boxAt,
     rodBetween,
+    gangwayParts,
   };
 })();

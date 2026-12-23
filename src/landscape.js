@@ -45,7 +45,7 @@ WeirPool.createLandscape = () => {
         const onEdge = mx < bounds.minX + 1 || mx > bounds.maxX - 1 || mz < bounds.minZ + 1 || mz > bounds.maxZ - 1;
         const isFerryKerb = util.closestOnPolyline(mx, mz, world.FERRY_SLIP.shore).distance < 0.05;
         const isIslandEdge = world.isLockIslandEdge(mx, mz);
-        const kind = onEdge || isFerryKerb || world.isOnSlipway(mx, mz, 0.4) || (world.isOnRollers(mx, mz, 0.15) && !isIslandEdge) || isWater(mx + outX * 1.2, mz + outZ * 1.2) ? "open" : isWalledAt(i) || isIslandEdge ? "wall" : "earth";
+        const kind = onEdge || isFerryKerb || world.isOnSlipway(mx, mz, 0.4) || (world.isOnRollers(mx, mz, 0.15) && !isIslandEdge) || isWater(mx + outX * 1.2, mz + outZ * 1.2) ? "open" : isWalledAt(i) || isIslandEdge || world.isTestReachWall(mx, mz) ? "wall" : "earth";
         steps.push({ x0, z0, x1, z1, outX, outZ, kind, along, length: length / count });
         along += length / count;
       }
@@ -373,6 +373,7 @@ WeirPool.createLandscape = () => {
       oak: { model: model(crownParts({ cards: 88, size: 0.27, centre: 0.6, radius: 0.4, tall: 0.37, lumps: 0.3, seed: 1 }), trunkParts(boughs)), height: [9, 16], hue: [0.23, 0.3], saturation: 0.42, lightness: [0.27, 0.38] },
       ash: { model: model(crownParts({ cards: 80, size: 0.24, centre: 0.61, radius: 0.29, tall: 0.39, lumps: 0.4, tile: TILE.twigs, seed: 4 }), trunkParts(boughs)), height: [11, 18], hue: [0.21, 0.27], saturation: 0.4, lightness: [0.3, 0.42] },
       poplar: { model: model(crownParts({ cards: 84, size: 0.15, centre: 0.54, radius: 0.105, tall: 0.47, lumps: 0.2, seed: 7 }), trunkParts([[[0, -0.03, 0], [0, 0.5, 0], 0.016, 0.008]])), height: [18, 25], hue: [0.25, 0.3], saturation: 0.36, lightness: [0.26, 0.33] },
+      pine: { model: model(crownParts({ cards: 46, size: 0.26, centre: 0.78, radius: 0.3, tall: 0.2, lumps: 0.55, tile: TILE.twigs, seed: 6 }), trunkParts([[[0, -0.03, 0], [-0.03, 0.8, 0], 0.024, 0.012], [[-0.01, 0.5, 0], [0.2, 0.68, 0.05], 0.009, 0.004], [[-0.02, 0.6, 0], [-0.2, 0.76, -0.06], 0.009, 0.004]], [0.62, 0.42, 0.4])), height: [15, 20], hue: [0.27, 0.32], saturation: 0.26, lightness: [0.17, 0.22] },
       willow: { model: model(willowParts(), trunkParts([[[0, -0.03, 0], [0.03, 0.4, 0], 0.04, 0.03], [[0.03, 0.38, 0], [0.18, 0.7, 0.05], 0.025, 0.01], [[0.03, 0.38, 0], [-0.15, 0.7, -0.06], 0.025, 0.01]])), height: [8, 12], hue: [0.21, 0.24], saturation: 0.36, lightness: [0.36, 0.44] },
       distant: { model: model(crownParts({ cards: 20, size: 0.5, centre: 0.58, radius: 0.33, tall: 0.36, lumps: 0.3, seed: 2 }), trunkParts([[[0, -0.03, 0], [0, 0.4, 0], 0.026, 0.02]])), height: [9, 17], hue: [0.23, 0.3], saturation: 0.38, lightness: [0.27, 0.38] },
       shrub: { model: model(crownParts({ cards: 24, size: 0.62, centre: 0.36, radius: 0.52, tall: 0.42, lumps: 0.35, tile: TILE.twigs, seed: 3 })), height: [1.4, 3.6], hue: [0.21, 0.31], saturation: 0.4, lightness: [0.27, 0.4] },
@@ -407,6 +408,7 @@ WeirPool.createLandscape = () => {
     draw(WeirPool.MANOR_ROAD_GROUNDS, "#f00", 1, true);
     for (const ground of Object.values(WeirPool.SLIPWAY_GROUNDS)) draw(ground, "#f00", 2, true);
     for (const ground of Object.values(WeirPool.TWICKENHAM_ROAD_GROUNDS)) draw(ground, "#f00", 2, true);
+    draw(WeirPool.TEST_REACH_GROUNDS, "#f00", 1, true);
     for (const path of MAP_DATA.paths) draw(toPoints(path.points), "#f00", path.road ? 4.5 : 2, false);
     for (const bridge of [MAP_DATA.suspensionBridge, MAP_DATA.girderBridge]) draw(extendLine(toPoints(bridge), 22), "#f00", 6, false);
     draw([...stationYard, world.SLIPWAY.bottom], "#f00", 11, false);
@@ -526,7 +528,7 @@ WeirPool.createLandscape = () => {
       shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", bothSidesLit);
     };
     const map = createPlantingMap();
-    addPlants([...placeTrees(map), ...placeBankPlants(map), ...WeirPool.lockIslandPlants(), ...WeirPool.manorRoadPlants(), ...WeirPool.twickenhamRoadPlants()], createSpecies(), foliage);
+    addPlants([...placeTrees(map), ...placeBankPlants(map), ...WeirPool.lockIslandPlants(), ...WeirPool.manorRoadPlants(), ...WeirPool.twickenhamRoadPlants(), ...WeirPool.testReachPlants()], createSpecies(), foliage);
   }
 
   addGround();

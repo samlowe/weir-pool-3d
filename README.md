@@ -45,6 +45,8 @@ adapting to your machine.
 - `src/riverside-flats.js`: the flats upstream of the Anglers, with their garden and river wall
 - `src/manor-road-flats.js`: Duncombe, Bowater and Feversham Houses, with their lawn and river edge
 - `src/twickenham-road.js`: the buildings and river edge downstream of the lifeboat slipway
+- `src/boat-test-reach.js`: the pair of pontoons used for boat handling tests, and the moorings, boathouse and flats around them
+- `src/building-kit.js`: walls, windows, roofs and materials shared by the detailed buildings
 - `src/lock-islands.js`, `src/lock-keepers.js`: the man-made island and its locks, gates and gardens, the boat rollers, and the lock-keeper's building
 - `src/dynamics.js`, `src/cameras.js`, `src/audio.js`, `src/main.js`: handling, autopilot, views, sound and the frame loop
 - `src/touch.js`: the steering and throttle sliders for touch screens
