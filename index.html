@@ -8,7 +8,11 @@
   </head>
   <body>
     <canvas id="scene" aria-label="3D view of an inshore lifeboat on Teddington weir pool"></canvas>
-    <p id="loading">Launching…</p>
+    <div id="loading" role="status">
+      <span class="spinner" aria-hidden="true"></span>
+      <p class="title">Teddington Weir Pool</p>
+      <p>Loading the 3D scene…</p>
+    </div>
 
     <section id="instruments" aria-label="Boat instruments">
       <p id="readout"><span id="speed">0</span> knots</p>
@@ -42,6 +46,7 @@
     <button id="show" type="button">Show panels</button>
 
     <p id="credit">Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · Unofficial, not RNLI</p>
+    <p id="copyright">© 2026 Sam Lowe</p>
 
     <script src="vendor/three.min.js"></script>
     <script src="src/map-data.js"></script>

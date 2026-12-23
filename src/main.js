@@ -274,12 +274,18 @@
     if (!options.has("fixed")) adaptQuality(elapsed, elapsed / 1000);
   }
 
+  /** Draw the opening frame behind the loading screen, then reveal it and start the frame loop. */
+  function revealFirstFrame(now) {
+    frame(now);
+    element("loading").remove();
+    renderer.setAnimationLoop(frame);
+  }
+
   bindControls();
   window.addEventListener("resize", resize);
   resize();
   if (options.has("skip")) skipAhead(Number(options.get("skip")));
   if (options.has("view")) cameras.select(options.get("view"));
-  element("loading").remove();
   WeirPool.debug = { scene, boat, dynamics, renderer, camera, frame };
-  renderer.setAnimationLoop(frame);
+  renderer.setAnimationLoop(revealFirstFrame);
 })();
