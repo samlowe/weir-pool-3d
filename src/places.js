@@ -1,0 +1,60 @@
+/* Places the boat can be put: named ones for the menu, and names or coordinates from the page address. */
+
+/**
+ * Create the list of places.
+ * @param {{x: number, z: number, heading: number}} start Where the boat usually starts, which is the first place.
+ * @returns {{PLACES: object[], find: Function, fromAddress: Function, readNumber: Function}} The named places, each
+ *   with an id, name, position and heading; and functions to find one by id, and to read a place or a number from the
+ *   page address.
+ */
+WeirPool.createPlaces = (start) => {
+  const { world, util } = WeirPool;
+
+  /** Convert a compass bearing in degrees to the scene's heading, which is measured from south towards east. */
+  const headingFromBearing = (bearing) =>
+    util.wrapAngle(Math.PI - THREE.MathUtils.degToRad(bearing % 360));
+
+  /** Describe a named place from its coordinates and the compass bearing the boat faces there. */
+  const createPlace = (id, name, lat, lon, bearing) => ({
+    id,
+    name,
+    ...world.fromLatLon(lat, lon),
+    heading: headingFromBearing(bearing),
+  });
+
+  const PLACES = [
+    { id: "start", name: "Usual start", ...start },
+    createPlace("footbridge", "Under the footbridge", 51.4301, -0.32201, 290),
+    createPlace("ferry-road", "Ferry Road slipway", 51.42998, -0.32219, 40),
+    createPlace("lifeboat-station", "Lifeboat slipway", 51.43141, -0.32552, 300),
+    createPlace("jh", "JH (Boat handling)", 51.433603, -0.327979, 251),
+  ];
+
+  /** Find a named place by id. */
+  const find = (id) => PLACES.find((place) => place.id === id);
+
+  /** Read a number from the address options, or undefined if it is missing or not a number. */
+  function readNumber(options, name) {
+    const text = options.get(name)?.trim();
+    const number = Number(text);
+    return text && Number.isFinite(number) ? number : undefined;
+  }
+
+  /**
+   * Read the place asked for in the page address. A known name wins over coordinates.
+   * @param {URLSearchParams} options Address options: place, or lat and lon in degrees, and optionally
+   *   heading, a compass bearing in degrees.
+   * @returns {{x: number, z: number, heading: (number|undefined)}|undefined} Map position and heading, which is
+   *   undefined for coordinates without one. Nothing if there is no usable place.
+   */
+  function fromAddress(options) {
+    const [lat, lon, bearing] = ["lat", "lon", "heading"].map((name) => readNumber(options, name));
+    const hasCoordinates = lat !== undefined && lon !== undefined;
+    const place =
+      find(options.get("place")) ?? (hasCoordinates ? world.fromLatLon(lat, lon) : undefined);
+    if (!place || bearing === undefined) return place;
+    return { ...place, heading: headingFromBearing(bearing) };
+  }
+
+  return { PLACES, find, fromAddress, readNumber };
+};

@@ -1,0 +1,939 @@
+/*
+ * The other craft below the locks: their visits (the passenger boat's into the barge lock), giving way, and
+ * riding the lifeboat's wash. "Shift" is metres to starboard of a craft's route, which is always out of the way.
+ */
+
+/**
+ * Create the other craft.
+ * @param {object} fleet Their models, each with a root object and an animate function; any left out do not appear.
+ * @param {object} [fleet.eight] The eight.
+ * @param {object} [fleet.scull] The single scull.
+ * @param {object} [fleet.coach] The coach's launch, which follows the eight.
+ * @param {object[]} [fleet.paddleboarders] Up to two paddleboarders.
+ * @param {object} [fleet.belle] The passenger boat.
+ * @param {object} [options] Settings.
+ * @param {() => number} [options.random] Source of random numbers from 0 to 1, for repeatable tests.
+ * @returns {{group: THREE.Group, update: Function, craft: object[]}} The models to add to the scene, a function to call
+ *   each frame, and the live state of every craft: name, x, z, heading, speed, size, hulls, wash and isPresent.
+ */
+WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
+  const { world, util } = WeirPool;
+  const { clamp, lerp, smoothstep, wrapAngle } = util;
+  const { LIFEBOAT, gapBetween } = WeirPool.hulls;
+  const routes = WeirPool.createRiverRoutes();
+  const { MAX_SHIFT, SHIFT_SLOPE } = routes;
+
+  const SPAWN_CLEARANCE = 150;
+  const PLAN_INTERVAL = 0.2;
+  const PREDICTION_SECONDS = 8;
+  const PATH_SAMPLE = 3;
+  const SHIFT_SLOPE_RATE = 0.03;
+  const PATIENCE_SECONDS = 4;
+  const CRAB_SPEED = 0.3;
+  const LOWER_RANK_LOOK = 12;
+  const SLOW_CRAFT = 2;
+  const SQUEEZE_MARGIN = 0.15;
+  const LIFEBOAT_MARGIN = 4;
+  const CRAFT_MARGIN = 1.2;
+  const TOUCHING_MARGIN = 0.6;
+  const CAUTION_DISTANCE = 45;
+  const STOP_DISTANCE = 16;
+  const CAUTION_EASE = 0.45;
+  const LYING_STILL_SPEED = 1;
+  const BIG_VESSEL_AWARENESS = 70;
+  const HURRY = 1.25;
+  const CANDIDATE_OFFSETS = [0, 4, -4, 8, -8, 13, -13, 19, -19, 26, -26];
+
+  /** Bumps from the lifeboat: the fastest drift in m/s, how quickly it dies away, and how hard it has to be to rock a craft. */
+  const MAX_DRIFT = 1.2;
+  const DRIFT_FADE = 1.4;
+  const BUMP_WOBBLE = { from: 0.2, perSpeed: 0.35 };
+  const OARS_WOBBLE = 0.5;
+
+  const TRACK_INTERVAL = 0.25;
+  const TRACK_SAMPLES = 100;
+  const WASH_SPREAD_SPEED = 2.6;
+  const WASH_PACKET_SECONDS = 1.6;
+  const WASH_FADE_DISTANCE = 12;
+  const JUMP_DISTANCE = 4;
+  const JUMP_SPEED = 25;
+  const KNEEL_ABOVE = 0.4;
+  const STAND_BELOW = 0.18;
+  const KNEEL_SECONDS = 4;
+
+  /** Seconds before the first visit, and between the end of one visit and the next, as [least, most]. */
+  const VISITS = {
+    paddleboarders: { first: [20, 120], gap: [360, 720] },
+    belle: { first: [60, 240], gap: [540, 960] },
+  };
+
+  const COACH_STATION = { lag: 14, shift: -7.5 };
+  const PARTNER_STATION = { lag: 7, shift: 0 };
+  /** Whether the passenger boat ends her visit in the barge lock, or else turns below it and goes back. */
+  const BELLE_ENTERS_LOCK = true;
+  const REVERSE_VISIT_CHANCE = 0.4;
+  const REVERSE_PATIENCE = 120;
+  const APPEAR_HOLD = 8;
+  const UNSEEN_DWELL = 5;
+  const NOTICED_NEARBY = 40;
+  const STUCK_SECONDS = 30;
+  const PATIENT_SECONDS = 60;
+  const BACKING_SECONDS = 12;
+
+  /**
+   * Handling of each kind of craft: size in metres (half width includes oars or paddle), speeds in m/s,
+   * rates of change in m/s², turn rate in rad/s, and how far it looks ahead. Roll, pitch and bob are the
+   * most that full wash moves it. Hulls are the solid parts, as rounded bars so far ahead of the middle, with the
+   * reach of any oars beyond them. The bank margin is the water kept to the banks in metres, more for a long boat
+   * whose ends swing wide in a turn. Yielding is the share of a bump's speed that it takes up by drifting aside.
+   */
+  const KINDS = {
+    eight: {
+      hulls: [{ halfLength: 8.8, halfWidth: 0.35, oarReach: 3 }],
+      yielding: 0.4,
+      bankMargin: 2.2,
+      halfLength: 9,
+      halfWidth: 3.8,
+      cruise: 4.5,
+      acceleration: 0.35,
+      braking: 0.9,
+      turnRate: 0.12,
+      lookAhead: 55,
+      sway: 6,
+      isRower: true,
+      roll: 0.05,
+      pitch: 0.012,
+      bob: 0.07,
+      period: 2.6,
+    },
+    scull: {
+      hulls: [{ halfLength: 4.05, halfWidth: 0.25, oarReach: 2.2 }],
+      yielding: 0.8,
+      halfLength: 4.1,
+      halfWidth: 2.8,
+      cruise: 3.5,
+      acceleration: 0.4,
+      braking: 0.9,
+      turnRate: 0.25,
+      lookAhead: 45,
+      sway: 4,
+      isRower: true,
+      roll: 0.09,
+      pitch: 0.025,
+      bob: 0.09,
+      period: 2.1,
+    },
+    coach: {
+      hulls: [{ halfLength: 2.6, halfWidth: 0.85 }],
+      yielding: 0.5,
+      halfLength: 2.6,
+      halfWidth: 1.1,
+      cruise: 4.5,
+      acceleration: 0.8,
+      braking: 1.2,
+      turnRate: 0.6,
+      lookAhead: 40,
+      roll: 0.13,
+      pitch: 0.06,
+      bob: 0.12,
+      period: 1.9,
+    },
+    paddleboarder: {
+      hulls: [{ halfLength: 1.62, halfWidth: 0.42 }],
+      yielding: 0.9,
+      halfLength: 1.6,
+      halfWidth: 0.9,
+      cruise: 1.2,
+      acceleration: 0.3,
+      braking: 0.6,
+      turnRate: 0.8,
+      lookAhead: 20,
+      sway: 1,
+      needsSun: true,
+      roll: 0.14,
+      pitch: 0.07,
+      bob: 0.12,
+      period: 1.6,
+    },
+    belle: {
+      hulls: [
+        { halfLength: 11, halfWidth: 2.15, ahead: -1.5 },
+        { halfLength: 6.3, halfWidth: 1, ahead: 6.2 },
+        { halfLength: 2.94, halfWidth: 2.94, ahead: 0.7 },
+      ],
+      yielding: 0,
+      halfLength: 12.5,
+      halfWidth: 3,
+      cruise: 2.5,
+      acceleration: 0.15,
+      braking: 0.35,
+      turnRate: 0.075,
+      lookAhead: 50,
+      isBig: true,
+      roll: 0.012,
+      pitch: 0.004,
+      bob: 0.02,
+      period: 4,
+    },
+  };
+
+  const group = new THREE.Group();
+  group.name = "river traffic";
+  const members = [];
+
+  /** Add a craft, if its model has been supplied, and describe its moving state. */
+  function addMember(name, model, kind, route, extra = {}) {
+    if (!model) return null;
+    model.root.rotation.order = "YXZ";
+    model.root.visible = false;
+    group.add(model.root);
+    const member = {
+      name,
+      x: 0,
+      z: 0,
+      heading: 0,
+      speed: 0,
+      halfLength: kind.halfLength,
+      halfWidth: kind.halfWidth,
+      isPresent: false,
+      hulls: kind.hulls,
+      bump: (contact) => takeBump(member, contact),
+      brush: (depth) => (member.wash = Math.max(member.wash, depth * OARS_WOBBLE)),
+      drift: 0,
+      wash: 0,
+      model,
+      kind,
+      route,
+      leader: null,
+      lag: 0,
+      station: 0,
+      u: 0,
+      pace: 0,
+      rate: 0,
+      shift: 0,
+      slope: 0,
+      wantedShift: 0,
+      blockedAt: Infinity,
+      blockedFor: 0,
+      planIn: (members.length % 4) * (PLAN_INTERVAL / 4),
+      ease: 1,
+      phase: random() * Math.PI * 2,
+      wobble: 0,
+      kneelFor: 0,
+      isKneeling: false,
+      stillFor: 0,
+      backFor: 0,
+      holdFor: 0,
+      dwell: 0,
+      pose: { time: 0, dt: 0, speed: 0, effort: 0, wobble: 0, isKneeling: false },
+      ...extra,
+    };
+    members.push(member);
+    return member;
+  }
+
+  /**
+   * React to being touched by the lifeboat: rock, drift aside, and lose way if it is in front.
+   * @param {object} member The craft.
+   * @param {{closing: number, pushX: number, pushZ: number}} contact How fast they met in m/s, and the unit
+   *   direction of the push on the craft.
+   */
+  function takeBump(member, { closing, pushX, pushZ }) {
+    const { kind, heading } = member;
+    const starboard = -pushX * Math.cos(heading) + pushZ * Math.sin(heading);
+    const ahead = pushX * Math.sin(heading) + pushZ * Math.cos(heading);
+    member.drift = clamp(member.drift + starboard * closing * kind.yielding, -MAX_DRIFT, MAX_DRIFT);
+    if (ahead < 0) member.pace = Math.max(0, member.pace + ahead * closing * kind.yielding);
+    if (closing > BUMP_WOBBLE.from)
+      member.wash = Math.max(member.wash, Math.min(1, closing * BUMP_WOBBLE.perSpeed));
+  }
+
+  /** Make one craft keep station on another, following its route. */
+  function stationOn(follower, leader, { lag, shift }) {
+    if (!follower || !leader) return;
+    Object.assign(follower, { leader, lag, station: shift, route: leader.route });
+  }
+
+  const between = ([least, most]) => lerp(least, most, random());
+  const createVisit = (schedule, crew, start) => ({
+    members: crew.filter(Boolean),
+    schedule,
+    wait: between(schedule.first),
+    wasPresent: false,
+    start,
+  });
+
+  const belleRoutes =
+    fleet.belle && BELLE_ENTERS_LOCK
+      ? { inbound: routes.lock(true, KINDS.belle), outbound: routes.lock(false, KINDS.belle) }
+      : null;
+  const belle = fleet.belle
+    ? addMember(
+        "belle",
+        fleet.belle,
+        KINDS.belle,
+        belleRoutes?.inbound ?? routes.turning(KINDS.belle),
+      )
+    : null;
+  const eight = fleet.eight
+    ? addMember("eight", fleet.eight, KINDS.eight, routes.rowing("eight", KINDS.eight))
+    : null;
+  const coach = fleet.coach
+    ? addMember(
+        "coach",
+        fleet.coach,
+        KINDS.coach,
+        eight?.route ?? routes.rowing("eight", KINDS.coach),
+      )
+    : null;
+  stationOn(coach, eight, COACH_STATION);
+  const scull = fleet.scull
+    ? addMember("scull", fleet.scull, KINDS.scull, routes.rowing("scull", KINDS.scull))
+    : null;
+  const [firstModel, secondModel] = fleet.paddleboarders ?? [];
+  const paddlingRoutes =
+    firstModel || secondModel
+      ? [-1, 1].map((side) => routes.paddling(side, KINDS.paddleboarder))
+      : [];
+  const paddler = addMember("paddleboarder a", firstModel, KINDS.paddleboarder, paddlingRoutes[0]);
+  const partner = addMember("paddleboarder b", secondModel, KINDS.paddleboarder, paddlingRoutes[0]);
+  stationOn(partner, paddler, PARTNER_STATION);
+
+  const residents = [eight, coach, scull].filter(Boolean);
+  const paddlingVisit = createVisit(VISITS.paddleboarders, [paddler, partner], () => {
+    const isLockSide = !belle?.isPresent && random() < 0.5;
+    for (const member of paddlingVisit.members) member.route = paddlingRoutes[isLockSide ? 1 : 0];
+    launchGroup(paddlingVisit.members, 0);
+  });
+  let isReverseDue = null;
+  let reverseWaited = 0;
+  const belleVisit = createVisit(VISITS.belle, [belle], startBelleVisit);
+  const visits = [paddlingVisit, belleVisit].filter((visit) => visit.members.length > 0);
+
+  const lifeboat = {
+    x: 0,
+    z: 0,
+    heading: 0,
+    speed: 0,
+    halfLength: LIFEBOAT.halfLength,
+    halfWidth: LIFEBOAT.halfWidth,
+  };
+  const track = {
+    x: new Float32Array(TRACK_SAMPLES),
+    z: new Float32Array(TRACK_SAMPLES),
+    time: new Float64Array(TRACK_SAMPLES).fill(-1e9),
+    strength: new Float32Array(TRACK_SAMPLES),
+    next: 0,
+  };
+  /** The scene's time, for the waves. The clock below counts only while the craft are moving. */
+  const now = { time: 0 };
+  let clock = 0;
+  let trackedAt = 0;
+  let isFirstUpdate = true;
+
+  /** Wrap a distance along a route into its length. */
+  const wrapAlong = (route, u) =>
+    route.isLoop
+      ? ((u % route.length) + route.length) % route.length
+      : clamp(u, 0, route.length - 1);
+
+  /** Read a route's per-metre values at a distance along it. */
+  function sample(route, values, u) {
+    const at = wrapAlong(route, u) / route.step;
+    const i = Math.floor(at) % route.count;
+    const j = route.isLoop ? (i + 1) % route.count : Math.min(i + 1, route.count - 1);
+    return lerp(values[i], values[j], at - Math.floor(at));
+  }
+
+  /** Read a route's heading at a distance along it. */
+  function sampleHeading(route, u) {
+    const at = wrapAlong(route, u) / route.step;
+    const i = Math.floor(at) % route.count;
+    const j = route.isLoop ? (i + 1) % route.count : Math.min(i + 1, route.count - 1);
+    return (
+      route.heading[i] + wrapAngle(route.heading[j] - route.heading[i]) * (at - Math.floor(at))
+    );
+  }
+
+  /** Keep a craft's chosen shift close enough to its station for its kind. */
+  const withinSway = ({ station, kind }, shift) =>
+    clamp(shift, station - (kind.sway ?? MAX_SHIFT), station + (kind.sway ?? MAX_SHIFT));
+
+  /** Keep a shift within the water either side of a route. */
+  function withinBanks(route, u, shift) {
+    const starboard = sample(route, route.starboard, u);
+    const port = sample(route, route.port, u);
+    return port > starboard ? (port + starboard) / 2 : clamp(shift, port, starboard);
+  }
+
+  /** Move a craft's shift towards one wanted at a place on its route, by no more than a step and within the banks there. */
+  function easedShift({ route, shift }, u, wanted, step) {
+    return shift + clamp(withinBanks(route, u, wanted) - shift, -step, step);
+  }
+
+  const probe = { x: 0, z: 0, heading: 0 };
+  const expected = { x: 0, z: 0, heading: 0 };
+
+  /** Set the probe to the pose so far along a craft's route, moved so far to starboard. */
+  function probeRoute(member, u, shift) {
+    const { route } = member;
+    const heading = sampleHeading(route, u);
+    probe.x = sample(route, route.x, u) - Math.cos(heading) * shift;
+    probe.z = sample(route, route.z, u) + Math.sin(heading) * shift;
+    probe.heading = heading;
+    return probe;
+  }
+
+  /** Craft that others keep clear of come first in the members list; followers never obstruct their leader. */
+  const isObstacleTo = (other, member) =>
+    other !== member && other.isPresent && other.leader !== member;
+
+  /**
+   * Find how far a craft could travel, moving over to a given shift, before coming too close to another hull.
+   * Lower-ranked craft are expected to keep clear, so are only avoided when close.
+   * @returns {number} Metres of clear route, or Infinity if nothing is in the way as far as it looks.
+   */
+  function clearRun(member, shift) {
+    const { kind, route } = member;
+    if (member.pace < CRAB_SPEED && !canSidleTo(member, shift)) return 0;
+    const rank = members.indexOf(member);
+    const pace = Math.max(member.pace, 1);
+    const isStopped = member.pace < CRAB_SPEED;
+    for (let distance = 0; distance <= kind.lookAhead; distance += PATH_SAMPLE) {
+      const u = member.u + distance;
+      if (!route.isLoop && u > route.length) break;
+      const reach = isStopped ? MAX_SHIFT : SHIFT_SLOPE * distance;
+      const moved = member.shift + clamp(shift - member.shift, -reach, reach);
+      probeRoute(member, u, withinBanks(route, u, moved));
+      const seconds = Math.min(distance / pace, PREDICTION_SECONDS);
+      for (let i = -1; i < members.length; i++) {
+        const other = i < 0 ? lifeboat : members[i];
+        if (i >= 0 && !isObstacleTo(other, member)) continue;
+        const isExpectedToKeepClear = i > rank && other.kind.cruise > SLOW_CRAFT;
+        if (isExpectedToKeepClear && distance > member.halfLength + LOWER_RANK_LOOK) continue;
+        const margin = i < 0 ? LIFEBOAT_MARGIN : i > rank ? TOUCHING_MARGIN : CRAFT_MARGIN;
+        const velocity = i < 0 ? other.speed : other.pace;
+        const ahead = i < rank ? seconds : 0;
+        expected.x = other.x + Math.sin(other.heading) * velocity * ahead;
+        expected.z = other.z + Math.cos(other.heading) * velocity * ahead;
+        expected.heading = other.heading;
+        const gap = gapBetween(probe, member, expected, other);
+        if (gap < margin && gap < gapBetween(member, member, other, other) - 0.05) return distance;
+      }
+    }
+    return Infinity;
+  }
+
+  /** Test whether a stopped craft could move sideways to a shift without coming up against another. */
+  function canSidleTo(member, shift) {
+    if (member.kind.isBig) return true;
+    const steps = Math.ceil(Math.abs(shift - member.shift));
+    for (let i = 1; i <= steps; i++) {
+      probeRoute(member, member.u, lerp(member.shift, shift, i / steps));
+      probe.heading = member.heading;
+      if (wouldTouch(member)) return false;
+    }
+    return true;
+  }
+
+  /** Tell whether a big vessel is near enough that a smaller craft should tuck into its own side. */
+  const isBigVesselNear = (member) =>
+    !member.kind.isBig &&
+    members.some(
+      (other) =>
+        other.isPresent &&
+        other.kind.isBig &&
+        Math.hypot(other.x - member.x, other.z - member.z) < BIG_VESSEL_AWARENESS,
+    );
+
+  /**
+   * Choose how far to move over and how far the way is clear, preferring the usual line, or the starboard
+   * side when the lifeboat or a big vessel is about.
+   */
+  function plan(member) {
+    const distance = Math.hypot(lifeboat.x - member.x, lifeboat.z - member.z);
+    const isLifeboatComing =
+      distance < CAUTION_DISTANCE + member.halfLength &&
+      Math.abs(lifeboat.speed) > LYING_STILL_SPEED;
+    const isCrowded = isLifeboatComing || isBigVesselNear(member);
+    const preferred = withinBanks(
+      member.route,
+      member.u + PATH_SAMPLE,
+      withinSway(
+        member,
+        isCrowded && !member.kind.isBig ? member.station + MAX_SHIFT : member.station,
+      ),
+    );
+    let bestShift = preferred;
+    let bestRun = -1;
+    for (const offset of CANDIDATE_OFFSETS) {
+      const shift = withinBanks(
+        member.route,
+        member.u + PATH_SAMPLE,
+        withinSway(member, preferred + offset),
+      );
+      const run = clearRun(member, shift);
+      if (run > bestRun) {
+        bestRun = run;
+        bestShift = shift;
+      }
+      if (run === Infinity) break;
+    }
+    if (bestShift !== preferred && Math.abs(member.wantedShift - preferred) > 1) {
+      const previousRun = clearRun(member, member.wantedShift);
+      if (previousRun >= bestRun) bestShift = member.wantedShift;
+    }
+    member.wantedShift = bestShift;
+    member.blockedAt = bestRun;
+    member.ease = rowersEase(member, distance);
+  }
+
+  /**
+   * How much of their speed a crew keeps, as they cannot see ahead: they ease off with the lifeboat close,
+   * and stop if it is very close and under way. One lying still is steered round instead.
+   */
+  function rowersEase({ kind, halfLength }, distance) {
+    if (!kind.isRower || distance >= CAUTION_DISTANCE + halfLength) return 1;
+    const isUnderWay = Math.abs(lifeboat.speed) > LYING_STILL_SPEED;
+    return isUnderWay && distance < STOP_DISTANCE + halfLength ? 0 : CAUTION_EASE;
+  }
+
+  /** Ground covered for each metre along the route: more on the outside of a bend, less on the inside. */
+  function groundScale(member) {
+    const { route, u, shift } = member;
+    const from = route.isLoop ? u - 0.5 : clamp(u - 0.5, 0, route.length - 2);
+    const { x, z } = probeRoute(member, from, shift);
+    const next = probeRoute(member, from + 1, shift);
+    return Math.max(0.35, Math.hypot(next.x - x, next.z - z));
+  }
+
+  /** Speed over the ground at which to travel now. */
+  function targetPace(member, isLeaving) {
+    const { kind, leader, route } = member;
+    let target = sample(route, route.speed, member.u);
+    if (leader?.isPresent) {
+      let ahead = leader.u - member.u - member.lag;
+      if (route.isLoop) ahead -= Math.round(ahead / route.length) * route.length;
+      target = clamp((leader.rate + ahead * 0.2) * groundScale(member), 0, kind.cruise * 1.2);
+    }
+    if (isLeaving) target *= HURRY;
+    const room = member.blockedAt - PATH_SAMPLE;
+    return Math.min(target * member.ease, Math.sqrt(2 * kind.braking * 0.6 * Math.max(0, room)));
+  }
+
+  /** Test whether moving to the probe would bring a craft into contact with another. */
+  function wouldTouch(member, margin = TOUCHING_MARGIN) {
+    return [lifeboat, ...members].some((other) => {
+      if (other === member || other.isPresent === false || other.leader === member) return false;
+      const next = gapBetween(probe, member, other, other);
+      return next < margin && next < gapBetween(member, member, other, other) - 1e-4;
+    });
+  }
+
+  /**
+   * Free a craft that is up against another, by sidling towards where it wants to be, sidling the other way
+   * or backing off, whichever opens no gap further closed.
+   */
+  function sidle(member, dt) {
+    const step = CRAB_SPEED * dt;
+    const towards = member.wantedShift < member.shift ? -1 : 1;
+    for (const [aside, astern] of [
+      [towards, 0],
+      [-towards, 0],
+      [0, 1],
+    ]) {
+      if (aside && member.kind.isBig) continue;
+      const u = member.u - astern * step;
+      const shift = easedShift(member, u, member.shift + aside * step, step);
+      if (shift === member.shift && !astern) continue;
+      probeRoute(member, u, shift);
+      probe.heading = member.heading;
+      if (wouldTouch(member, SQUEEZE_MARGIN)) continue;
+      member.speed = Math.hypot(probe.x - member.x, probe.z - member.z) / dt;
+      member.x = probe.x;
+      member.z = probe.z;
+      member.shift = shift;
+      member.u = wrapAlong(member.route, u);
+      return;
+    }
+    member.speed = 0;
+  }
+
+  /** Take a craft off the river. */
+  function withdraw(member) {
+    member.isPresent = false;
+    member.model.root.visible = false;
+    member.speed = member.pace = member.rate = member.wash = 0;
+  }
+
+  /** Put a craft on its route at a distance along it, with the given speed. */
+  function launch(member, u, pace) {
+    member.u = wrapAlong(member.route, u);
+    member.shift = withinBanks(member.route, member.u, member.station);
+    member.wantedShift = member.shift;
+    member.slope = 0;
+    member.blockedAt = Infinity;
+    member.blockedFor = 0;
+    member.ease = 1;
+    const { x, z, heading } = probeRoute(member, member.u, member.shift);
+    Object.assign(member, {
+      x,
+      z,
+      heading,
+      pace,
+      rate: pace,
+      speed: pace,
+      isPresent: true,
+      isKneeling: false,
+      wobble: 0,
+      kneelFor: 0,
+      stillFor: 0,
+      backFor: 0,
+      holdFor: 0,
+      dwell: 0,
+      drift: 0,
+    });
+    member.model.root.visible = true;
+  }
+
+  /** Launch a leader and its followers together, the leader so far along its route, if the lifeboat is far away. */
+  function launchGroup(crew, u) {
+    const leadingLag = Math.max(...crew.map((member) => member.lag));
+    const isHidden = crew.every((member) => {
+      const { x, z } = probeRoute(member, u + leadingLag - member.lag, 0);
+      return (
+        Math.hypot(x - lifeboat.x, z - lifeboat.z) > SPAWN_CLEARANCE &&
+        members.every(
+          (other) =>
+            !other.isPresent ||
+            Math.hypot(x - other.x, z - other.z) > member.halfLength + other.halfLength + 6,
+        )
+      );
+    });
+    if (!isHidden) return false;
+    for (const member of crew)
+      launch(member, u + leadingLag - member.lag, sample(member.route, member.route.speed, u));
+    return true;
+  }
+
+  const frustum = new THREE.Frustum();
+  const viewMatrix = new THREE.Matrix4();
+  const outline = new THREE.Sphere(new THREE.Vector3(), 0);
+  let viewer = null;
+
+  /** Test whether any of a craft lying at a position would be in the camera's view. */
+  function isSeen(x, z, radius) {
+    if (!viewer) return Math.hypot(x - lifeboat.x, z - lifeboat.z) < SPAWN_CLEARANCE;
+    outline.center.set(x, 2, z);
+    outline.radius = radius;
+    return frustum.intersectsSphere(outline);
+  }
+
+  /**
+   * Begin the passenger boat's visit if the way is free: usually up into the lock, sometimes out of it,
+   * which has to wait until nobody can see her appear.
+   */
+  function startBelleVisit(dt) {
+    if (!belleRoutes) {
+      launchGroup([belle], 0);
+      return;
+    }
+    const isLockSideBusy = [paddler, partner].some(
+      (member) => member?.isPresent && member.route === paddlingRoutes[1],
+    );
+    if (isLockSideBusy) return;
+    isReverseDue ??= random() < REVERSE_VISIT_CHANCE;
+    if (!isReverseDue) {
+      belle.route = belleRoutes.inbound;
+      if (launchGroup([belle], 0)) isReverseDue = null;
+      return;
+    }
+    belle.route = belleRoutes.outbound;
+    const berth = probeRoute(belle, 0, 0);
+    if (isSeen(berth.x, berth.z, belle.halfLength + 1)) {
+      reverseWaited += dt;
+      if (reverseWaited > REVERSE_PATIENCE) [isReverseDue, reverseWaited] = [false, 0];
+      return;
+    }
+    launch(belle, 0, 0);
+    belle.holdFor = APPEAR_HOLD;
+    [isReverseDue, reverseWaited] = [null, 0];
+  }
+
+  /** Keep a craft lying in the lock until it can be taken away without anyone seeing it go. */
+  function lieAtBerth(member, dt) {
+    member.pace = member.speed = member.rate = 0;
+    member.dwell += dt;
+    const isInView = isSeen(member.x, member.z, member.halfLength + 1);
+    if (member.dwell > UNSEEN_DWELL && !isInView) withdraw(member);
+  }
+
+  /** Back slowly along the route, to break a stand-off between craft, first moving over where the water behind is narrower. */
+  function goAstern(member, dt) {
+    member.backFor -= dt;
+    member.pace = member.rate = member.slope = member.speed = 0;
+    const step = CRAB_SPEED * dt;
+    const astern = member.u - step;
+    const shift = easedShift(member, astern, member.shift, step);
+    const hasRoom = shift === withinBanks(member.route, astern, member.shift);
+    const u = hasRoom ? astern : member.u;
+    probeRoute(member, u, shift);
+    probe.heading = member.heading;
+    if (dt === 0 || wouldTouch(member, SQUEEZE_MARGIN)) return;
+    member.speed = Math.hypot(probe.x - member.x, probe.z - member.z) / dt;
+    member.x = probe.x;
+    member.z = probe.z;
+    member.shift = shift;
+    member.u = wrapAlong(member.route, u);
+  }
+
+  const weather = { isFairWeather: true, isSunny: true };
+
+  /** Tell whether the weather suits a craft being out. */
+  const isOutNow = ({ kind }) => (kind.needsSun ? weather.isSunny : weather.isFairWeather);
+
+  /** Bring the rowers out, scattered round their laps at first and later from downstream. */
+  function manageResidents(isFairWeather) {
+    if (!isFairWeather) return;
+    for (const leader of residents) {
+      if (leader.leader?.isPresent) continue;
+      const crew = residents.filter((member) => member === leader || member.leader === leader);
+      if (crew.some((member) => member.isPresent)) continue;
+      const fraction = isFirstUpdate ? (leader === scull ? 0.62 : 0.2) : 0;
+      launchGroup(crew, fraction * leader.route.length);
+    }
+  }
+
+  /** Start occasional visits when they fall due. */
+  function manageVisits(dt) {
+    for (const visit of visits) {
+      const isPresent = visit.members.some((member) => member.isPresent);
+      if (isPresent) {
+        visit.wasPresent = true;
+        continue;
+      }
+      if (visit.wasPresent) {
+        visit.wasPresent = false;
+        visit.wait = between(visit.schedule.gap);
+      }
+      visit.wait = Math.max(0, visit.wait - dt);
+      if (visit.wait > 0 || !isOutNow(visit.members[0])) continue;
+      visit.start(dt);
+    }
+  }
+
+  /** Carry a craft aside for a moment after a bump, unless something is in the way. */
+  function driftAside(member, dt) {
+    const step = member.drift * dt;
+    const shift = easedShift(member, member.u, member.shift + step, Math.abs(step));
+    probeRoute(member, member.u, shift);
+    probe.heading = member.heading;
+    if (wouldTouch(member, SQUEEZE_MARGIN)) member.drift = 0;
+    else Object.assign(member, { x: probe.x, z: probe.z, shift });
+    const faded = THREE.MathUtils.damp(member.drift, 0, DRIFT_FADE, dt);
+    member.drift = Math.abs(faded) < 0.02 ? 0 : faded;
+  }
+
+  /** Notice a craft that has been still for a long time, and have it back off. */
+  function watchForStandOff(member, dt) {
+    const { kind } = member;
+    const isWaitingForLifeboat =
+      kind.isBig && Math.hypot(lifeboat.x - member.x, lifeboat.z - member.z) < kind.lookAhead;
+    member.stillFor = member.pace < 0.05 ? member.stillFor + dt : 0;
+    if (member.stillFor > (isWaitingForLifeboat ? PATIENT_SECONDS : STUCK_SECONDS))
+      [member.backFor, member.stillFor] = [BACKING_SECONDS, 0];
+  }
+
+  /** Refresh a craft's plan a few times a second. */
+  function refreshPlan(member, dt) {
+    member.planIn -= dt;
+    if (member.planIn > 0) return;
+    member.planIn += PLAN_INTERVAL;
+    plan(member);
+  }
+
+  /** Speed up or ease off towards the speed wanted, and count how long the craft has been held up. */
+  function adjustPace(member, dt, isLeaving) {
+    const { acceleration, braking } = member.kind;
+    const change = targetPace(member, isLeaving) - member.pace;
+    member.pace += clamp(change, -braking * dt, acceleration * dt);
+    const isHeldUp = member.pace < 0.2 && member.blockedAt < Infinity;
+    member.blockedFor = isHeldUp ? member.blockedFor + dt : 0;
+  }
+
+  /**
+   * Work out how a craft moves across towards its chosen shift while it travels along its route, crabbing over if
+   * it has almost stopped.
+   * @param {object} member The craft.
+   * @param {number} along Metres to travel along the route in this step.
+   * @param {number} dt Length of the step in seconds.
+   * @returns {{shift: number, slope: number}} The new shift, and metres moved across for each metre along.
+   */
+  function moveAcross(member, along, dt) {
+    const offset = member.wantedShift - member.shift;
+    const wantedSlope = clamp(offset * 0.15, -SHIFT_SLOPE, SHIFT_SLOPE);
+    const slope =
+      member.slope +
+      clamp(wantedSlope - member.slope, -1, 1) * Math.min(1, SHIFT_SLOPE_RATE * along);
+    const isCrabbing =
+      !member.kind.isBig && (member.blockedFor > PATIENCE_SECONDS || member.pace < 0.25);
+    const crab = isCrabbing ? clamp(offset, -CRAB_SPEED * dt, CRAB_SPEED * dt) : 0;
+    const bankRate = Math.max(CRAB_SPEED * dt, along * SHIFT_SLOPE * 1.5);
+    const wanted = member.shift + slope * along + crab;
+    return { shift: easedShift(member, member.u + along, wanted, bankRate), slope };
+  }
+
+  /** Move a craft to the probe, turning no faster than it can. */
+  function moveToProbe(member, dt) {
+    const turnLimit = member.kind.turnRate * 1.5 * dt;
+    const turn = clamp(wrapAngle(probe.heading - member.heading), -turnLimit, turnLimit);
+    if (dt > 0) member.speed = Math.hypot(probe.x - member.x, probe.z - member.z) / dt;
+    member.x = probe.x;
+    member.z = probe.z;
+    member.heading = wrapAngle(member.heading + turn);
+  }
+
+  /** Travel along the route for one step, or edge aside if another craft is in the way, and leave the scene at the end. */
+  function travel(member, dt, isLeaving) {
+    const { route } = member;
+    const along = (member.pace * dt) / groundScale(member);
+    const u = member.u + along;
+    const { shift, slope } = moveAcross(member, along, dt);
+    probeRoute(member, u, shift);
+    probe.heading = wrapAngle(probe.heading - Math.atan(slope));
+    if (dt > 0 && wouldTouch(member)) {
+      member.pace = member.rate = member.slope = 0;
+      sidle(member, dt);
+      return;
+    }
+    moveToProbe(member, dt);
+    const hasPassedExit = member.u < route.exit && u >= route.exit;
+    const isAtEnd = !route.isLoop && u >= route.length - 1;
+    member.rate = dt > 0 ? along / dt : member.rate;
+    Object.assign(member, { shift, slope, u: wrapAlong(route, u) });
+    if (isAtEnd || (route.isLoop && isLeaving && hasPassedExit)) withdraw(member);
+  }
+
+  /** Move a craft on by one step: lying in the lock, holding still, backing off or travelling along its route. */
+  function advance(member, dt, isLeaving) {
+    if (member.drift) driftAside(member, dt);
+    if (member.route.isDock && member.u >= member.route.length - 1.2) lieAtBerth(member, dt);
+    else if (member.holdFor > 0) member.holdFor -= dt;
+    else if (member.backFor > 0) goAstern(member, dt);
+    else {
+      watchForStandOff(member, dt);
+      refreshPlan(member, dt);
+      adjustPace(member, dt, isLeaving);
+      travel(member, dt, isLeaving);
+    }
+  }
+
+  /** Remember where the lifeboat has been and how much wash it was making, ignoring sudden moves. */
+  function recordLifeboat(boat, dt) {
+    const moved = Math.hypot(boat.x - lifeboat.x, boat.z - lifeboat.z);
+    const isJump = isFirstUpdate || moved > JUMP_DISTANCE + JUMP_SPEED * dt;
+    lifeboat.x = boat.x;
+    lifeboat.z = boat.z;
+    lifeboat.heading = boat.heading;
+    lifeboat.speed = boat.speed;
+    if (clock - trackedAt < TRACK_INTERVAL) return;
+    trackedAt = clock;
+    const pace = Math.abs(boat.speed);
+    const i = track.next;
+    track.x[i] = boat.x;
+    track.z[i] = boat.z;
+    track.time[i] = clock;
+    track.strength[i] = isJump ? 0 : smoothstep(1.5, 6, pace) * (1 - smoothstep(8, 13, pace) * 0.3);
+    track.next = (i + 1) % TRACK_SAMPLES;
+  }
+
+  /**
+   * Estimate the lifeboat's wash at a point: each stretch of its track sends out a disturbance that
+   * travels sideways, fading as it spreads.
+   * @returns {number} From 0 for flat water to 1 for close under the lifeboat's quarter at speed.
+   */
+  function washAt(x, z) {
+    let wash = 0;
+    for (let i = 0; i < TRACK_SAMPLES; i++) {
+      if (track.strength[i] <= wash) continue;
+      const age = clock - track.time[i];
+      const distance = Math.hypot(x - track.x[i], z - track.z[i]);
+      const late = (age - distance / WASH_SPREAD_SPEED) / WASH_PACKET_SECONDS;
+      if (late < -2 || late > 3) continue;
+      const envelope = Math.exp(-late * late * (late < 0 ? 1 : 0.35));
+      wash = Math.max(
+        wash,
+        (track.strength[i] * envelope) / Math.sqrt(1 + distance / WASH_FADE_DISTANCE),
+      );
+    }
+    return wash;
+  }
+
+  /** Float a craft on the waves and the wash, and set its model's pose. */
+  function pose(member, dt) {
+    const { kind, model, phase, x, z } = member;
+    const { time } = now;
+    const wash = washAt(x, z);
+    member.wash = THREE.MathUtils.damp(member.wash, wash, wash > member.wash ? 3 : 0.7, dt);
+    const swing = (clock * Math.PI * 2) / kind.period + phase;
+    const chop = world.turbulence(x, z).chop;
+    const { root } = model;
+    root.position.set(
+      x,
+      world.waveHeight(x, z, time, chop) + Math.sin(swing * 1.3) * kind.bob * member.wash,
+      z,
+    );
+    root.rotation.set(
+      Math.sin(swing * 1.13 + 1) * kind.pitch * member.wash,
+      member.heading,
+      Math.sin(swing) * kind.roll * member.wash,
+    );
+
+    member.wobble = clamp(member.wash * 1.7, 0, 1);
+    member.kneelFor = member.wash > KNEEL_ABOVE ? KNEEL_SECONDS : Math.max(0, member.kneelFor - dt);
+    member.isKneeling = member.kneelFor > 0 || (member.isKneeling && member.wash > STAND_BELOW);
+
+    const state = member.pose;
+    state.time = clock;
+    state.dt = dt;
+    state.speed = member.speed;
+    state.effort = clamp(member.pace / kind.cruise, 0, 1) * member.ease;
+    state.wobble = member.wobble;
+    state.isKneeling = member.isKneeling;
+    if (isNoticeable(member)) model.animate(state);
+  }
+
+  /** Tell whether a craft's moving parts can be seen, in the view itself or as a shadow or reflection near the lifeboat. */
+  const isNoticeable = ({ x, z, halfLength }) =>
+    Math.hypot(x - lifeboat.x, z - lifeboat.z) < NOTICED_NEARBY + halfLength ||
+    isSeen(x, z, halfLength + 1);
+
+  /**
+   * Move every craft on by one frame.
+   * @param {{time: number, dt: number, boat: {x: number, z: number, heading: number, speed: number},
+   *   camera: (THREE.Camera|undefined), isFairWeather: boolean, isSunny: boolean}} frame The seconds the
+   *   scene has run, as used by the water, the frame's duration in seconds (0 while paused), the lifeboat, the camera looking at the scene, whether the
+   *   rowers and passenger boat would be out in this weather, and whether the paddleboarders would.
+   */
+  function update({ time, dt, boat, camera, isFairWeather, isSunny = isFairWeather }) {
+    viewer = camera;
+    if (viewer) {
+      viewMatrix.multiplyMatrices(viewer.projectionMatrix, viewer.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(viewMatrix);
+    }
+    now.time = time;
+    weather.isFairWeather = isFairWeather;
+    weather.isSunny = isSunny;
+    clock += dt;
+    recordLifeboat(boat, dt);
+    manageResidents(isFairWeather);
+    manageVisits(dt);
+    for (const member of members) {
+      if (member.isPresent) advance(member, dt, !isOutNow(member));
+      if (member.isPresent) pose(member, dt);
+    }
+    isFirstUpdate = false;
+  }
+
+  return { group, update, craft: members };
+};

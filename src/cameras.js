@@ -294,6 +294,9 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
     isCut = true;
   }
 
+  /** Cut to the boat's new position in the same view; the replay starts again from its first shot. */
+  const cut = () => select(current);
+
   /** Move forwards or backwards through the list of views. */
   function cycle(direction) {
     const index = VIEWS.findIndex((view) => view.id === current);
@@ -364,6 +367,7 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
     VIEWS,
     select,
     cycle,
+    cut,
     update,
     currentId: () => current,
     shotId: () => shot,

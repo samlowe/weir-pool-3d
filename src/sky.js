@@ -1,17 +1,45 @@
-/* Sky dome, sunlight and the fog that blends distant scenery into the horizon. */
-WeirPool.createSky = (renderer, scene) => {
-  const sunDirection = new THREE.Vector3(-0.62, 0.56, 0.52).normalize();
-  const HAZE = 0xbfd0da;
+/* Sky dome, sunlight and the fog that blends distant scenery into the horizon, for the conditions chosen. */
+
+/**
+ * Create the sky and sunlight, and add them to the scene.
+ * @param {THREE.WebGLRenderer} renderer Draws the scene; its exposure is set to suit the conditions.
+ * @param {THREE.Scene} scene The scene to light, whose fog is also set.
+ * @param {object} firstCondition The conditions to begin with, from createConditions.
+ * @returns {object} The uniforms and GLSL functions with which other shaders colour the sky, apply(condition) to
+ *   change the conditions, update(camera, focus, time) to call each frame, and isFairWeather() and isSunny().
+ */
+WeirPool.createSky = (renderer, scene, firstCondition) => {
+  const SHADOW_REACH = 48;
+  const SHADOW_PIXELS = 2048;
+  const SUN_DISTANCE = 140;
+  const UP = new THREE.Vector3(0, 1, 0);
+
+  const sunDirection = new THREE.Vector3();
+  const uniforms = {
+    sunDirection: { value: sunDirection },
+    skyHorizon: { value: new THREE.Color() },
+    skyZenith: { value: new THREE.Color() },
+    sunGlow: { value: new THREE.Color() },
+    sunGlowFocus: { value: 1 },
+    sunDisc: { value: new THREE.Color() },
+    sunGlint: { value: new THREE.Color() },
+    waterLight: { value: new THREE.Color() },
+  };
+  const cloudUniforms = {
+    cloudEdges: { value: new THREE.Vector2() },
+    cloudColor: { value: new THREE.Color() },
+    cloudRelief: { value: 1 },
+  };
+  let current = firstCondition;
 
   const glsl = /* glsl */ `
+    uniform vec3 sunDirection, skyHorizon, skyZenith, sunGlow, sunDisc;
+    uniform float sunGlowFocus;
     vec3 skyColor(vec3 dir) {
       float up = max(dir.y, 0.0);
-      vec3 color = mix(vec3(0.56, 0.67, 0.74), vec3(0.12, 0.27, 0.56), pow(up, 0.52));
-      float sun = max(dot(dir, normalize(vec3(${sunDirection
-        .toArray()
-        .map((n) => n.toFixed(4))
-        .join(", ")}))), 0.0);
-      return color + vec3(1.0, 0.8, 0.5) * (pow(sun, 9.0) * 0.17 + pow(sun, 900.0) * 9.0);
+      vec3 color = mix(skyHorizon, skyZenith, pow(up, 0.52));
+      float sun = max(dot(dir, sunDirection), 0.0);
+      return color + sunGlow * pow(sun, sunGlowFocus) + sunDisc * pow(sun, 900.0);
     }`;
 
   /** Build the dome, with drifting procedural clouds. */
@@ -19,10 +47,12 @@ WeirPool.createSky = (renderer, scene) => {
     const material = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
-      uniforms: { time: { value: 0 } },
+      uniforms: { ...uniforms, ...cloudUniforms, time: { value: 0 } },
       vertexShader: `varying vec3 vDirection; void main() { vDirection = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: /* glsl */ `
-        uniform float time;
+        uniform float time, cloudRelief;
+        uniform vec2 cloudEdges;
+        uniform vec3 cloudColor;
         varying vec3 vDirection;
         ${glsl}
         float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -41,9 +71,10 @@ WeirPool.createSky = (renderer, scene) => {
           vec3 color = skyColor(dir);
           if (dir.y > 0.015) {
             vec2 p = dir.xz / (dir.y + 0.16) * 1.55 + time * 0.006;
-            float density = smoothstep(0.47, 0.74, clouds(p));
-            float lit = clamp(0.62 + (clouds(p) - clouds(p + vec2(-0.16, 0.13))) * 3.2, 0.3, 1.15);
-            color = mix(color, vec3(1.02, 1.0, 0.97) * lit, density * smoothstep(0.015, 0.2, dir.y) * 0.9);
+            float density = smoothstep(cloudEdges.x, cloudEdges.y, clouds(p));
+            vec2 sunward = normalize(sunDirection.xz) * 0.206;
+            float lit = clamp(0.62 + (clouds(p) - clouds(p + sunward)) * cloudRelief, 0.3, 1.15);
+            color = mix(color, cloudColor * lit, density * smoothstep(0.015, 0.2, dir.y) * 0.9);
           }
           gl_FragColor = vec4(color, 1.0);
           #include <tonemapping_fragment>
@@ -58,47 +89,116 @@ WeirPool.createSky = (renderer, scene) => {
 
   const dome = createDome();
   scene.add(dome);
-  scene.fog = new THREE.Fog(HAZE, 170, 1050);
+  scene.fog = new THREE.Fog(0xffffff);
+  const haze = { away: new THREE.Color(), sunward: new THREE.Color() };
 
-  /** Use the sky itself to light reflective surfaces. */
-  function createEnvironment() {
+  const environmentScene = new THREE.Scene();
+  environmentScene.add(dome.clone());
+  let environment = null;
+
+  /** Use the sky itself to light reflective surfaces, replacing what an earlier sky gave. */
+  function refreshEnvironment() {
     const generator = new THREE.PMREMGenerator(renderer);
-    const environmentScene = new THREE.Scene();
-    environmentScene.add(dome.clone());
-    const { texture } = generator.fromScene(environmentScene, 0.02, 1, 2000);
+    dome.material.uniforms.time.value = 0;
+    const previous = environment;
+    environment = generator.fromScene(environmentScene, 0.02, 1, 2000);
+    scene.environment = environment.texture;
+    previous?.dispose();
     generator.dispose();
-    return texture;
   }
 
-  scene.environment = createEnvironment();
-
-  const sun = new THREE.DirectionalLight(0xfff0d6, 3.1);
+  const sun = new THREE.DirectionalLight();
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(SHADOW_PIXELS, SHADOW_PIXELS);
   Object.assign(sun.shadow.camera, {
-    left: -48,
-    right: 48,
-    top: 48,
-    bottom: -48,
+    left: -SHADOW_REACH,
+    right: SHADOW_REACH,
+    top: SHADOW_REACH,
+    bottom: -SHADOW_REACH,
     near: 10,
     far: 260,
   });
   sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.05;
-  scene.add(sun, sun.target, new THREE.HemisphereLight(0xcfe2f2, 0x5b6142, 0.55));
+  const skylight = new THREE.HemisphereLight();
+  scene.add(sun, sun.target, skylight);
+
+  /**
+   * Change the light, sky, haze and look of the water at once.
+   * @param {object} condition One of the conditions described in conditions.js.
+   */
+  function apply(condition) {
+    current = condition;
+    const { sky, clouds, water } = condition;
+    renderer.toneMappingExposure = condition.exposure;
+    sunDirection.set(...condition.sun.direction).normalize();
+    sun.color.set(condition.sun.color);
+    sun.intensity = condition.sun.intensity;
+    sun.shadow.normalBias = condition.sun.shadowGap;
+    skylight.color.set(condition.skylight.above);
+    skylight.groundColor.set(condition.skylight.below);
+    skylight.intensity = condition.skylight.intensity;
+    uniforms.skyHorizon.value.setRGB(...sky.horizon);
+    uniforms.skyZenith.value.setRGB(...sky.zenith);
+    uniforms.sunGlow.value.setRGB(...sky.glow);
+    uniforms.sunGlowFocus.value = sky.glowFocus;
+    uniforms.sunDisc.value.setRGB(...sky.disc);
+    uniforms.sunGlint.value.setRGB(...water.glint);
+    uniforms.waterLight.value.setRGB(...water.light);
+    cloudUniforms.cloudEdges.value.set(...clouds.edges);
+    cloudUniforms.cloudColor.value.setRGB(...clouds.color);
+    cloudUniforms.cloudRelief.value = clouds.relief;
+    haze.away.set(condition.haze.color);
+    haze.sunward.set(condition.haze.sunward);
+    scene.fog.near = condition.haze.near;
+    scene.fog.far = condition.haze.far;
+    refreshEnvironment();
+  }
+
+  const across = new THREE.Vector3();
+  const along = new THREE.Vector3();
+
+  /** Centre the shadow map on a point, moving in whole shadow pixels so that shadow edges do not shimmer. */
+  function aimShadows(focus) {
+    const grid = (SHADOW_REACH * 2) / SHADOW_PIXELS;
+    const { position } = sun.target;
+    position.set(focus.x, 0, focus.z);
+    across.crossVectors(UP, sunDirection).normalize();
+    along.crossVectors(sunDirection, across);
+    for (const axis of [across, along]) {
+      const distance = position.dot(axis);
+      position.addScaledVector(axis, Math.round(distance / grid) * grid - distance);
+    }
+    sun.position.copy(position).addScaledVector(sunDirection, SUN_DISTANCE);
+  }
+
+  const gaze = new THREE.Vector3();
+  const sunward = new THREE.Vector3();
+
+  /** Tint the haze to match the sky behind it, which is brighter towards the sun. */
+  function tintHaze(camera) {
+    camera.getWorldDirection(gaze).setY(0).normalize();
+    const facing = gaze.dot(sunward.copy(sunDirection).setY(0).normalize());
+    scene.fog.color.lerpColors(haze.away, haze.sunward, Math.max(facing, 0) ** 2);
+  }
 
   /** Keep the dome round the viewer and the shadow map round the point of interest. */
   function update(camera, focus, time) {
     dome.position.copy(camera.position);
     dome.material.uniforms.time.value = time;
-    const grid = 96 / 2048;
-    sun.target.position.set(
-      Math.round(focus.x / grid) * grid,
-      0,
-      Math.round(focus.z / grid) * grid,
-    );
-    sun.position.copy(sun.target.position).addScaledVector(sunDirection, 140);
+    tintHaze(camera);
+    aimShadows(focus);
   }
 
-  return { sunDirection, glsl, update };
+  apply(firstCondition);
+
+  return {
+    uniforms,
+    glsl,
+    apply,
+    update,
+    /** Whether it is daylight and good weather, when rowers and pleasure craft go out. */
+    isFairWeather: () => current.isFairWeather,
+    /** Whether the sun is out, when paddleboarders go out too. */
+    isSunny: () => current.isSunny,
+  };
 };

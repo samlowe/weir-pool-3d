@@ -33,6 +33,7 @@ WeirPool.createStructures = () => {
     glass: 0x24343f,
   };
   const CRUISER_STYLES = 5;
+  const DECK_DEPTH = 0.16;
   const group = new THREE.Group();
   const painted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
   const random = seededRandom(23);
@@ -493,10 +494,12 @@ WeirPool.createStructures = () => {
     });
   }
 
+  /** Count the bays that a truss deck is divided into between two points. */
+  const countBays = (from, to) => Math.round((to - from) / 1.6);
+
   /** Add a lattice parapet and deck between two points of a bridge frame. */
   function addTrussDeck(parts, frame, from, to, heightAt, halfWidth, hasOutriggers) {
-    const bay = 1.6;
-    const count = Math.round((to - from) / bay);
+    const count = countBays(from, to);
     for (let i = 0; i < count; i++) {
       const a = lerp(from, to, i / count);
       const b = lerp(from, to, (i + 1) / count);
@@ -504,7 +507,15 @@ WeirPool.createStructures = () => {
       const yb = heightAt(b);
       const middle = (a + b) / 2;
       parts.push({
-        geometry: framedBox(frame, halfWidth * 2, 0.16, b - a + 0.02, 0, (ya + yb) / 2, middle),
+        geometry: framedBox(
+          frame,
+          halfWidth * 2,
+          DECK_DEPTH,
+          b - a + 0.02,
+          0,
+          (ya + yb) / 2,
+          middle,
+        ),
         color: COLORS.deck,
       });
       for (const side of [-halfWidth, halfWidth]) {
@@ -741,7 +752,12 @@ WeirPool.createStructures = () => {
     });
   }
 
-  /** Build the 1889 suspension footbridge across the weir stream. */
+  /**
+   * Build the 1889 suspension footbridge across the weir stream.
+   * @returns {{frame: object, parapetAt: number, footingAt: Function, parapetTopAt: Function}} Where people can stand:
+   *   the bridge's frame, how far its parapets are to either side of its middle, and the heights of the walking surface and
+   *   the top of the parapets at a distance along it.
+   */
   function addSuspensionBridge() {
     const [south, north] = toPoints(MAP_DATA.suspensionBridge);
     const frame = frameBetween(south, north);
@@ -829,12 +845,20 @@ WeirPool.createStructures = () => {
       }
     }
     addStructure(parts);
-    addPeople(
-      [22, 24, 47].map((along) => ({
-        at: frame.at(0.7, deckAt(along) + 0.08, along),
-        facing: frame.angle + Math.PI / 2,
-      })),
-    );
+
+    const bays = countBays(landing, frame.length);
+    const bayLength = (frame.length - landing) / bays;
+    const footingAt = (along) => {
+      const from =
+        landing + util.clamp(Math.floor((along - landing) / bayLength), 0, bays - 1) * bayLength;
+      return (deckAt(from) + deckAt(from + bayLength)) / 2 + DECK_DEPTH / 2;
+    };
+    return {
+      frame,
+      parapetAt: halfWidth,
+      footingAt,
+      parapetTopAt: (along) => deckAt(along) + 1.25,
+    };
   }
 
   /** Build the blue girder footbridge across the lock cut, joined to the suspension bridge by a landing with steps. */
@@ -1995,7 +2019,7 @@ WeirPool.createStructures = () => {
 
   addWeir();
   addSluice();
-  addSuspensionBridge();
+  const footbridge = addSuspensionBridge();
   addGirderBridge();
   addPontoons();
   addWharfGangway();
@@ -2003,5 +2027,5 @@ WeirPool.createStructures = () => {
   addPromenade();
   addMooredBoats();
   addBuildings();
-  return group;
+  return { group, footbridge };
 };

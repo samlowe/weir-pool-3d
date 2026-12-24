@@ -2,6 +2,7 @@
 (() => {
   const PHYSICS_STEP = 1 / 120;
   const MAX_FRAME = 0.1;
+  const LONGEST_SKIP = 600;
   const DRIVE_KEYS = {
     ArrowUp: "ahead",
     KeyW: "ahead",
@@ -26,10 +27,28 @@
     "Minus",
     "Equal",
   ];
+  const PADDLEBOARDERS = [
+    { board: 0x1f9aa8, vest: 0xe8641e, top: 0x31475c, hair: 0x4a3222 },
+    {
+      board: 0xe9b63a,
+      pad: 0x5b6670,
+      rail: 0x2c5f8a,
+      vest: 0x7a2f6b,
+      top: 0xd9dfe2,
+      bottoms: 0x2a4a45,
+      skin: 0x8d5a3c,
+      hair: 0x17120f,
+      hasPonytail: true,
+    },
+  ];
+  const STATUS_SECONDS = 1;
   const WARM_UP_SECONDS = 5;
   const MAX_PIXEL_RATIO = window.matchMedia("(pointer: coarse)").matches ? 1.5 : 2;
   const element = (id) => document.getElementById(id);
-  const options = new URLSearchParams(location.hash.slice(1));
+  const options = new URLSearchParams([
+    ...new URLSearchParams(location.hash.slice(1)),
+    ...new URLSearchParams(location.search),
+  ]);
 
   const canvas = element("scene");
   const renderer = new THREE.WebGLRenderer({
@@ -40,17 +59,29 @@
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.92;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(50, 1, 0.3, 3000);
-  const sky = WeirPool.createSky(renderer, scene);
+  const conditions = WeirPool.createConditions();
+  const startingCondition = conditions.fromAddress(options);
+  const sky = WeirPool.createSky(renderer, scene, startingCondition);
   const water = WeirPool.createWater(renderer, sky);
   const spray = WeirPool.createSpray(sky);
   const lifeboat = WeirPool.createLifeboat();
-  const dynamics = WeirPool.createDynamics();
+  const traffic = WeirPool.createRiverTraffic({
+    eight: WeirPool.createRowingBoat({ seats: 8 }),
+    scull: WeirPool.createRowingBoat({ seats: 1 }),
+    coach: WeirPool.createCoachLaunch(),
+    paddleboarders: PADDLEBOARDERS.map((colors) => WeirPool.createPaddleboarder({ colors })),
+    belle: WeirPool.createYarmouthBelle(),
+  });
+  const wildlife = WeirPool.createWildlife();
+  const dynamics = WeirPool.createDynamics(traffic.craft);
+  const places = WeirPool.createPlaces(dynamics.start);
   const cameras = WeirPool.createCameras(camera, lifeboat.root, canvas);
   const audio = WeirPool.createAudio();
+  const structures = WeirPool.createStructures();
+  const footbridgePeople = WeirPool.createFootbridgePeople(structures.footbridge);
   const slipway = WeirPool.createSlipway();
   const { boat } = dynamics;
   lifeboat.root.rotation.order = "YXZ";
@@ -58,7 +89,10 @@
     water.group,
     spray.group,
     lifeboat.root,
-    WeirPool.createStructures(),
+    structures.group,
+    footbridgePeople.group,
+    traffic.group,
+    wildlife.group,
     slipway.group,
     WeirPool.createFerryRoad(),
     WeirPool.createFerrySlipway(),
@@ -71,10 +105,11 @@
     WeirPool.createBoatTestReach(),
     WeirPool.createLockIslands(),
     WeirPool.createLandscape(),
+    WeirPool.createObelisk(),
   );
 
   const held = new Set();
-  const touch = WeirPool.createTouchControls(() => isAutopilot && setAutopilot(false));
+  const touch = WeirPool.createTouchControls(takeHelm);
   let isAutopilot = true;
   let isPaused = false;
   let quality = 1;
@@ -83,6 +118,8 @@
   let slowFrame = 24;
   let descent = null;
   let shownView = "";
+  let shownStatus = "";
+  let statusShownFor = 0;
   let frameAverage = 16;
   let sinceQualityCheck = -WARM_UP_SECONDS;
   let accumulator = 0;
@@ -93,18 +130,61 @@
   function setAutopilot(on) {
     if (on && !isAutopilot) dynamics.rejoinRoute();
     if (on) touch.release();
-    else WeirPool.usage.countEvent("took-the-helm", "Took the helm");
     isAutopilot = on;
     element("autopilot").textContent = on ? "Autopilot: on" : "Autopilot: off";
     element("autopilot").setAttribute("aria-pressed", String(on));
-    element("driver").textContent = on ? "Autopilot, full speed" : "You have the helm";
+    showStatus();
+  }
+
+  /** Say who is driving, and what the autopilot is doing. */
+  function showStatus() {
+    shownStatus = isAutopilot ? dynamics.autopilotStatus() : "";
+    statusShownFor = 0;
+    element("driver").textContent = isAutopilot ? `Autopilot, ${shownStatus}` : "You have the helm";
+  }
+
+  /** Keep the autopilot's status up to date: at once when it leaves full speed, otherwise without flickering. */
+  function refreshStatus(dt) {
+    statusShownFor += dt;
+    if (!isAutopilot || shownStatus === dynamics.autopilotStatus()) return;
+    if (shownStatus === "full speed" || statusShownFor > STATUS_SECONDS) showStatus();
+  }
+
+  /** After the boat has been moved to a new place, cut the camera to it and leave its wake behind. */
+  function showMove() {
+    water.liftBoat();
+    cameras.cut();
+  }
+
+  /** Put the boat back on its route. */
+  function resetBoat() {
+    dynamics.reset();
+    showMove();
+  }
+
+  /** Give the helm to a person who has asked for it or started to drive. */
+  function takeHelm() {
+    WeirPool.usage.countEvent("took-the-helm", "Took the helm");
+    if (isAutopilot) setAutopilot(false);
+  }
+
+  /**
+   * Put the boat at rest at a map position, or in the nearest clear water, with the player at the helm.
+   * @param {{x: number, z: number, heading: (number|undefined)}} pose Where to put it, as for dynamics.place.
+   * @returns {boolean} False if there is no clear water nearby, in which case nothing changes.
+   */
+  function goTo(pose) {
+    if (!dynamics.place(pose)) return false;
+    setAutopilot(false);
+    showMove();
+    return true;
   }
 
   /** Press or release a driving key, taking the helm if the autopilot has it. */
   function hold(control, isDown) {
     if (!isDown) return held.delete(control);
     held.add(control);
-    if (isAutopilot) setAutopilot(false);
+    takeHelm();
     return true;
   }
 
@@ -135,8 +215,8 @@
   const ACTIONS = {
     KeyC: () => cameras.cycle(1),
     KeyV: () => cameras.cycle(-1),
-    KeyP: () => setAutopilot(!isAutopilot),
-    KeyR: () => dynamics.reset(),
+    KeyP: () => (isAutopilot ? takeHelm() : setAutopilot(true)),
+    KeyR: resetBoat,
     KeyM: () => {
       const isOn = audio.toggle();
       element("sound").textContent = isOn ? "Sound: on" : "Sound: off";
@@ -146,13 +226,35 @@
     Space: () => (isPaused = !isPaused),
   };
 
+  /**
+   * Fill a menu and act on each choice. The menu lets go of the keyboard after a choice by mouse or touch, so that the
+   * arrow keys drive the boat, but keeps it for anyone stepping through the choices with the keys.
+   * @param {string} name Id of the select element.
+   * @param {Array<{id: string, name: string}>} choices What it offers.
+   * @param {Function} choose Called with the id of the choice.
+   */
+  function bindMenu(name, choices, choose) {
+    const menu = element(name);
+    let isByKeyboard = false;
+    for (const choice of choices) menu.add(new Option(choice.name, choice.id));
+    menu.addEventListener("pointerdown", () => (isByKeyboard = false));
+    menu.addEventListener("keydown", () => (isByKeyboard = true));
+    menu.addEventListener("change", () => {
+      choose(menu.value);
+      if (!isByKeyboard) menu.blur();
+    });
+  }
+
   /** Attach keyboard and button controls. */
   function bindControls() {
-    for (const { id, name } of cameras.VIEWS) element("view").add(new Option(name, id));
-    element("view").addEventListener("change", (event) => {
-      cameras.select(event.target.value);
-      event.target.blur();
+    bindMenu("view", cameras.VIEWS, cameras.select);
+    bindMenu("place", places.PLACES, (id) => goTo(places.find(id)));
+    element("place").addEventListener("blur", (event) => (event.target.value = ""));
+    bindMenu("sky", conditions.CONDITIONS, (id) => {
+      dissolve();
+      sky.apply(conditions.find(id));
     });
+    element("sky").value = startingCondition.id;
     window.addEventListener("keydown", (event) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const isButton =
@@ -231,12 +333,25 @@
     resize();
   }
 
+  /** Fade out a still of the picture as it is now, so that what is drawn next appears gradually. */
+  function dissolve() {
+    document.querySelector(".still")?.remove();
+    const still = document.createElement("canvas");
+    still.className = "still";
+    still.width = canvas.width;
+    still.height = canvas.height;
+    renderer.render(scene, camera);
+    still.getContext("2d").drawImage(canvas, 0, 0);
+    canvas.after(still);
+    still.animate({ opacity: [1, 0] }, 700).finished.finally(() => still.remove());
+  }
+
   const chart = createChart();
 
   /** Prepare the minimap: water, weir and pontoons, drawn once. */
   function createChart() {
     const map = element("map");
-    const area = { minX: -480, minZ: -340, width: 624, depth: 472 };
+    const area = { minX: -610, minZ: -490, width: 756, depth: 600 };
     const scale = map.width / area.width;
     const background = document.createElement("canvas");
     background.width = map.width;
@@ -267,11 +382,26 @@
     return { area, scale, background, context: map.getContext("2d") };
   }
 
+  /** Mark the other craft on the minimap with small, quiet dots. */
+  function drawCraft({ area, scale, context }) {
+    context.fillStyle = "rgba(240, 236, 214, 0.75)";
+    context.beginPath();
+    for (const { isPresent, x, z, halfLength } of traffic.craft) {
+      if (!isPresent) continue;
+      const [across, down] = [(x - area.minX) * scale, (z - area.minZ) * scale];
+      const radius = halfLength > 10 ? 4.5 : 3;
+      context.moveTo(across + radius, down);
+      context.arc(across, down, radius, 0, Math.PI * 2);
+    }
+    context.fill();
+  }
+
   /** Draw the boat's place on the minimap. */
   function drawChart() {
     const { area, scale, background, context } = chart;
     context.clearRect(0, 0, background.width, background.height);
     context.drawImage(background, 0, 0);
+    drawCraft(chart);
     context.save();
     context.translate((boat.x - area.minX) * scale, (boat.z - area.minZ) * scale);
     context.rotate(Math.PI - boat.heading);
@@ -292,8 +422,9 @@
   function simulate(dt) {
     accumulator += dt;
     while (accumulator >= PHYSICS_STEP) {
-      if (isAutopilot) dynamics.autopilotStep(PHYSICS_STEP);
-      else dynamics.step(playerControls(), PHYSICS_STEP);
+      if (!isAutopilot) dynamics.step(playerControls(), PHYSICS_STEP);
+      else if (dynamics.autopilotStep(PHYSICS_STEP)) showMove();
+      audio.sense(boat);
       accumulator -= PHYSICS_STEP;
       time += PHYSICS_STEP;
     }
@@ -303,12 +434,12 @@
   function advance(dt) {
     simulate(dt);
     spray.update(boat, dt);
-    water.advanceWake(boat, dt);
+    water.advanceWake(boat, dt, traffic.craft);
   }
 
   /** Fast-forward on load, playing only the last few seconds (the wake option) of spray and wake. */
   function skipAhead(seconds) {
-    const effects = Math.min(seconds, Number(options.get("wake") ?? 4));
+    const effects = Math.min(seconds, Math.max(0, places.readNumber(options, "wake") ?? 4));
     simulate(seconds - effects);
     for (let i = 0; i < effects * 30; i++) advance(1 / 30);
   }
@@ -323,14 +454,25 @@
     lifeboat.root.rotation.set(boat.pitch, boat.heading, boat.roll);
     lifeboat.animate(boat, time, dt);
     slipway.update(time, dt, boat);
+    footbridgePeople.update({ time, dt, boat });
     lifeboat.crew[0].person.visible = !cameras.hidesHelm();
     cameras.update(boat, Math.max(dt, 0.0001));
+    traffic.update({
+      time,
+      dt,
+      boat,
+      camera,
+      isFairWeather: sky.isFairWeather(),
+      isSunny: sky.isSunny(),
+    });
+    wildlife.update({ time, dt, boat, camera, craft: traffic.craft });
     sky.update(camera, boat, time);
     water.update({ scene, camera, boat, time, hidden: [spray.group] });
     renderer.render(scene, camera);
-    audio.update(boat, camera.position);
+    audio.update(boat, camera, isPaused);
     drawChart();
     refreshView();
+    refreshStatus(dt);
     element("speed").textContent = Math.round(dynamics.knots());
     if (!options.has("fixed")) adaptQuality(elapsed, elapsed / 1000);
   }
@@ -346,8 +488,11 @@
   bindControls();
   window.addEventListener("resize", resize);
   resize();
-  if (options.has("skip")) skipAhead(Number(options.get("skip")));
+  const addressedPlace = places.fromAddress(options);
+  const isPlaced = addressedPlace !== undefined && goTo(addressedPlace);
+  const skip = places.readNumber(options, "skip") ?? 0;
+  if (!isPlaced && skip > 0) skipAhead(Math.min(skip, LONGEST_SKIP));
   if (options.has("view")) cameras.select(options.get("view"));
-  WeirPool.debug = { scene, boat, dynamics, renderer, camera, frame };
+  WeirPool.debug = { scene, sky, boat, dynamics, traffic, wildlife, renderer, camera, frame };
   renderer.setAnimationLoop(revealFirstFrame);
 })();

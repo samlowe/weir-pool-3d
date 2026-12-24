@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Teddington Weir Pool: D class lifeboat</title>
+    <title>Teddington Weir Pool: D-class lifeboat</title>
     <meta
       name="description"
-      content="Drive a D-Class lifeboat around Teddington weir pool in this interactive 3D model of the Thames. Unofficial and not affiliated with the RNLI."
+      content="Drive a D-class lifeboat around Teddington weir pool in this interactive 3D model of the Thames. Unofficial and not affiliated with the RNLI."
     />
     <link rel="canonical" href="https://weirpool.stream/" />
     <meta name="theme-color" content="#0d2230" />
@@ -15,10 +15,10 @@
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="en_GB" />
     <meta property="og:url" content="https://weirpool.stream/" />
-    <meta property="og:title" content="Teddington Weir Pool: D class lifeboat" />
+    <meta property="og:title" content="Teddington Weir Pool: D-class lifeboat" />
     <meta
       property="og:description"
-      content="Drive an inshore lifeboat around Teddington weir pool in this interactive 3D model of the Thames. Unofficial and not affiliated with the RNLI."
+      content="Drive a D-class lifeboat around Teddington weir pool in this interactive 3D model of the Thames. Unofficial and not affiliated with the RNLI."
     />
     <meta property="og:image" content="https://weirpool.stream/images/social-preview.jpg" />
     <meta property="og:image:type" content="image/jpeg" />
@@ -26,23 +26,23 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="An orange inshore lifeboat with three crew speeding across Teddington weir pool, with the weir and wooded bank behind"
+      content="An orange D-class lifeboat with three crew speeding across Teddington weir pool, with the weir and wooded bank behind"
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Teddington Weir Pool: D class lifeboat" />
+    <meta name="twitter:title" content="Teddington Weir Pool: D-class lifeboat" />
     <meta
       name="twitter:description"
-      content="Drive an inshore lifeboat around Teddington weir pool in this interactive 3D model of the Thames. Unofficial and not affiliated with the RNLI."
+      content="Drive a D-class lifeboat around Teddington weir pool in this interactive 3D model of the Thames. Unofficial and not affiliated with the RNLI."
     />
     <meta name="twitter:image" content="https://weirpool.stream/images/social-preview.jpg" />
     <meta
       name="twitter:image:alt"
-      content="An orange inshore lifeboat with three crew speeding across Teddington weir pool, with the weir and wooded bank behind"
+      content="An orange D-class lifeboat with three crew speeding across Teddington weir pool, with the weir and wooded bank behind"
     />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <canvas id="scene" aria-label="3D view of an inshore lifeboat on Teddington weir pool"></canvas>
+    <canvas id="scene" aria-label="3D view of a D-class lifeboat on Teddington weir pool"></canvas>
     <div id="loading" role="status">
       <span class="spinner" aria-hidden="true"></span>
       <p class="title">Teddington Weir Pool</p>
@@ -77,13 +77,19 @@
     <canvas
       id="map"
       width="468"
-      height="354"
+      height="372"
       aria-label="Map of the river with the boat's position"
     ></canvas>
 
     <nav id="controls" aria-label="Controls">
-      <label for="view">View</label>
-      <select id="view"></select>
+      <div class="field">
+        <label for="view">View</label>
+        <select id="view"></select>
+      </div>
+      <select id="place" aria-label="Go to" title="Go to a place on the river">
+        <option value="" selected disabled hidden>Go to…</option>
+      </select>
+      <select id="sky" aria-label="Conditions" title="Conditions"></select>
       <button id="next" type="button">Next view</button>
       <button id="autopilot" type="button" aria-pressed="true">Autopilot: on</button>
       <button id="sound" type="button" aria-pressed="false">Sound: off</button>
@@ -131,12 +137,15 @@
     <script src="src/map-data.js"></script>
     <script src="src/util.js"></script>
     <script src="src/people.js"></script>
+    <script src="src/jointed-figures.js"></script>
     <script src="src/world.js"></script>
+    <script src="src/conditions.js"></script>
     <script src="src/sky.js"></script>
     <script src="src/water.js"></script>
     <script src="src/spray.js"></script>
     <script src="src/lifeboat.js"></script>
     <script src="src/structures.js"></script>
+    <script src="src/footbridge-people.js"></script>
     <script src="src/slipway.js"></script>
     <script src="src/ferry-road.js"></script>
     <script src="src/ferry-slipway.js"></script>
@@ -150,9 +159,26 @@
     <script src="src/boat-test-reach.js"></script>
     <script src="src/lock-islands.js"></script>
     <script src="src/lock-keepers.js"></script>
+    <script src="src/lock-chambers.js"></script>
+    <script src="src/obelisk.js"></script>
     <script src="src/landscape.js"></script>
+    <script src="src/yarmouth-belle.js"></script>
+    <script src="src/rowing-boats.js"></script>
+    <script src="src/paddleboarders.js"></script>
+    <script src="src/hulls.js"></script>
+    <script src="src/river-routes.js"></script>
+    <script src="src/river-traffic.js"></script>
+    <script src="src/wildlife-models.js"></script>
+    <script src="src/wildlife.js"></script>
+    <script src="src/craft-contact.js"></script>
+    <script src="src/way-out.js"></script>
+    <script src="src/autopilot.js"></script>
     <script src="src/dynamics.js"></script>
+    <script src="src/places.js"></script>
     <script src="src/cameras.js"></script>
+    <script src="src/engine-sound.js"></script>
+    <script src="src/hull-sound.js"></script>
+    <script src="src/birdsong.js"></script>
     <script src="src/audio.js"></script>
     <script src="src/touch.js"></script>
     <script src="src/main.js"></script>

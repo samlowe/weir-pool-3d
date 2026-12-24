@@ -29,7 +29,8 @@ WeirPool.createSpray = (sky) => {
       depthWrite: false,
       uniforms: {
         viewHeight: { value: 800 },
-        light: { value: 0.95 + sky.sunDirection.y * 0.35 },
+        sunDirection: sky.uniforms.sunDirection,
+        waterLight: sky.uniforms.waterLight,
         opacity: { value: opacity },
         raggedness: { value: raggedness },
       },
@@ -47,7 +48,8 @@ WeirPool.createSpray = (sky) => {
           vDetail = smoothstep(5.0, 16.0, pixels);
         }`,
       fragmentShader: /* glsl */ `
-        uniform float light, opacity, raggedness;
+        uniform float opacity, raggedness;
+        uniform vec3 sunDirection, waterLight;
         varying float vAlpha, vSeed, vDetail;
         float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float noise(vec2 p) {
@@ -65,6 +67,7 @@ WeirPool.createSpray = (sky) => {
           float alpha = mix(falloff, torn, raggedness * vDetail) * vAlpha * opacity;
           float shade = 0.84 + 0.2 * vSeed + 0.12 * (0.5 - gl_PointCoord.y);
           if (alpha < 0.004) discard;
+          vec3 light = waterLight * (0.95 + sunDirection.y * 0.35);
           gl_FragColor = vec4(vec3(0.96, 0.99, 1.0) * light * shade, alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

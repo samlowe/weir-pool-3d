@@ -80,7 +80,25 @@ WeirPool.world = (() => {
 
   const tidalWater = reachLaunchGate(followFerryKerb(toPoints(MAP_DATA.tidalWater)));
   const upperWater = toPoints(MAP_DATA.upperWater);
-  const locks = MAP_DATA.locks.map(toPoints);
+  const lockGates = MAP_DATA.lockGates.map(toPoints);
+  const isSamePlace = ([ax, az], [bx, bz]) => Math.hypot(ax - bx, az - bz) < 0.1;
+  /** The gates between the tidal river and the launch and barge locks, which stand open. */
+  const tidalGates = lockGates.filter(
+    ([first, , last]) =>
+      last && [first, last].every((heel) => tidalWater.some((corner) => isSamePlace(corner, heel))),
+  );
+  const middleGate = lockGates.find(([heel]) => isSamePlace(heel, [-295.1, -209.7]));
+
+  /** Slots in the lock walls that the open gates fold back into: metres upstream from the gate's heel, and their depth. */
+  const GATE_RECESS = { from: 0.5, to: 5.7, depth: 0.8 };
+  /** Least room in metres that the barge lock's walls leave either side of its centre line, for the Yarmouth Belle. */
+  const PASSAGE_HALF_WIDTH = 3.75;
+  const [launchLock, bargeLock, skiffLock] = MAP_DATA.locks.map(toPoints);
+  const locks = [recessGates(launchLock), widenPassage(recessGates(bargeLock)), skiffLock];
+  const lockPools = divideLocks();
+  const isTidalPool = ({ level }) => level === LEVELS.tidal;
+  const tidalShores = listTidalShores();
+  const STILL_WATER_ROOM = 2;
   const weir = toPoints(MAP_DATA.weir);
 
   /**
@@ -148,7 +166,7 @@ WeirPool.world = (() => {
       z: -149.6,
       angle: Math.atan2(-0.907, -0.421),
       length: 7.6,
-      level: LEVELS.lock,
+      level: LEVELS.tidal,
       style: 1,
     },
     {
@@ -176,7 +194,7 @@ WeirPool.world = (() => {
       ],
       halfWidth: TEST_REACH.pileRadius,
     })),
-  ];
+  ].map(describeRectangle);
 
   const WHARF_GANGWAY = createWharfGangway();
   const BOATHOUSE_GANGWAY = createBoathouseGangway();
@@ -336,27 +354,45 @@ WeirPool.world = (() => {
     return closestOnPolyline(x, z, TEST_REACH.wall).distance < 0.05;
   }
 
-  /**
-   * Find the room between a point and a rectangle, given as its centre line and half its width.
-   * @returns {{distance: number, x: number, z: number}} Metres clear, negative inside, and the unit direction out.
-   */
-  function roomBesideRectangle(x, z, { line: [[ax, az], [bx, bz]], halfWidth }) {
+  /** Describe a rectangle, given as its centre line and half its width, by its middle, direction and half sizes. */
+  function describeRectangle({ line: [[ax, az], [bx, bz]], halfWidth }) {
     const length = Math.hypot(bx - ax, bz - az);
-    const [dx, dz] = [(bx - ax) / length, (bz - az) / length];
-    const along = (x - ax) * dx + (z - az) * dz - length / 2;
-    const across = (z - az) * dx - (x - ax) * dz;
-    const [past, beside] = [Math.abs(along) - length / 2, Math.abs(across) - halfWidth];
-    const isOutside = past > 0 || beside > 0;
-    const distance = isOutside
-      ? Math.hypot(Math.max(past, 0), Math.max(beside, 0))
-      : Math.max(past, beside);
-    const [ahead, aside] = isOutside
-      ? [Math.max(past, 0) / distance, Math.max(beside, 0) / distance]
-      : past > beside
-        ? [1, 0]
-        : [0, 1];
+    return {
+      x: (ax + bx) / 2,
+      z: (az + bz) / 2,
+      dirX: (bx - ax) / length,
+      dirZ: (bz - az) / length,
+      halfLength: length / 2,
+      halfWidth,
+    };
+  }
+
+  /** Metres between a point and a rectangle from describeRectangle, negative inside it. */
+  function distanceToRectangle(x, z, rectangle) {
+    const { dirX, dirZ } = rectangle;
+    const [offX, offZ] = [x - rectangle.x, z - rectangle.z];
+    const past = Math.abs(offX * dirX + offZ * dirZ) - rectangle.halfLength;
+    const beside = Math.abs(offZ * dirX - offX * dirZ) - rectangle.halfWidth;
+    if (past > 0 && beside > 0) return Math.sqrt(past * past + beside * beside);
+    return Math.max(past, beside);
+  }
+
+  /** Find the unit direction out of or away from a rectangle from describeRectangle. */
+  function wayOffRectangle(x, z, rectangle) {
+    const { dirX, dirZ } = rectangle;
+    const along = (x - rectangle.x) * dirX + (z - rectangle.z) * dirZ;
+    const across = (z - rectangle.z) * dirX - (x - rectangle.x) * dirZ;
+    const past = Math.abs(along) - rectangle.halfLength;
+    const beside = Math.abs(across) - rectangle.halfWidth;
+    const distance = Math.hypot(past, beside);
+    const [ahead, aside] =
+      past > 0 && beside > 0
+        ? [past / distance, beside / distance]
+        : past > beside
+          ? [1, 0]
+          : [0, 1];
     const [u, v] = [ahead * (along < 0 ? -1 : 1), aside * (across < 0 ? -1 : 1)];
-    return { distance, x: dx * u - dz * v, z: dz * u + dx * v };
+    return { x: dirX * u - dirZ * v, z: dirZ * u + dirX * v };
   }
 
   /**
@@ -365,9 +401,13 @@ WeirPool.world = (() => {
    * @returns {{distance: number, x: number, z: number}} Metres to the nearest pontoon, gangway or pile, and the way off it.
    */
   function testReachRoom(x, z) {
-    return TEST_REACH_OBSTACLES.map((obstacle) => roomBesideRectangle(x, z, obstacle)).reduce(
-      (nearest, room) => (room.distance < nearest.distance ? room : nearest),
-    );
+    let distance = Infinity;
+    let nearest = null;
+    for (const obstacle of TEST_REACH_OBSTACLES) {
+      const room = distanceToRectangle(x, z, obstacle);
+      if (room < distance) [distance, nearest] = [room, obstacle];
+    }
+    return { distance, ...wayOffRectangle(x, z, nearest) };
   }
 
   /** Extend the tidal water into the point of the launch lock's mitre gate, which the map leaves out. */
@@ -382,6 +422,127 @@ WeirPool.world = (() => {
           ends.every((end) => isSame(end, points[0]) || isSame(end, points[2])),
       );
     return [...water, gate[1]];
+  }
+
+  /**
+   * Find which way a lock's wall runs from the heel of its tidal gate.
+   * @returns {{along: number[], out: number[], isForward: boolean}} Unit directions upstream along the wall and out from
+   *   the water into it, and whether the wall follows the heel in the outline or comes before it.
+   */
+  function wallFromHeel(outline, [first, meeting, last], heel) {
+    const i = outline.findIndex((corner) => isSamePlace(corner, heel));
+    const [before, after] = [outline.length - 1, 1].map(
+      (step) => outline[(i + step) % outline.length],
+    );
+    const isForward = ![first, meeting, last].some((point) => isSamePlace(point, after));
+    const next = isForward ? after : before;
+    const length = Math.hypot(next[0] - heel[0], next[1] - heel[1]);
+    const along = [(next[0] - heel[0]) / length, (next[1] - heel[1]) / length];
+    const other = isSamePlace(first, heel) ? last : first;
+    const side = Math.sign((heel[1] - other[1]) * along[0] - (heel[0] - other[0]) * along[1]);
+    return { along, out: [-along[1] * side, along[0] * side], isForward };
+  }
+
+  /** Find the tidal gate that closes a lock. */
+  function tidalGateOf(outline) {
+    return tidalGates.find(([heel]) => outline.some((corner) => isSamePlace(corner, heel)));
+  }
+
+  /** Cut slots into a lock's walls beside its tidal gate, for the open leaves to fold back into. */
+  function recessGates(outline) {
+    const gate = tidalGateOf(outline);
+    const { from, to, depth: slotDepth } = GATE_RECESS;
+    return outline.flatMap((corner) => {
+      if (![gate[0], gate[2]].some((heel) => isSamePlace(heel, corner))) return [corner];
+      const { along, out, isForward } = wallFromHeel(outline, gate, corner);
+      const slot = [
+        [from, 0],
+        [from, slotDepth],
+        [to, slotDepth],
+        [to, 0],
+      ].map(([a, o]) => [0, 1].map((axis) => corner[axis] + along[axis] * a + out[axis] * o));
+      return isForward ? [corner, ...slot] : [...slot.reverse(), corner];
+    });
+  }
+
+  /** Find the directions along and into the wall that an open tidal gate's leaf folds back against. */
+  const openLeafWall = (gate, heel) =>
+    wallFromHeel(
+      locks.find((outline) => tidalGateOf(outline) === gate),
+      gate,
+      heel,
+    );
+
+  /** Ease back any corner of the barge lock's outline that crowds the centre line between its open gates and its middle ones. */
+  function widenPassage(outline) {
+    const [start, end] = [tidalGateOf(outline), middleGate].map(([first, , last]) => [
+      (first[0] + last[0]) / 2,
+      (first[1] + last[1]) / 2,
+    ]);
+    const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
+    const [dx, dz] = [(end[0] - start[0]) / length, (end[1] - start[1]) / length];
+    return outline.map(([x, z]) => {
+      const along = (x - start[0]) * dx + (z - start[1]) * dz;
+      const across = (z - start[1]) * dx - (x - start[0]) * dz;
+      if (along < 4 || along > length - 1 || Math.abs(across) >= PASSAGE_HALF_WIDTH) return [x, z];
+      const push = Math.sign(across) * PASSAGE_HALF_WIDTH - across;
+      return [x - dz * push, z + dx * push];
+    });
+  }
+
+  /**
+   * Divide the locks at the barge lock's middle gates, which are shut, into pools with their own water levels.
+   * @returns {Array<{outline: number[][], level: number}>} The launch lock and lower barge lock, which are open to the
+   *   tide, then the upper barge lock and the skiff lock.
+   */
+  function divideLocks() {
+    const [launch, barge, skiff] = locks;
+    const [north, meeting, south] = middleGate;
+    return [
+      { outline: launch, level: LEVELS.tidal },
+      { outline: [...outlineBetween(barge, north, south), meeting], level: LEVELS.tidal },
+      { outline: [...outlineBetween(barge, south, north), meeting], level: LEVELS.lock },
+      { outline: skiff, level: LEVELS.lock },
+    ];
+  }
+
+  /** Tell whether the edge between two corners is closed by lock gates or open through them, rather than walled. */
+  const isGateway = (a, b) =>
+    lockGates.some((gate) =>
+      [a, b].every((end) => gate.some((corner) => isSamePlace(corner, end))),
+    );
+
+  /** Tell whether a point is on or within a margin of the locks that are open to the tide. */
+  const isNearTidalLock = (x, z, margin) =>
+    lockPools.some(
+      (pool) =>
+        isTidalPool(pool) &&
+        (pointInPolygon(x, z, pool.outline) ||
+          closestOnPolyline(x, z, [...pool.outline, pool.outline[0]]).distance < margin),
+    );
+
+  /** List the edges of the tidal river as pairs of corners, leaving out the open gates into the locks. */
+  function listTidalShores() {
+    const isAtOpenGate = (...ends) =>
+      tidalGates.some((gate) =>
+        ends.every((end) => gate.some((corner) => isSamePlace(corner, end))),
+      );
+    return tidalWater
+      .map((start, i) => [start, tidalWater[(i + 1) % tidalWater.length]])
+      .filter(([start, end]) => !isAtOpenGate(start, end));
+  }
+
+  /**
+   * Measure how far a point is from the edge of the tidal water, for the look of the surface. Unlike clearance, which
+   * keeps the lifeboat out of the locks, it carries on through their open gates. The still water of the locks counts as
+   * well away from any edge, so that no froth gathers along their walls.
+   * @returns {number} Metres of water around the point; negative on land.
+   */
+  function surfaceRoom(x, z) {
+    if (!isNearTidalLock(x, z, 3)) return clearance(x, z);
+    if (pointInPolygon(x, z, tidalWater))
+      return Math.min(...tidalShores.map((shore) => closestOnPolyline(x, z, shore).distance));
+    return isNearTidalLock(x, z, 1.5) ? STILL_WATER_ROOM : clearance(x, z);
   }
 
   /** List a closed outline's corners from one map position forward to another. */
@@ -810,6 +971,22 @@ WeirPool.world = (() => {
 
   const field = createClearanceField();
 
+  /** Convert degrees of latitude and longitude to a map position. */
+  function fromLatLon(lat, lon) {
+    const { originLat, originLon, metresPerLat, metresPerLon } = MAP_DATA.projection;
+    return { x: (lon - originLon) * metresPerLon, z: (originLat - lat) * metresPerLat };
+  }
+
+  /** Convert a map position to degrees of latitude and longitude. */
+  function toLatLon(x, z) {
+    const { originLat, originLon, metresPerLat, metresPerLon } = MAP_DATA.projection;
+    return { lat: originLat - z / metresPerLat, lon: originLon + x / metresPerLon };
+  }
+
+  /** Test whether a point lies within the modelled area. */
+  const isOnMap = (x, z) =>
+    x > bounds.minX && x < bounds.maxX && z > bounds.minZ && z < bounds.maxZ;
+
   /** Metres of open tidal water around a point; negative on land or inside an obstacle. */
   function clearance(x, z) {
     const u = clamp(x - bounds.minX - 0.5, 0, field.columns - 1.001);
@@ -910,6 +1087,14 @@ WeirPool.world = (() => {
     tidalWater,
     upperWater,
     locks,
+    lockPools,
+    lockGates,
+    tidalGates,
+    GATE_RECESS,
+    openLeafWall,
+    isGateway,
+    isNearTidalLock,
+    surfaceRoom,
     weir,
     weirLength,
     weirStrength,
@@ -929,6 +1114,9 @@ WeirPool.world = (() => {
     rollerOutline,
     ferrySlipPosition,
     ferryForeshoreHeight,
+    fromLatLon,
+    toLatLon,
+    isOnMap,
     clearance,
     clearanceDirection,
     turbulence,

@@ -131,6 +131,8 @@ WeirPool.createLockIslands = () => {
   const COLOR = {
     gate: 0x3f362c,
     gateBeam: 0x5a4c3b,
+    wetGate: 0x2f301f,
+    wetGateBeam: 0x43422c,
     white: 0xe9eae4,
     deck: 0x8d877b,
     steel: 0x8b9290,
@@ -156,7 +158,7 @@ WeirPool.createLockIslands = () => {
 
   /** World-space triangle lists for panels, one per material; loose solids gather in props and soft planting in leaves. */
   const surfaces = Object.fromEntries(
-    ["brick", "tiles", "openings", "concrete"].map((name) => [
+    ["brick", "tiles", "openings", "concrete", "chambers"].map((name) => [
       name,
       { positions: [], normals: [], uvs: [], colors: [] },
     ]),
@@ -611,40 +613,53 @@ WeirPool.createLockIslands = () => {
 
   /* ---------- Locks ---------- */
 
+  /** Create a frame running upstream along the middle of the slot that an open gate's leaf folds back into. */
+  function frameInSlot(gate, heel) {
+    const { along, out } = world.openLeafWall(gate, heel);
+    const start = [0, 1].map(
+      (axis) => heel[axis] + along[axis] * (world.GATE_RECESS.from + 0.4) + out[axis] * 0.3,
+    );
+    return createFrame(start, along);
+  }
+
   /**
    * Hang a pair of mitre gates with planked leaves, a railed walkway along the top, and powered rams at the heels.
    * @param {number[][]} points The heel, the meeting point and the other heel, on the map.
-   * @param {{isOpen: boolean}} options isOpen folds the leaves back against the lock walls, pointing upstream.
+   * @param {{isOpen: boolean}} options isOpen folds the leaves back into the slots in the lock walls, pointing upstream.
    */
   function addMitreGates(points, { isOpen = false } = {}) {
     const [first, meeting, last] = points;
     const middle = [(first[0] + last[0]) / 2, (first[1] + last[1]) / 2];
+    const { depth } = world.GATE_RECESS;
     for (const [heel, side] of [
       [first, 1],
       [last, -1],
     ]) {
       const closed = frameBetween(heel, meeting);
-      const inward = [(middle[0] - heel[0]) * 0.13, (middle[1] - heel[1]) * 0.13];
-      const { dir } = lockIslandFrame;
-      const start = isOpen ? [heel[0] + inward[0], heel[1] + inward[1]] : heel;
-      const leaf = isOpen ? { ...createFrame(start, dir), length: closed.length } : closed;
-      const [bottom, top] = [-3.6, 0.05];
-      addBox(
-        leaf,
-        [leaf.length, top - bottom, 0.26],
-        [leaf.length / 2, (top + bottom) / 2, 0],
-        COLOR.gate,
-      );
+      const leaf = isOpen ? { ...frameInSlot(points, heel), length: closed.length } : closed;
+      const [bottom, damp, top] = [-3.6, -1.6, 0.05];
+      const bands = [
+        [bottom, damp, COLOR.wetGate, COLOR.wetGateBeam],
+        [damp, top, COLOR.gate, COLOR.gateBeam],
+      ];
+      for (const [low, high, color] of bands)
+        addBox(
+          leaf,
+          [leaf.length, high - low, 0.26],
+          [leaf.length / 2, (high + low) / 2, 0],
+          color,
+        );
       for (const face of [-0.17, 0.17]) {
         for (const y of [-2.5, -1.55, -0.65, 0])
-          addBox(leaf, [leaf.length, 0.22, 0.12], [leaf.length / 2, y, face], COLOR.gateBeam);
-        for (const along of [0.15, leaf.length / 2, leaf.length - 0.15])
           addBox(
             leaf,
-            [0.24, top - bottom, 0.1],
-            [along, (top + bottom) / 2, face],
-            COLOR.gateBeam,
+            [leaf.length, 0.22, 0.12],
+            [leaf.length / 2, y, face],
+            y < damp ? COLOR.wetGateBeam : COLOR.gateBeam,
           );
+        for (const along of [0.15, leaf.length / 2, leaf.length - 0.15])
+          for (const [low, high, , color] of bands)
+            addBox(leaf, [0.24, high - low, 0.1], [along, (high + low) / 2, face], color);
       }
       addBox(leaf, [leaf.length + 0.5, 0.09, 0.85], [leaf.length / 2 - 0.1, 0.17, 0], COLOR.deck);
       for (const face of [-0.42, 0.42]) {
@@ -665,7 +680,7 @@ WeirPool.createLockIslands = () => {
         );
       }
       const quay = frameBetween(middle, heel);
-      const reach = quay.length;
+      const reach = quay.length + (isOpen ? depth + 0.1 : 0);
       addBox(quay, [1.5, 0.5, 0.75], [reach + 1, 0.3, side * -0.9], COLOR.cabinet);
       addBox(quay, [0.45, 1.05, 0.4], [reach + 0.75, 0.55, side * 1.2], COLOR.steel);
       addBox(quay, [0.5, 0.07, 0.5], [reach + 0.75, 1.1, side * 1.2], COLOR.dark);
@@ -713,30 +728,22 @@ WeirPool.createLockIslands = () => {
       addBox(frame, [0.4, 0.04, 0.04], [along, y, face], COLOR.steel);
   }
 
-  /** Hang all the gates and furnish the lock sides with bollards, ladders and handrails. */
+  /** Hang all the gates and stand bollards along the lock sides. */
   function addLocks() {
-    for (const gate of MAP_DATA.lockGates.map(toPoints)) {
+    for (const gate of world.lockGates) {
       if (gate.length === 2) addSkiffGate(gate);
-      else addMitreGates(gate, { isOpen: util.closestOnPolyline(-296, -205.4, gate).distance < 1 });
+      else addMitreGates(gate, { isOpen: world.tidalGates.includes(gate) });
     }
     for (let along = 10; along < 190; along += 15) {
       if (Math.abs(along - 88) < 5) continue;
       addBollard(island, along, 0.95);
-      addBollard(island, along + 7, -7.3);
-    }
-    for (const along of [30, 70, 122, 166]) {
-      addLadder(island, along, -0.06, 2.6);
-      addBox(island, [2, 0.05, 0.3], [along, 0.21, 0.15], COLOR.yellow);
+      addBollard(island, along + 7, -9.2);
     }
     const [launch] = world.locks;
     const north = frameBetween(launch[0], launch[1]);
     const south = frameBetween([-267.2, -144.1], [-287.7, -153.7]);
-    for (const along of [5, 13, 19]) {
-      addBollard(north, along, -0.95);
-      addBollard(south, along, -0.95);
-    }
-    addLadder(north, 10, 0.06, 2.6);
-    addLadder(south, 9, 0.06, 2.6);
+    for (const along of [7.6, 13, 19]) addBollard(north, along, -0.95);
+    for (const along of [3, 9, 15]) addBollard(south, along, -0.95);
   }
 
   /** Shore up the walled ends of the river side with timber fenders and a walkway edge, and fit ladders for anyone in the water. */
@@ -1465,6 +1472,15 @@ WeirPool.createLockIslands = () => {
 
   addGround();
   addLocks();
+  const chamberWalls = WeirPool.addLockChambers({
+    surfaces,
+    addPanel,
+    frameBetween,
+    addBox,
+    addRod,
+    addLadder,
+    COLOR,
+  });
   addRiverWall();
   addMooringTimbers();
   addLayByPontoon();
@@ -1494,6 +1510,11 @@ WeirPool.createLockIslands = () => {
   addMesh("concrete", toGeometry(surfaces.concrete), {
     map: createConcreteTexture(),
     roughness: 0.95,
+  });
+  addMesh("chambers", toGeometry(surfaces.chambers), {
+    map: chamberWalls,
+    roughness: 0.95,
+    envMapIntensity: 0.5,
   });
   addMesh("furniture", mergeParts(props), { roughness: 0.75 });
   addMesh("leaves", mergeParts(leaves), { map: createLeafTexture(), roughness: 1 });

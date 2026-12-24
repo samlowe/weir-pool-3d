@@ -15,6 +15,8 @@ import sys
 import xml.etree.ElementTree as ET
 
 ORIGIN_LAT, ORIGIN_LON = 51.43, -0.32
+METRES_PER_LAT = 111200
+METRES_PER_LON = 111320 * math.cos(math.radians(ORIGIN_LAT))
 BOUNDS = {"minX": -760, "maxX": 420, "minZ": -620, "maxZ": 420}
 BUILDING_RIVER_LIMIT = 150
 
@@ -68,8 +70,8 @@ LANDMARKS = {
 
 def project(node):
     """Project an OSM node onto the local metre grid."""
-    x = (float(node.get("lon")) - ORIGIN_LON) * 111320 * math.cos(math.radians(ORIGIN_LAT))
-    z = -(float(node.get("lat")) - ORIGIN_LAT) * 111200
+    x = (float(node.get("lon")) - ORIGIN_LON) * METRES_PER_LON
+    z = -(float(node.get("lat")) - ORIGIN_LAT) * METRES_PER_LAT
     return x, z
 
 
@@ -152,6 +154,12 @@ def main(sources, destination):
 
     river = densify(polygon(TIDAL_WATER)) + densify(polygon(UPPER_WATER))
     data = {
+        "projection": {
+            "originLat": ORIGIN_LAT,
+            "originLon": ORIGIN_LON,
+            "metresPerLat": METRES_PER_LAT,
+            "metresPerLon": METRES_PER_LON,
+        },
         "bounds": BOUNDS,
         "tidalWater": flat(polygon(TIDAL_WATER)),
         "upperWater": flat(polygon(UPPER_WATER)),

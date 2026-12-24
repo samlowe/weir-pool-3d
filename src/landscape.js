@@ -16,6 +16,7 @@ WeirPool.createLandscape = () => {
   const random = seededRandom(5);
   const woods = MAP_DATA.woods.map(toPoints);
   const waters = [world.tidalWater, world.upperWater, ...world.locks];
+  const [, , skiffLock] = world.locks;
   const isWater = (x, z) => waters.some((polygon) => pointInPolygon(x, z, polygon));
   const [weirEndX, weirEndZ] = world.weir[world.weir.length - 1];
   const townStart = world.tidalWater.findIndex(
@@ -128,11 +129,7 @@ WeirPool.createLandscape = () => {
       level: LEVELS.upper,
       steps: traceBank(world.upperWater, () => false),
     },
-    ...world.locks.map((lock) => ({
-      profile: null,
-      level: LEVELS.lock,
-      steps: traceBank(lock, () => true),
-    })),
+    { profile: null, level: LEVELS.lock, steps: traceBank(skiffLock, () => true) },
   ];
 
   /** Trace points onto a map canvas drawn at a scale in pixels per metre. */
@@ -956,26 +953,30 @@ WeirPool.createLandscape = () => {
     for (const members of cells.values()) {
       const kind = species[members[0].species];
       const mesh = new THREE.InstancedMesh(kind.model, material, members.length);
-      members.forEach((plant, i) => {
+      let planted = 0;
+      for (const plant of members) {
         const height = plant.height ?? lerp(...kind.height, random());
         const girth = height * (0.85 + random() * 0.35);
-        turn.setFromAxisAngle(up, random() * Math.PI * 2);
-        mesh.setMatrixAt(
-          i,
-          matrix.compose(
-            new THREE.Vector3(plant.x, plant.y, plant.z),
-            turn,
-            new THREE.Vector3(girth, height, girth),
-          ),
-        );
+        const spin = random() * Math.PI * 2;
         const isTurning = random() < 0.025 && !plant.staysGreen;
         color.setHSL(
           isTurning ? 0.12 : lerp(...kind.hue, random()),
           kind.saturation,
           lerp(...kind.lightness, random()),
         );
-        mesh.setColorAt(i, color);
-      });
+        if (WeirPool.isClearedForObelisk(plant.species, plant.x, plant.z, girth)) continue;
+        turn.setFromAxisAngle(up, spin);
+        mesh.setMatrixAt(
+          planted,
+          matrix.compose(
+            new THREE.Vector3(plant.x, plant.y, plant.z),
+            turn,
+            new THREE.Vector3(girth, height, girth),
+          ),
+        );
+        mesh.setColorAt(planted++, color);
+      }
+      mesh.count = planted;
       mesh.computeBoundingSphere();
       mesh.castShadow = members[0].species !== "distant" && members[0].species !== "reeds";
       group.add(mesh);

@@ -1,5 +1,10 @@
-/* Boat handling, collisions with banks, and the full-speed autopilot. */
-WeirPool.createDynamics = () => {
+/* Boat handling, collisions with banks and other craft, and the autopilot's route. */
+
+/**
+ * Create the lifeboat's handling.
+ * @param {object[]} [craft] Other craft on the river, as listed by createRiverTraffic, to steer clear of and bump into.
+ */
+WeirPool.createDynamics = (craft = []) => {
   const { world, util } = WeirPool;
   const { clamp, lerp, smoothstep, wrapAngle } = util;
 
@@ -11,8 +16,11 @@ WeirPool.createDynamics = () => {
   const TURN_RATE = 0.8;
   const HULL_RADIUS = 1.7;
   const HULL_HALF_BEAM = 1.03;
+  const HULL_REACHES = [1.9, 0, -1.7];
   const MAX_PUSH = 0.25;
-  const STUCK_SECONDS = 4;
+  const ROUTE_SPACING = 3;
+  const MAX_PLACING_SHIFT = 50;
+  const PLACING_GAP = 3;
   const KNOTS_PER_MS = 1.94384;
 
   const WAYPOINTS = [
@@ -63,7 +71,7 @@ WeirPool.createDynamics = () => {
       true,
       "centripetal",
     );
-    const count = Math.round(curve.getLength() / 3);
+    const count = Math.round(curve.getLength() / ROUTE_SPACING);
     let route = curve
       .getSpacedPoints(count)
       .slice(0, count)
@@ -108,70 +116,60 @@ WeirPool.createDynamics = () => {
     contact: 1,
     impact: 0,
   };
-  let routeIndex = 0;
-  let stuckFor = 0;
   let time = 0;
 
-  /** Place the boat on the route, pointing along it. */
-  function placeOnRoute(index, speed = 0) {
-    const here = route[index % route.length];
-    const ahead = route[(index + 2) % route.length];
-    routeIndex = index % route.length;
-    const heading = Math.atan2(ahead.x - here.x, ahead.z - here.z);
+  /** Set the boat down level at a position and heading, moving ahead at the given speed with its controls centred. */
+  function setDown({ x, z, heading }, speed = 0) {
     Object.assign(boat, {
-      x: here.x,
+      x,
       y: 0.05,
-      z: here.z,
+      z,
       heading,
       pitch: 0,
       roll: 0,
+      velocityX: Math.sin(heading) * speed,
+      velocityZ: Math.cos(heading) * speed,
       velocityY: 0,
       yawRate: 0,
       pitchRate: 0,
       rollRate: 0,
       speed,
+      slide: 0,
+      throttle: 0,
+      steering: 0,
+      contact: 1,
+      impact: 0,
     });
-    boat.velocityX = Math.sin(heading) * speed;
-    boat.velocityZ = Math.cos(heading) * speed;
-    stuckFor = 0;
   }
 
-  /** Find the nearest route point, preferring those that run the way the boat is facing. */
-  function nearestRouteIndex() {
+  /** Find the position of a route point and the heading along the route there. */
+  function routePose(index) {
+    const here = route[index];
+    const ahead = route[(index + 2) % route.length];
+    return { x: here.x, z: here.z, heading: Math.atan2(ahead.x - here.x, ahead.z - here.z) };
+  }
+
+  /** Place the boat on the route, pointing along it. */
+  function placeOnRoute(index, speed = 0) {
+    autopilot.follow(index);
+    setDown(routePose(index), speed);
+  }
+
+  /** Find the nearest route point to a position, preferring those that run the way it faces if it has a heading. */
+  function nearestRouteIndex({ x, z, heading } = boat) {
     let best = 0;
     let bestScore = Infinity;
     route.forEach((point, i) => {
       const next = route[(i + 1) % route.length];
-      const misalignment = Math.abs(
-        wrapAngle(Math.atan2(next.x - point.x, next.z - point.z) - boat.heading),
-      );
-      const score = Math.hypot(point.x - boat.x, point.z - boat.z) + misalignment * 9;
+      const direction = Math.atan2(next.x - point.x, next.z - point.z);
+      const misalignment = Math.abs(wrapAngle(direction - (heading ?? direction)));
+      const score = Math.hypot(point.x - x, point.z - z) + misalignment * 9;
       if (score < bestScore) {
         bestScore = score;
         best = i;
       }
     });
     return best;
-  }
-
-  /** Steer towards a point ahead on the route, keeping the throttle wide open. */
-  function autopilotControls() {
-    for (let i = 0; i < 12; i++) {
-      const next = route[(routeIndex + 1) % route.length];
-      const here = route[routeIndex];
-      if (
-        Math.hypot(next.x - boat.x, next.z - boat.z) > Math.hypot(here.x - boat.x, here.z - boat.z)
-      )
-        break;
-      routeIndex = (routeIndex + 1) % route.length;
-    }
-    const lookAhead = 6 + Math.max(0, boat.speed) * 0.62;
-    const target = route[(routeIndex + Math.round(lookAhead / 3)) % route.length];
-    const distance = Math.hypot(target.x - boat.x, target.z - boat.z);
-    const error = wrapAngle(Math.atan2(target.x - boat.x, target.z - boat.z) - boat.heading);
-    const wantedRate =
-      (2 * Math.max(3, boat.speed) * Math.sin(clamp(error, -1.5, 1.5))) / Math.max(5, distance);
-    return { throttle: 1, steering: clamp((wantedRate * 1.12) / TURN_RATE, -1, 1) };
   }
 
   /** Distance from the slipway's ramp, and the way off it. */
@@ -207,14 +205,50 @@ WeirPool.createDynamics = () => {
     ].reduce((nearest, bank) => (bank.distance < nearest.distance ? bank : nearest));
   }
 
+  /** Measure how far the hull overlaps a bank at a distance ahead of its middle, and the way off that bank. */
+  function hullOverlap({ x, z, heading }, reach) {
+    const { distance, away } = room(x + Math.sin(heading) * reach, z + Math.cos(heading) * reach);
+    return { overlap: HULL_RADIUS * (reach > 0 ? 0.7 : 1) - distance, away };
+  }
+
+  const contact = WeirPool.createCraftContact(craft);
+
+  /** Test whether the whole hull would float clear of banks, pontoons, the weir and other craft. */
+  const isAfloat = (pose) =>
+    world.isOnMap(pose.x, pose.z) &&
+    contact.isClear(pose, PLACING_GAP) &&
+    HULL_REACHES.every((reach) => hullOverlap(pose, reach).overlap <= 0);
+
+  /** Search outwards in metre-wide rings for the nearest position with room for the hull, if there is one close enough. */
+  function nearestAfloat({ x, z, heading }) {
+    for (let radius = 0; radius <= MAX_PLACING_SHIFT; radius++) {
+      const count = Math.max(1, Math.ceil(radius * Math.PI * 2));
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2;
+        const pose = { x: x + Math.sin(angle) * radius, z: z + Math.cos(angle) * radius, heading };
+        if (isAfloat(pose)) return pose;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Put the boat at rest at a map position, or in the nearest clear water to it.
+   * @param {{x: number, z: number, heading: (number|undefined)}} pose Position in metres and heading in radians.
+   *   Without a heading, the boat faces along the nearest part of the route.
+   * @returns {boolean} False if there is no clear water nearby, in which case the boat has not moved.
+   */
+  function place({ x, z, heading = routePose(nearestRouteIndex({ x, z })).heading }) {
+    const pose = nearestAfloat({ x, z, heading });
+    if (pose) setDown(pose);
+    return Boolean(pose);
+  }
+
   /** Push the hull out of banks and pontoons, losing speed on contact. */
   function collide() {
     boat.impact = 0;
-    for (const reach of [1.9, 0, -1.7]) {
-      const x = boat.x + Math.sin(boat.heading) * reach;
-      const z = boat.z + Math.cos(boat.heading) * reach;
-      const { distance, away: awayFromBank } = room(x, z);
-      const overlap = HULL_RADIUS * (reach > 0 ? 0.7 : 1) - distance;
+    for (const reach of HULL_REACHES) {
+      const { overlap, away: awayFromBank } = hullOverlap(boat, reach);
       if (overlap <= 0) continue;
       const away = awayFromBank();
       boat.x += away.x * Math.min(overlap, MAX_PUSH);
@@ -304,14 +338,40 @@ WeirPool.createDynamics = () => {
     boat.speed = surge;
     boat.slide = clamp(Math.abs(sway) / 4, 0, 1);
     collide();
+    contact.collide(boat, dt);
     ride(dt);
   }
 
-  /** Run the autopilot for a step, returning the boat to its route if it gets wedged. */
+  const autopilot = WeirPool.createAutopilot({
+    boat,
+    craft,
+    route,
+    spacing: ROUTE_SPACING,
+    roomAt: (x, z) => room(x, z).distance,
+    contact,
+    turnRate: TURN_RATE,
+    topSpeed: TOP_SPEED,
+  });
+
+  /** Find the nearest route point that has no other craft on it. */
+  function clearRouteIndex() {
+    const nearest = nearestRouteIndex();
+    const offset = route.findIndex((_, i) =>
+      contact.isClear(routePose((nearest + i) % route.length), PLACING_GAP),
+    );
+    return (nearest + Math.max(0, offset)) % route.length;
+  }
+
+  /**
+   * Run the autopilot for a step. If it cannot work the boat free of a bank, the boat is put back on its route.
+   * @param {number} dt Length of the step in seconds.
+   * @returns {boolean} Whether the boat was moved to its route.
+   */
   function autopilotStep(dt) {
-    step(autopilotControls(), dt);
-    stuckFor = Math.abs(boat.speed) < 2 ? stuckFor + dt : 0;
-    if (stuckFor > STUCK_SECONDS) placeOnRoute(nearestRouteIndex(), 3);
+    step(autopilot.controls(dt), dt);
+    if (!autopilot.hasGivenUp()) return false;
+    placeOnRoute(clearRouteIndex(), 3);
+    return true;
   }
 
   placeOnRoute(0, 9);
@@ -321,8 +381,11 @@ WeirPool.createDynamics = () => {
     route,
     step,
     autopilotStep,
-    rejoinRoute: () => (routeIndex = nearestRouteIndex()),
-    reset: () => placeOnRoute(nearestRouteIndex()),
+    start: routePose(0),
+    place,
+    rejoinRoute: () => autopilot.join(nearestRouteIndex()),
+    reset: () => placeOnRoute(clearRouteIndex()),
+    autopilotStatus: autopilot.status,
     knots: () => Math.abs(boat.speed) * KNOTS_PER_MS,
   };
 };

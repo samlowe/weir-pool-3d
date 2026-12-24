@@ -3,8 +3,31 @@ WeirPool.createWater = (renderer, sky) => {
   const { world, util } = WeirPool;
   const { seededRandom } = util;
   const { LEVELS, WAVES } = world;
-  const SIM = { minX: -480, minZ: -340, width: 624, depth: 472, columns: 1560, rows: 1180 };
   const SIM_STEP = 1 / 60;
+  /**
+   * The square of water that carries wakes, in metres and cells. It trails the lifeboat by trailSeconds of travel, so
+   * that most of it lies over the wake. Ripples are soaked up within edge metres of its sides, and what is left fades
+   * from sight over the fade distance.
+   */
+  const WAKE_AREA = { size: 320, cells: 800, trailSeconds: 4.5, edge: 14, fade: 30 };
+  const WAKE_CELL = WAKE_AREA.size / WAKE_AREA.cells;
+  /** Speed of the simulated ripples in m/s, and the m/s² that a push of 1 gives the surface. */
+  const RIPPLE_SPEED = 3.48;
+  const PUSH_ACCELERATION = 360;
+  /** Metres in one frame beyond which a hull must have been lifted and put down, not driven. */
+  const JUMP_DISTANCE = 4;
+  const MAX_HULLS = 12;
+  /**
+   * Wakes of other craft, by the first word of their names, at their usual speed in m/s: half the hull's beam, height of
+   * the wave crests, how far they reach astern and how much they spread per metre of it, and the froth left behind (0 to 1).
+   */
+  const HULL_WAKES = {
+    belle: { speed: 2.5, halfBeam: 2.9, height: 0.03, tail: 34, spread: 0.36, froth: 0.28 },
+    coach: { speed: 4.5, halfBeam: 0.8, height: 0.03, tail: 12, spread: 0.3, froth: 0.19 },
+    eight: { speed: 4.5, halfBeam: 0.3, height: 0.012, tail: 14, spread: 0.1, froth: 0.17 },
+    scull: { speed: 3.5, halfBeam: 0.3, height: 0.008, tail: 9, spread: 0.1, froth: 0.12 },
+    paddleboarder: { speed: 1.2, halfBeam: 0.4, height: 0.004, tail: 3, spread: 0.2, froth: 0 },
+  };
 
   const NOISE_GLSL = /* glsl */ `
     float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -134,14 +157,21 @@ WeirPool.createWater = (renderer, sky) => {
     return texture;
   }
 
-  /** Resample the clearance field onto the simulation area so ripples stop at banks and boats. */
+  /** Resample the clearance field over the whole map so ripples stop at banks and boats. */
   function createClearanceTexture() {
-    const columns = SIM.width;
-    const rows = SIM.depth;
+    const { bounds, width: columns, depth: rows } = world;
+    const lockCorners = world.lockPools.flatMap(({ outline }) => outline);
+    const [xs, zs] = [0, 1].map((axis) => lockCorners.map((corner) => corner[axis]));
+    const [west, east] = [Math.min(...xs) - 4, Math.max(...xs) + 4];
+    const [north, south] = [Math.min(...zs) - 4, Math.max(...zs) + 4];
     const values = new Float32Array(columns * rows * 4);
     for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < columns; c++)
-        values[(r * columns + c) * 4] = world.clearance(SIM.minX + c + 0.5, SIM.minZ + r + 0.5);
+      const z = bounds.minZ + r + 0.5;
+      for (let c = 0; c < columns; c++) {
+        const x = bounds.minX + c + 0.5;
+        const isNearLocks = x > west && x < east && z > north && z < south;
+        values[(r * columns + c) * 4] = (isNearLocks ? world.surfaceRoom : world.clearance)(x, z);
+      }
     }
     return gridTexture(values, columns, rows);
   }
@@ -176,12 +206,180 @@ WeirPool.createWater = (renderer, sky) => {
   const foamTexture = createFoamTexture();
   const clearanceTexture = createClearanceTexture();
   const turbulenceTexture = createTurbulenceTexture();
-  const simArea = new THREE.Vector4(SIM.minX, SIM.minZ, SIM.width, SIM.depth);
+  const { turbulenceField } = world;
+  const weirArea = new THREE.Vector4(
+    turbulenceField.minX,
+    turbulenceField.minZ,
+    turbulenceField.width,
+    turbulenceField.depth,
+  );
+  const clearanceArea = new THREE.Vector4(
+    world.bounds.minX,
+    world.bounds.minZ,
+    world.width,
+    world.depth,
+  );
 
-  /** Build the ping-pong simulation storing height (R), velocity (G) and foam (B). */
+  /** Draw the wakes of craft other than the lifeboat over the simulation, as one patch of water for each. */
+  function createHullWakes(area) {
+    const geometry = new THREE.InstancedBufferGeometry();
+    geometry.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], 3),
+    );
+    geometry.setIndex([0, 1, 2, 2, 1, 3]);
+    const [path, hull, wash] = ["path", "hull", "wash"].map((name) => {
+      const attribute = new THREE.InstancedBufferAttribute(new Float32Array(MAX_HULLS * 4), 4);
+      geometry.setAttribute(name, attribute.setUsage(THREE.DynamicDrawUsage));
+      return attribute;
+    });
+    const spread = new THREE.InstancedBufferAttribute(new Float32Array(MAX_HULLS), 1);
+    geometry.setAttribute("spread", spread.setUsage(THREE.DynamicDrawUsage));
+    const material = new THREE.ShaderMaterial({
+      depthTest: false,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      transparent: true,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendEquationAlpha: THREE.MaxEquation,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneFactor,
+      uniforms: {
+        clearanceMap: { value: clearanceTexture },
+        clearanceArea: { value: clearanceArea },
+        area: { value: area },
+        progress: { value: 1 },
+      },
+      vertexShader: /* glsl */ `
+        attribute vec4 path; // where the hull was and where it is now: x, z, x, z
+        attribute vec4 hull; // forward x, forward z, half length, half beam
+        attribute vec4 wash; // push, wavelength, tail, froth
+        attribute float spread;
+        uniform vec4 area;
+        uniform float progress;
+        varying vec2 vWorld, vLocal, vHull;
+        varying vec4 vWash;
+        varying float vSpread;
+        void main() {
+          float reach = hull.z * 2.0 + wash.z;
+          vLocal = vec2(position.x * (hull.w + reach * spread + wash.y), hull.z + 1.0 - position.y * (reach + 1.0));
+          vWorld = mix(path.xy, path.zw, progress) + vLocal.x * vec2(hull.y, -hull.x) + vLocal.y * hull.xy;
+          vHull = hull.zw;
+          vWash = wash;
+          vSpread = spread;
+          gl_Position = vec4((vWorld - area.xy) / area.zw * 2.0 - 1.0, 0.0, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D clearanceMap;
+        uniform vec4 clearanceArea;
+        varying vec2 vWorld, vLocal, vHull; // vLocal: x to port, y forward. vHull: half length, half beam.
+        varying vec4 vWash;
+        varying float vSpread;
+        ${NOISE_GLSL}
+        void main() {
+          float side = abs(vLocal.x), aft = vHull.x - vLocal.y;
+          float wavelength = vWash.y, turn = 6.2832 / wavelength;
+          float reach = vHull.x * 2.0 + vWash.z;
+          float arm = vHull.y + max(aft, 0.0) * vSpread;
+          float onArm = exp(-pow((side - arm * 0.92) / (wavelength * 0.3 + arm * 0.16), 2.0));
+          float within = 1.0 - smoothstep(arm, arm + wavelength * 0.4, side);
+          float astern = smoothstep(vHull.x * 1.6, vHull.x * 2.2, aft);
+          float crests = onArm * cos(turn * (side * 0.816 - aft * 0.577)) + 0.4 * within * astern * cos(turn * aft * 0.667);
+          crests *= smoothstep(0.0, wavelength * 0.6, aft) * (1.0 - smoothstep(reach * 0.45, reach, aft));
+          crests *= 0.6 + 0.8 * noise(vWorld * 0.45);
+          vec2 churn = vec2(side / (vHull.y * 0.75), (vLocal.y + vHull.x + 0.4) / (0.7 + vHull.y * 0.5));
+          float froth = vWash.w * exp(-dot(churn, churn)) * (0.4 + 0.9 * noise(vWorld * 2.3));
+          float open = smoothstep(-0.6, 0.6, texture2D(clearanceMap, (vWorld - clearanceArea.xy) / clearanceArea.zw).r);
+          gl_FragColor = vec4(0.0, vWash.x * crests * open, 0.0, froth * open);
+        }`,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    const tracks = new WeakMap();
+
+    /** Work out the push that raises crests of the wanted height at a hull's speed, which the ripples partly outrun. */
+    function pushFor(height, wavelength, speed) {
+      const ripple = RIPPLE_SPEED ** 2;
+      const response = Math.max(ripple - (speed * 0.577) ** 2, ripple * 0.25);
+      return (height * response * ((Math.PI * 2) / wavelength) ** 2) / PUSH_ACCELERATION;
+    }
+
+    /** Tell whether any of a craft's wake can fall inside the area. */
+    function isInArea({ x, z, halfLength }, { tail }) {
+      const margin = halfLength + tail;
+      return (
+        x > area.x - margin &&
+        z > area.y - margin &&
+        x < area.x + area.z + margin &&
+        z < area.y + area.w + margin
+      );
+    }
+
+    /** Follow a craft since the last update; a wake builds up gently behind one that has just been put down. */
+    function follow(craft, usualSpeed, dt) {
+      const track = tracks.get(craft) ?? createTrack();
+      tracks.set(craft, track);
+      if (moveTrack(track, craft)) track.strength = 0;
+      const wanted = Math.min(1.2, (Math.abs(craft.speed) / usualSpeed) ** 2);
+      track.strength = THREE.MathUtils.damp(track.strength, wanted, 1.2, dt);
+      return track;
+    }
+
+    /** Set out the patches for the craft that are present and near enough to matter. */
+    function update(craft, dt) {
+      let count = 0;
+      for (const each of craft) {
+        const kind = HULL_WAKES[each.name?.split(" ")[0]] ?? HULL_WAKES.coach;
+        if (each.isPresent === false || !isInArea(each, kind)) {
+          tracks.delete(each);
+          continue;
+        }
+        const { fromX, fromZ, x, z, strength } = follow(each, kind.speed, dt);
+        if (strength < 0.01 || count === MAX_HULLS) continue;
+        const wavelength = Math.max(WAKE_CELL * 4, 0.427 * each.speed ** 2);
+        const push = pushFor(kind.height * strength, wavelength, each.speed);
+        path.setXYZW(count, fromX, fromZ, x, z);
+        hull.setXYZW(
+          count,
+          Math.sin(each.heading),
+          Math.cos(each.heading),
+          each.halfLength,
+          kind.halfBeam,
+        );
+        wash.setXYZW(count, push, wavelength, kind.tail, kind.froth * Math.min(1, strength));
+        spread.setX(count, kind.spread);
+        count++;
+      }
+      mesh.visible = count > 0;
+      geometry.instanceCount = count;
+      if (count) for (const attribute of [path, hull, wash, spread]) attribute.needsUpdate = true;
+    }
+
+    return { mesh, update, sweep: (progress) => (material.uniforms.progress.value = progress) };
+  }
+
+  /** Remember where a hull was at the last update; it starts nowhere. */
+  const createTrack = () => ({ x: NaN, z: NaN, fromX: NaN, fromZ: NaN, strength: 0 });
+
+  /**
+   * Move a hull's track on to its present position.
+   * @returns {boolean} Whether the hull was lifted there, or is new, so that no wake joins the two places.
+   */
+  function moveTrack(track, { x, z }) {
+    const isLifted = !(Math.hypot(x - track.x, z - track.z) < JUMP_DISTANCE);
+    track.fromX = isLifted ? x : track.x;
+    track.fromZ = isLifted ? z : track.z;
+    track.x = x;
+    track.z = z;
+    return isLifted;
+  }
+
+  /** Build the ping-pong simulation storing height (R), velocity (G) and foam (A), over an area that follows the lifeboat. */
   function createWakeSimulation() {
     const createTarget = () =>
-      new THREE.WebGLRenderTarget(SIM.columns, SIM.rows, {
+      new THREE.WebGLRenderTarget(WAKE_AREA.cells, WAKE_AREA.cells, {
         type: THREE.HalfFloatType,
         depthBuffer: false,
         minFilter: THREE.LinearFilter,
@@ -189,84 +387,136 @@ WeirPool.createWater = (renderer, sky) => {
       });
     let current = createTarget();
     let next = createTarget();
+    const area = new THREE.Vector4(0, 0, WAKE_AREA.size, WAKE_AREA.size);
     const material = new THREE.ShaderMaterial({
       depthTest: false,
       depthWrite: false,
       uniforms: {
         state: { value: null },
+        shift: { value: new THREE.Vector2() },
         clearanceMap: { value: clearanceTexture },
-        texel: { value: new THREE.Vector2(1 / SIM.columns, 1 / SIM.rows) },
-        area: { value: simArea },
+        clearanceArea: { value: clearanceArea },
+        area: { value: area },
         boat: { value: new THREE.Vector4() },
         drive: { value: new THREE.Vector4() },
       },
       vertexShader: FULL_SCREEN_VERTEX,
       fragmentShader: /* glsl */ `
         uniform sampler2D state, clearanceMap;
-        uniform vec2 texel;
-        uniform vec4 area, boat, drive; // boat: x, z, forward x, forward z. drive: speed ratio, throttle, contact, slide.
+        uniform vec2 shift; // how far the area has moved since the last step, as a fraction of its size
+        uniform vec4 clearanceArea, area, boat, drive; // boat: x, z, forward x, forward z. drive: speed ratio, throttle, contact, slide.
         varying vec2 vUv;
+        const float TEXEL = ${(1 / WAKE_AREA.cells).toFixed(8)};
         ${NOISE_GLSL}
         float blob(vec2 p, vec2 centre, vec2 size) { vec2 d = (p - centre) / size; return exp(-dot(d, d)); }
         void main() {
-          vec4 here = texture2D(state, vUv);
-          vec4 l = texture2D(state, vUv - vec2(texel.x, 0)), r = texture2D(state, vUv + vec2(texel.x, 0));
-          vec4 d = texture2D(state, vUv - vec2(0, texel.y)), u = texture2D(state, vUv + vec2(0, texel.y));
-          float height = here.r, velocity = here.g, foam = here.b;
+          vec2 uv = vUv + shift;
+          vec4 here = texture2D(state, uv);
+          vec4 l = texture2D(state, uv - vec2(TEXEL, 0)), r = texture2D(state, uv + vec2(TEXEL, 0));
+          vec4 d = texture2D(state, uv - vec2(0, TEXEL)), u = texture2D(state, uv + vec2(0, TEXEL));
+          float height = here.r, velocity = here.g, foam = here.a;
           velocity += (l.r + r.r + d.r + u.r - 4.0 * height) * 0.21;
           velocity *= 0.988;
           vec2 p = area.xy + vUv * area.zw;
           vec2 offset = p - boat.xy;
-          vec2 local = vec2(offset.x * boat.w - offset.y * boat.z, dot(offset, boat.zw)); // x to port, y forward
-          float planing = drive.x * drive.z;
-          float ragged = 0.45 + 1.1 * noise(p * 1.7);
-          velocity -= planing * 0.32 * blob(local, vec2(0.0, -0.8), vec2(0.8, 1.7));
-          velocity += planing * 0.2 * ragged * (blob(local, vec2(1.25, -0.2), vec2(0.5, 1.2)) + blob(local, vec2(-1.25, -0.2), vec2(0.5, 1.2)));
-          velocity += planing * 0.1 * (ragged - 1.0) * blob(local, vec2(0.0, -3.2), vec2(0.9, 0.9));
+          float fresh = 0.0;
+          if (dot(offset, offset) < 81.0) {
+            vec2 local = vec2(offset.x * boat.w - offset.y * boat.z, dot(offset, boat.zw)); // x to port, y forward
+            float planing = drive.x * drive.z;
+            float ragged = 0.45 + 1.1 * noise(p * 1.7);
+            velocity -= planing * 0.32 * blob(local, vec2(0.0, -0.8), vec2(0.8, 1.7));
+            velocity += planing * 0.2 * ragged * (blob(local, vec2(1.25, -0.2), vec2(0.5, 1.2)) + blob(local, vec2(-1.25, -0.2), vec2(0.5, 1.2)));
+            velocity += planing * 0.1 * (ragged - 1.0) * blob(local, vec2(0.0, -3.2), vec2(0.9, 0.9));
+            float speckle = 0.35 + 0.95 * noise(p * 2.3 + drive.x * 7.0);
+            float wash = blob(local, vec2(0.0, -3.0), vec2(0.72, 1.2)) * max(drive.y * 0.7, planing);
+            float bowWave = planing * planing * (blob(local, vec2(1.35, -1.0), vec2(0.3, 1.2)) + blob(local, vec2(-1.35, -1.0), vec2(0.3, 1.2)));
+            float scuff = drive.w * blob(local, vec2(0.0, -1.0), vec2(1.5, 2.0));
+            fresh = clamp((wash * 1.5 + bowWave * 0.95 + scuff * 0.7) * speckle + wash * 0.3, 0.0, 1.0);
+          }
           height = clamp(height + velocity * ${(SIM_STEP * 6).toFixed(4)}, -0.4, 0.4) * 0.998;
-          float speckle = 0.35 + 0.95 * noise(p * 2.3 + drive.x * 7.0);
-          float wash = blob(local, vec2(0.0, -3.0), vec2(0.72, 1.2)) * max(drive.y * 0.7, planing);
-          float bowWave = planing * planing * (blob(local, vec2(1.35, -1.0), vec2(0.3, 1.2)) + blob(local, vec2(-1.35, -1.0), vec2(0.3, 1.2)));
-          float scuff = drive.w * blob(local, vec2(0.0, -1.0), vec2(1.5, 2.0));
-          float breaking = smoothstep(0.17, 0.42, length(vec2(r.r - l.r, u.r - d.r)) * 1.25) * noise(p * 3.1 + 7.0);
-          foam = mix(foam, 0.25 * (l.b + r.b + d.b + u.b), 0.03) * 0.9945;
-          foam = max(foam, clamp((wash * 1.5 + bowWave * 0.95 + scuff * 0.7) * speckle + wash * 0.3, 0.0, 1.0));
-          foam = max(foam, breaking * 0.45);
-          float open = smoothstep(-0.6, 0.6, texture2D(clearanceMap, vUv).r);
-          gl_FragColor = vec4(height * open, velocity * open, foam * open, 1.0);
+          float breaking = smoothstep(0.17, 0.42, length(vec2(r.r - l.r, u.r - d.r)) * 1.25);
+          if (breaking > 0.0) breaking *= noise(p * 3.1 + 7.0);
+          foam = mix(foam, 0.25 * (l.a + r.a + d.a + u.a), 0.03) * 0.9945;
+          foam = max(foam, max(fresh, breaking * 0.45));
+          float open = smoothstep(-0.6, 0.6, texture2D(clearanceMap, (p - clearanceArea.xy) / clearanceArea.zw).r);
+          vec2 fromEdge = min(vUv, 1.0 - vUv) * area.zw;
+          float soaked = 1.0 - clamp(min(fromEdge.x, fromEdge.y) / ${WAKE_AREA.edge.toFixed(1)}, 0.0, 1.0);
+          open *= 1.0 - 0.12 * soaked * soaked;
+          open *= step(max(abs(uv.x - 0.5), abs(uv.y - 0.5)), 0.5);
+          gl_FragColor = vec4(height * open, velocity * open, 0.0, foam * open);
         }`,
     });
+    const surface = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+    surface.frustumCulled = false;
+    const hulls = createHullWakes(area);
+    const scene = new THREE.Scene().add(surface, hulls.mesh);
+    const track = createTrack();
+    const centre = new THREE.Vector2();
+    const corner = new THREE.Vector2(NaN, NaN);
     let pending = 0;
-    const last = new THREE.Vector2(NaN, NaN);
 
-    /** Advance the ripples, sweeping the boat smoothly between frames. */
-    function update(boat, dt) {
-      if (Number.isNaN(last.x)) last.set(boat.x, boat.z);
+    /** Move the area by whole cells to trail the lifeboat, or straight to it after a jump, and note the shift. */
+    function recentre(boat, isLifted, dt) {
+      if (isLifted) centre.set(boat.x, boat.z);
+      else {
+        centre.x = THREE.MathUtils.damp(centre.x, boat.x, 1 / WAKE_AREA.trailSeconds, dt);
+        centre.y = THREE.MathUtils.damp(centre.y, boat.z, 1 / WAKE_AREA.trailSeconds, dt);
+      }
+      const column = Math.round((centre.x - WAKE_AREA.size / 2) / WAKE_CELL);
+      const row = Math.round((centre.y - WAKE_AREA.size / 2) / WAKE_CELL);
+      if (!Number.isNaN(corner.x))
+        material.uniforms.shift.value
+          .set(column - corner.x, row - corner.y)
+          .divideScalar(WAKE_AREA.cells);
+      corner.set(column, row);
+      area.x = column * WAKE_CELL;
+      area.y = row * WAKE_CELL;
+    }
+
+    /**
+     * Advance the ripples, sweeping every hull smoothly between frames.
+     * @param {object} boat The lifeboat's state, from dynamics.
+     * @param {number} dt Seconds since the last frame.
+     * @param {Array<{name: string, x: number, z: number, heading: number, speed: number, halfLength: number,
+     *   isPresent: boolean}>} craft Other craft that leave wakes, as listed by the river traffic. Each must stay the
+     *   same object from frame to frame.
+     */
+    function update(boat, dt, craft = []) {
       pending = Math.min(pending + dt, SIM_STEP * 4);
       const steps = Math.floor(pending / SIM_STEP);
+      if (!steps) return;
       pending -= steps * SIM_STEP;
+      const seconds = steps * SIM_STEP;
+      recentre(boat, moveTrack(track, boat), seconds);
+      hulls.update(craft, seconds);
+      material.uniforms.drive.value.set(
+        Math.min(1, Math.abs(boat.speed) / 12.8),
+        Math.abs(boat.throttle),
+        boat.contact,
+        boat.slide,
+      );
       for (let i = 1; i <= steps; i++) {
         const t = i / steps;
         material.uniforms.boat.value.set(
-          util.lerp(last.x, boat.x, t),
-          util.lerp(last.y, boat.z, t),
+          util.lerp(track.fromX, boat.x, t),
+          util.lerp(track.fromZ, boat.z, t),
           Math.sin(boat.heading),
           Math.cos(boat.heading),
         );
-        material.uniforms.drive.value.set(
-          Math.min(1, Math.abs(boat.speed) / 12.8),
-          Math.abs(boat.throttle),
-          boat.contact,
-          boat.slide,
-        );
+        hulls.sweep(t);
         material.uniforms.state.value = current.texture;
-        renderFullScreen(material, next);
+        renderer.setRenderTarget(next);
+        renderer.render(scene, fullScreenCamera);
+        renderer.setRenderTarget(null);
+        material.uniforms.shift.value.set(0, 0);
         [current, next] = [next, current];
       }
-      if (steps) last.set(boat.x, boat.z);
     }
 
-    return { update, texture: () => current.texture };
+    /** Forget where the lifeboat was, so that moving it elsewhere draws no wake on the way. */
+    const lift = () => (track.x = NaN);
+
+    return { update, lift, area, texture: () => current.texture };
   }
 
   const wake = createWakeSimulation();
@@ -338,15 +588,8 @@ WeirPool.createWater = (renderer, sky) => {
 
   const reflection = createReflection();
 
-  const uniforms = THREE.UniformsUtils.merge([
-    THREE.UniformsLib.fog,
-    {
-      time: { value: 0 },
-      sunDirection: { value: sky.sunDirection.clone() },
-      sunColor: { value: new THREE.Color(1, 0.9, 0.72) },
-    },
-  ]);
-  Object.assign(uniforms, {
+  const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { time: { value: 0 } }]);
+  Object.assign(uniforms, sky.uniforms, {
     ripples: { value: rippleTexture },
     froth: { value: foamTexture },
     turbulenceMap: { value: turbulenceTexture },
@@ -354,8 +597,9 @@ WeirPool.createWater = (renderer, sky) => {
     wakeMap: { value: null },
     reflectionMap: { value: reflection.target.texture },
     reflectionMatrix: { value: reflection.matrix },
-    area: { value: simArea },
-    wakeTexel: { value: new THREE.Vector2(1 / SIM.columns, 1 / SIM.rows) },
+    weirArea: { value: weirArea },
+    clearanceArea: { value: clearanceArea },
+    wakeArea: { value: wake.area },
     boat: { value: new THREE.Vector4() },
   });
 
@@ -372,14 +616,14 @@ WeirPool.createWater = (renderer, sky) => {
       vertexShader: /* glsl */ `
         uniform float time;
         uniform sampler2D turbulenceMap;
-        uniform vec4 area;
+        uniform vec4 weirArea;
         varying vec3 vWorld;
         #include <fog_pars_vertex>
         float waveHeight(vec2 p) { float h = 0.0; ${waves} return h; }
         void main() {
           vec4 world = modelMatrix * vec4(position, 1.0);
           #ifdef TIDAL
-            vec2 mapUv = clamp((world.xz - area.xy) / area.zw, 0.0, 1.0);
+            vec2 mapUv = clamp((world.xz - weirArea.xy) / weirArea.zw, 0.0, 1.0);
             world.y += waveHeight(world.xz) * texture2D(turbulenceMap, mapUv).g;
           #endif
           vWorld = world.xyz;
@@ -389,10 +633,9 @@ WeirPool.createWater = (renderer, sky) => {
         }`,
       fragmentShader: /* glsl */ `
         uniform float time;
-        uniform vec3 sunDirection, sunColor;
+        uniform vec3 sunGlint, waterLight;
         uniform sampler2D ripples, froth, turbulenceMap, clearanceMap, wakeMap, reflectionMap;
-        uniform vec4 area, boat;
-        uniform vec2 wakeTexel;
+        uniform vec4 weirArea, clearanceArea, wakeArea, boat;
         uniform mat4 reflectionMatrix;
         varying vec3 vWorld;
         #include <common>
@@ -401,6 +644,7 @@ WeirPool.createWater = (renderer, sky) => {
         ${sky.glsl}
 
         const vec2 CURRENT = vec2(-0.42, -0.2);
+        const float WAKE_TEXEL = ${(1 / WAKE_AREA.cells).toFixed(8)}, FADE = ${WAKE_AREA.fade.toFixed(1)};
 
         /* Sample one froth layer carried by the current, cross-fading two phases to hide the loop. */
         vec4 driftingFroth(vec2 p, vec2 flow, float scale, float rate) {
@@ -433,17 +677,22 @@ WeirPool.createWater = (renderer, sky) => {
           float chop = 1.0, whiteWater = 0.0, wakeFoam = 0.0, shoreline = 0.0;
           vec2 flow = CURRENT, wakeSlope = vec2(0.0);
           #ifdef TIDAL
-            vec2 mapUv = (p - area.xy) / area.zw;
+            vec2 mapUv = (p - weirArea.xy) / weirArea.zw;
             vec4 rough = texture2D(turbulenceMap, clamp(mapUv, 0.0, 1.0));
             whiteWater = min(rough.r * 1.12, 1.0);
             chop = rough.g;
             flow = rough.ba;
-            if (mapUv.x > 0.0 && mapUv.y > 0.0 && mapUv.x < 1.0 && mapUv.y < 1.0) {
-              wakeFoam = texture2D(wakeMap, mapUv).b;
+            if (mapUv.x < 1.0 && mapUv.y < 1.0) {
+              shoreline = 1.0 - smoothstep(0.0, 1.3, abs(texture2D(clearanceMap, (p - clearanceArea.xy) / clearanceArea.zw).r - 0.3));
+            }
+            vec2 wakeUv = (p - wakeArea.xy) / wakeArea.zw;
+            vec2 fromEdge = min(wakeUv, 1.0 - wakeUv) * wakeArea.zw;
+            float wakeShown = smoothstep(0.0, FADE, min(fromEdge.x, fromEdge.y));
+            if (wakeShown > 0.0) {
+              wakeFoam = texture2D(wakeMap, wakeUv).a * wakeShown;
               wakeSlope = vec2(
-                texture2D(wakeMap, mapUv + vec2(wakeTexel.x, 0.0)).r - texture2D(wakeMap, mapUv - vec2(wakeTexel.x, 0.0)).r,
-                texture2D(wakeMap, mapUv + vec2(0.0, wakeTexel.y)).r - texture2D(wakeMap, mapUv - vec2(0.0, wakeTexel.y)).r) / 0.8;
-              shoreline = 1.0 - smoothstep(0.0, 1.3, abs(texture2D(clearanceMap, mapUv).r - 0.3));
+                texture2D(wakeMap, wakeUv + vec2(WAKE_TEXEL, 0.0)).r - texture2D(wakeMap, wakeUv - vec2(WAKE_TEXEL, 0.0)).r,
+                texture2D(wakeMap, wakeUv + vec2(0.0, WAKE_TEXEL)).r - texture2D(wakeMap, wakeUv - vec2(0.0, WAKE_TEXEL)).r) / 0.8 * wakeShown;
             }
           #endif
 
@@ -474,10 +723,10 @@ WeirPool.createWater = (renderer, sky) => {
           float light = 0.5 + 0.5 * max(sunDirection.y, 0.0);
           float sunward = dot(slope, -sunDirection.xz);
           vec3 deep = vec3(0.034, 0.047, 0.028), silt = vec3(0.118, 0.116, 0.058);
-          vec3 body = mix(deep, silt, clamp(0.34 + 0.3 * gusts + clamp(sunward * 3.0, -0.3, 0.4) + 0.25 * shoreline, 0.0, 1.0)) * light * 1.3;
+          vec3 body = mix(deep, silt, clamp(0.34 + 0.3 * gusts + clamp(sunward * 3.0, -0.3, 0.4) + 0.25 * shoreline, 0.0, 1.0)) * light * 1.3 * waterLight;
           body += skyColor(vec3(0.0, 1.0, 0.0)) * mix(0.018, 0.075, wind);
           float aeration = clamp(whiteWater * 1.5 + wakeFoam * 0.9, 0.0, 1.0);
-          body = mix(body, vec3(0.2, 0.255, 0.2), aeration * 0.62);
+          body = mix(body, vec3(0.2, 0.255, 0.2) * waterLight, aeration * 0.62);
           #ifdef TIDAL
             vec2 offset = p - boat.xy;
             vec2 local = vec2(offset.x * boat.w - offset.y * boat.z, dot(offset, boat.zw));
@@ -486,7 +735,7 @@ WeirPool.createWater = (renderer, sky) => {
           #endif
           vec3 color = mix(body, mirrored, fresnel);
           vec3 halfway = normalize(toEye + sunDirection);
-          color += sunColor * (pow(max(dot(normal, halfway), 0.0), 420.0) * 7.0 + pow(max(dot(normal, halfway), 0.0), 60.0) * 0.16);
+          color += sunGlint * (pow(max(dot(normal, halfway), 0.0), 420.0) * 7.0 + pow(max(dot(normal, halfway), 0.0), 60.0) * 0.16);
 
           vec4 close = driftingFroth(p, flow, 0.27, 0.5);
           vec4 wide = driftingFroth(p.yx, flow.yx, 0.071, 0.37);
@@ -499,7 +748,7 @@ WeirPool.createWater = (renderer, sky) => {
           float coverage = smoothstep(threshold - softness, threshold + softness, pattern) * smoothstep(0.015, 0.14, amount);
           float relief = close.b * 0.55 + wide.b * 0.45;
           float brightness = 0.36 + 0.42 * smoothstep(0.32, 0.72, relief) + 0.24 * smoothstep(0.3, 0.75, close.g) + clamp(sunward * 0.7, -0.14, 0.14) + 0.1 * whiteWater;
-          vec3 foamColor = mix(vec3(0.84, 0.95, 0.93), vec3(1.0, 1.0, 0.98), clamp(brightness, 0.0, 1.0)) * brightness * (0.55 + 0.5 * light);
+          vec3 foamColor = mix(vec3(0.84, 0.95, 0.93), vec3(1.0, 1.0, 0.98), clamp(brightness, 0.0, 1.0)) * brightness * (0.55 + 0.5 * light) * waterLight;
           color = mix(color, foamColor, coverage * mix(0.8, 0.96, amount));
 
           gl_FragColor = vec4(color, 1.0);
@@ -521,7 +770,8 @@ WeirPool.createWater = (renderer, sky) => {
     const kept = [];
     for (let i = 0; i < geometry.index.count; i += 6) {
       const corners = Array.from({ length: 6 }, (_, k) => geometry.index.getX(i + k));
-      if (world.clearance(position.getX(corners[0]), position.getZ(corners[0])) > -9)
+      const [x, z] = [position.getX(corners[0]), position.getZ(corners[0])];
+      if (world.clearance(x, z) > -9 || world.isNearTidalLock(x, z, cell * 1.5))
         kept.push(...corners);
     }
     geometry.setIndex(kept);
@@ -567,6 +817,7 @@ WeirPool.createWater = (renderer, sky) => {
         }`,
       fragmentShader: /* glsl */ `
         uniform float time;
+        uniform vec3 waterLight;
         uniform sampler2D froth;
         varying vec2 vUv;
         varying vec3 vCourse;
@@ -594,7 +845,7 @@ WeirPool.createWater = (renderer, sky) => {
           float ending = smoothstep(1.15, 2.0, stage) * 1.1;
           float alpha = body * smoothstep(ending - 0.12, ending + 0.12, clots.r * 0.6 + clots.a * 0.45 + 0.08);
           alpha *= mix(smoothstep(0.1, 0.5, thinness + strength - 0.45), 1.0, smoothstep(0.3, 0.6, strength));
-          gl_FragColor = vec4(mix(glass, foam, max(white, veil)), alpha);
+          gl_FragColor = vec4(mix(glass, foam, max(white, veil)) * waterLight, alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
           #include <fog_fragment>
@@ -708,7 +959,8 @@ WeirPool.createWater = (renderer, sky) => {
     createFlatSurface(world.upperWater, LEVELS.upper, calmMaterial),
     createCascade(),
   );
-  for (const lock of world.locks) group.add(createFlatSurface(lock, LEVELS.lock, calmMaterial));
+  for (const { outline, level } of world.lockPools)
+    if (level !== LEVELS.tidal) group.add(createFlatSurface(outline, level, calmMaterial));
 
   /** Match the reflection's resolution to the window. */
   function resize(width, height, quality) {
@@ -726,5 +978,5 @@ WeirPool.createWater = (renderer, sky) => {
     reflection.update(scene, camera, [tidal, ...hidden]);
   }
 
-  return { group, resize, update, advanceWake: wake.update };
+  return { group, resize, update, advanceWake: wake.update, liftBoat: wake.lift };
 };

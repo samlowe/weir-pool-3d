@@ -1,12 +1,13 @@
 # Teddington weir pool in 3D
 
-An RNLI D class inshore lifeboat running flat out around Teddington weir pool, built with three.js.
+An RNLI D-class lifeboat running flat out around Teddington weir pool, built with three.js.
 
 Open `index.html` in any modern browser on Windows, macOS or Linux. There is nothing to install and it works offline.
 
 ## Controls
 
-The boat drives itself until you press a driving key.
+The boat drives itself until you press a driving key. It runs flat out, but slows down and keeps clear of other boats, and
+the panel says when it is giving way.
 
 | Key | Action |
 | --- | --- |
@@ -28,16 +29,45 @@ On a touch screen (including a touch laptop, once touched) there are two sliders
 Either takes the helm from the autopilot; the Autopilot button hands it back. Drag the water with another finger to look
 around. Hide panels clears the screen and Show panels brings it back.
 
+The Go to menu puts the boat, stopped, at a place on the river and gives you the helm. The Autopilot button hands it back.
+
+The Conditions menu changes the light and weather: a sunny afternoon, golden hour or overcast.
+
 Add `#view=helm` to the address to start in a view (`replay`, `chase`, `helm`, `bow`, `crew`, `waterline`, `trackside`,
 `slipway`, `weir`, `helicopter`, `drone`, `orbit`), `&skip=30` to start 30 seconds into the run, or `&fixed` to stop the resolution
 adapting to your machine.
+
+`sky=overcast` sets the conditions (`afternoon`, `golden-hour`, `overcast`). Anything else gives the usual sunny
+afternoon. Join options with `&`, as in `#sky=golden-hour&place=footbridge`.
+
+The options also work after a `?`, which makes a link to share: `https://weirpool.stream/?place=jh&view=chase` opens at the
+boat handling pontoons in the chase view. If an option is given in both, the one after the `#` is used.
+
+To start somewhere else, stopped and with you at the helm, add either of these after the `#`:
+
+- `place=footbridge`: a place from the Go to menu (`start`, `footbridge`, `ferry-road`, `lifeboat-station`, `jh`)
+- `lat=51.4301&lon=-0.3220`: any coordinates on the tidal river
+
+`&heading=290` sets the compass bearing the boat faces. A position on land, on the weir or in a pontoon moves to the nearest
+clear water within 50 metres. If there is none, the boat makes its usual start. `skip` is ignored when starting at a place.
+
+## Other river users
+
+An eight with its coach's launch, and a sculler, row below the locks. Now and then the passenger boat Yarmouth Belle calls
+at the barge lock, and when the sun is out a pair of paddleboarders may come by; they kneel if your wash is big. They all
+show as small dots on the map, keep out of your way where they can, and shrug off a bump. Swans and ducks keep near the banks.
+
+Lie still, or nearly so, for a while and a seal may put its head up nearby. It dives if you speed up or turn towards it.
 
 ## Layout
 
 - `src/world.js`: water levels, clearance from banks, weir turbulence
 - `src/water.js`, `src/spray.js`, `src/sky.js`: water, wake, foam, spray and light
+- `src/conditions.js`: the settings for each choice in the Conditions menu
 - `src/lifeboat.js`, `src/people.js`: the boat, and the figures used for its crew and the tractor driver
 - `src/structures.js`, `src/landscape.js`: weir, bridges, pontoons, buildings, banks and trees
+- `src/obelisk.js`: the Teddington Obelisk and its railings on the Ham bank
+- `src/jointed-figures.js`, `src/footbridge-people.js`: light, posable figures, and the people on the footbridge
 - `src/slipway.js`: the lifeboat slipway, launch tractor, trailer and driver
 - `src/ferry-road.js`, `src/ferry-slipway.js`: the Boathouse, the Anglers, Quay West, and the public slipway beside the footbridge
 - `src/wharf.js`, `src/wharf-boathouse.js`: the Wharf restaurant, its terrace and river wall, and the timber boathouse next door
@@ -48,7 +78,16 @@ adapting to your machine.
 - `src/boat-test-reach.js`: the pair of pontoons used for boat handling tests, and the moorings, boathouse and flats around them
 - `src/building-kit.js`: walls, windows, roofs and materials shared by the detailed buildings
 - `src/lock-islands.js`, `src/lock-keepers.js`: the man-made island and its locks, gates and gardens, the boat rollers, and the lock-keeper's building
-- `src/dynamics.js`, `src/cameras.js`, `src/audio.js`, `src/main.js`: handling, autopilot, views, sound and the frame loop
+- `src/lock-chambers.js`: the inside of the launch and barge locks: walls, coping, ladders and chains
+- `src/yarmouth-belle.js`, `src/rowing-boats.js`, `src/paddleboarders.js`: models of the other craft and the people in them
+- `src/river-routes.js`, `src/river-traffic.js`: where the other craft go, how they give way, and how they ride the lifeboat's wash
+- `src/wildlife-models.js`, `src/wildlife.js`: the swans, ducks and seal, and how they behave
+- `src/places.js`: the places in the Go to menu, and starting positions from the address
+- `src/dynamics.js`, `src/hulls.js`, `src/craft-contact.js`: handling, and collisions with banks and other craft
+- `src/autopilot.js`, `src/way-out.js`: following the route, giving way, and finding a way out of tight places
+- `src/cameras.js`, `src/main.js`: views and the frame loop
+- `src/audio.js`, `src/engine-sound.js`, `src/hull-sound.js`, `src/birdsong.js`: the sound mix, the two-stroke outboard, hull slaps and bumps, and blackbirds
+- `src/birdsong-recordings.js`: recorded blackbird song, embedded so that it works offline and loaded when sound is first turned on
 - `src/touch.js`: the steering and throttle sliders for touch screens
 - `src/usage.js`: anonymous visit counts through [GoatCounter](https://www.goatcounter.com), sent only from the published site
 - `src/map-data.js`: generated from OpenStreetMap by `tools/build_map_data.py`
@@ -59,4 +98,5 @@ adapting to your machine.
 The code is under the [MIT licence](LICENSE). The map data in `src/map-data.js` is not: it keeps its own licence, below.
 
 Map data © OpenStreetMap contributors, available under the [Open Database Licence](https://www.openstreetmap.org/copyright).
+Blackbird song in `src/birdsong-recordings.js`: excerpts, filtered and re-encoded, from [Blackbird (isolated)](https://freesound.org/s/811988/) by richwise on Freesound, released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 three.js r159 is in `vendor/` under the MIT licence. This is an unofficial model with no connection to the RNLI.
