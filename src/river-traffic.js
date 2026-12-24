@@ -72,7 +72,8 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
   /** Whether the passenger boat ends her visit in the barge lock, or else turns below it and goes back. */
   const BELLE_ENTERS_LOCK = true;
   const REVERSE_VISIT_CHANCE = 0.4;
-  const REVERSE_PATIENCE = 120;
+  /** Seconds that the passenger boat waits to start from one end of her route, while it is in view or in use, before trying the other. */
+  const START_PATIENCE = 20;
   /**
    * Sharing the barge lock with the lifeboat, in metres: how near its gates the lifeboat counts as being in it, how near
    * keeps the passenger boat from appearing there, and how far past her waiting place she may be without backing out; and
@@ -309,12 +310,14 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
 
   const residents = [eight, coach, scull].filter(Boolean);
   const paddlingVisit = createVisit(VISITS.paddleboarders, [paddler, partner], () => {
-    const isLockSide = !belle?.isPresent && random() < 0.5;
+    const isLockSideFree = !belle || ((hasBelleCalled || !belleRoutes) && !belle.isPresent);
+    const isLockSide = isLockSideFree && random() < 0.5;
     for (const member of paddlingVisit.members) member.route = paddlingRoutes[isLockSide ? 1 : 0];
     launchGroup(paddlingVisit.members, 0);
   });
   let isReverseDue = null;
-  let reverseWaited = 0;
+  let startWaited = 0;
+  let hasBelleCalled = false;
   const belleVisit = createVisit(VISITS.belle, [belle], startBelleVisit);
   const visits = [paddlingVisit, belleVisit].filter((visit) => visit.members.length > 0);
 
@@ -660,8 +663,31 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
   }
 
   /**
-   * Begin the passenger boat's visit if the way is free: usually up into the lock, sometimes out of it,
-   * which has to wait until nobody can see her appear and the lifeboat is well clear of the lock.
+   * Start the passenger boat out of the lock, if nobody can see her appear and the lifeboat is well clear of it.
+   * @returns {boolean} Whether she has started.
+   */
+  function startFromLock() {
+    belle.route = belleRoutes.outbound;
+    const berth = probeRoute(belle, 0, 0);
+    const isInTheWay = lockContact.isInBargeLock(lifeboat.x, lifeboat.z, LOCK_SHARING.appearing);
+    if (isInTheWay || isSeen(berth.x, berth.z, belle.halfLength + 1)) return false;
+    launch(belle, 0, 0);
+    belle.holdFor = APPEAR_HOLD;
+    return true;
+  }
+
+  /**
+   * Start the passenger boat up the reach towards the lock, if nobody can see her appear.
+   * @returns {boolean} Whether she has started.
+   */
+  function startFromDownstream() {
+    belle.route = belleRoutes.inbound;
+    return launchGroup([belle], 0);
+  }
+
+  /**
+   * Begin the passenger boat's visit if the way is free: usually up into the lock, sometimes out of it. If she cannot
+   * start from one end for a while, she tries the other.
    */
   function startBelleVisit(dt) {
     if (!belleRoutes) {
@@ -673,23 +699,12 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     );
     if (isLockSideBusy) return;
     isReverseDue ??= random() < REVERSE_VISIT_CHANCE;
-    if (!isReverseDue) {
-      belle.route = belleRoutes.inbound;
-      if (launchGroup([belle], 0)) isReverseDue = null;
+    if (isReverseDue ? startFromLock() : startFromDownstream()) {
+      [isReverseDue, startWaited, hasBelleCalled] = [null, 0, true];
       return;
     }
-    belle.route = belleRoutes.outbound;
-    const berth = probeRoute(belle, 0, 0);
-    const { x, z } = lifeboat;
-    const isInTheWay = lockContact.isInBargeLock(x, z, LOCK_SHARING.appearing);
-    if (isInTheWay || isSeen(berth.x, berth.z, belle.halfLength + 1)) {
-      reverseWaited += dt;
-      if (reverseWaited > REVERSE_PATIENCE) [isReverseDue, reverseWaited] = [false, 0];
-      return;
-    }
-    launch(belle, 0, 0);
-    belle.holdFor = APPEAR_HOLD;
-    [isReverseDue, reverseWaited] = [null, 0];
+    startWaited += dt;
+    if (startWaited > START_PATIENCE) [isReverseDue, startWaited] = [!isReverseDue, 0];
   }
 
   /** Keep a craft lying at the end of its route, in the lock or far downstream, until it can be taken away without anyone seeing it go. */
