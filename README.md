@@ -34,6 +34,11 @@ around. Hide panels clears the screen and Show panels brings it back.
 
 The Go to menu puts the boat, stopped, at a place on the river and gives you the helm. The Autopilot button hands it back.
 
+Launch, in the same menu, puts the boat on its trailer at the lifeboat station. The tractor pushes it down the slipway, stern
+first, until it floats and the engine is lowered. Then you have the helm: back off the trailer, and once you are clear the
+tractor reverses to where it was, waiting if you are in its way. The Replay and Riverbank views film the launch from the
+river. R, the Autopilot button or another place ends the launch early.
+
 The Conditions menu changes the light and weather: a sunny afternoon, golden hour or overcast.
 
 Add `#view=helm` to the address to start in a view (`replay`, `chase`, `helm`, `bow`, `crew`, `waterline`, `trackside`,
@@ -49,11 +54,12 @@ boat handling pontoons in the chase view. If an option is given in both, the one
 To start somewhere else, stopped and with you at the helm, add either of these after the `#`:
 
 - `place=footbridge`: a place from the Go to menu (`start`, `footbridge`, `ferry-road`, `lifeboat-station`,
-  `barge-lock`, `jh`)
+  `launch`, `barge-lock`, `jh`)
 - `lat=51.4301&lon=-0.3220`: any coordinates on the tidal river, or in either lock that is open to it
 
 `&heading=290` sets the compass bearing the boat faces. A position on land, on the weir or in a pontoon moves to the nearest
-clear water within 50 metres. If there is none, the boat makes its usual start. `skip` is ignored when starting at a place.
+clear water within 50 metres. If there is none, the boat makes its usual start. `skip` is ignored when starting at a place,
+and `heading` when launching.
 
 ## Other river users
 
@@ -73,6 +79,7 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/obelisk.js`: the Teddington Obelisk and its railings on the Ham bank
 - `src/jointed-figures.js`, `src/footbridge-people.js`: light, posable figures, and the people on the footbridge
 - `src/slipway.js`: the lifeboat slipway, launch tractor, trailer and driver
+- `src/launch.js`: the launch from the trailer: its stages, how the boat lifts off, and what holds it until it is clear
 - `src/ferry-road.js`, `src/ferry-slipway.js`: the Boathouse, the Anglers, Quay West, and the public slipway beside the footbridge
 - `src/wharf.js`, `src/wharf-boathouse.js`: the Wharf restaurant, its terrace and river wall, and the timber boathouse next door
 - `src/wharf-flats.js`: the terraced flats and paved quays around the Wharf and the lifeboat slipway
@@ -92,7 +99,7 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/dynamics.js`, `src/hulls.js`, `src/craft-contact.js`: handling, and collisions with banks and other craft
 - `src/autopilot.js`, `src/way-out.js`: following the route, giving way, and finding a way out of tight places
 - `src/cameras.js`, `src/main.js`: views and the frame loop
-- `src/audio.js`, `src/engine-sound.js`, `src/hull-sound.js`, `src/birdsong.js`: the sound mix, the two-stroke outboard, hull slaps and bumps, and blackbirds
+- `src/audio.js`, `src/engine-sound.js`, `src/hull-sound.js`, `src/tractor-sound.js`, `src/birdsong.js`: the sound mix, the two-stroke outboard, hull slaps and bumps, the launch tractor's diesel, and blackbirds
 - `src/birdsong-recordings.js`: recorded blackbird song, embedded so that it works offline and loaded when sound is first turned on
 - `src/touch.js`: the steering and throttle sliders for touch screens
 - `src/usage.js`: anonymous visit counts through [GoatCounter](https://www.goatcounter.com), sent only from the published site

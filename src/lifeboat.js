@@ -1173,13 +1173,15 @@ WeirPool.createLifeboat = () => {
 
   /**
    * Animate the outboard, flag and crew to match the boat's motion.
-   * @param {object} motion Steering (-1 to 1, positive to port), throttle, speed, height (y), roll and pitch.
+   * @param {object} motion Steering (-1 to 1, positive to port), throttle, speed, height (y), roll, pitch, and how far the
+   *   engine is tilted up in radians (engineTilt), when it does not run.
    * @param {number} time Seconds since the start.
    * @param {number} dt Seconds since the last frame.
    */
   function animate(motion, time, dt) {
     engine.rotation.y = THREE.MathUtils.damp(engine.rotation.y, -motion.steering * 0.3, 10, dt);
-    propeller.rotation.z += (motion.throttle * 60 + 4) * dt;
+    engine.rotation.x = motion.engineTilt;
+    if (!motion.engineTilt) propeller.rotation.z += (motion.throttle * 60 + 4) * dt;
     const { position } = flag.cloth.geometry.attributes;
     const flap = 5 + motion.speed * 1.6;
     for (let i = 0; i < position.count; i++) {

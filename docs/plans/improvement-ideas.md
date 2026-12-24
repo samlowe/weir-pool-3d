@@ -35,6 +35,7 @@ A "Go to" menu beside the View menu, with places such as:
 | Under the suspension footbridge (middle of the open channel) | 51.43010, -0.32201 |
 | End of the Ferry Road public slipway, by the Boathouse | 51.42998, -0.32219 |
 | Just beyond the end of the lifeboat station slipway | 51.43141, -0.32552 |
+| Launch: on the trailer at the lifeboat station, then pushed in by the tractor | set by the slipway, in `src/launch.js` |
 | Just outside the barge lock's open gates, facing in | 51.432476, -0.325673 |
 | JH (Boat handling), facing the gap between the pontoons | 51.433603, -0.327979 |
 
@@ -220,7 +221,8 @@ A first version:
    round again.
 4. **Return:** bring them back to the slipway, then show the time and a rating for boat handling.
 
-Launching and recovering with the tractor is left out at first, as it is mostly animation work.
+Launching with the tractor is built, as Launch in the "Go to" menu, and could begin the mission. Recovering the boat onto the
+trailer is left out at first.
 
 Suggested, but not decided:
 

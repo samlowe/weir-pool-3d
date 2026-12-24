@@ -133,12 +133,14 @@ WeirPool.world = (() => {
     .filter((pier) => !isTestReachPier(pier))
     .map((pier) => (isLockIslandPontoon(pier) ? LOCK_ISLAND_PONTOON.centre : pier));
 
+  /** The lifeboat station's slipway. Its toe carries on so many metres down the same slope under water, for the trailer. */
   const SLIPWAY = {
     top: [-405.7, -126],
     bottom: [-387, -151.2],
     width: 6,
     topHeight: LEVELS.ground,
     bottomHeight: -0.9,
+    toe: 3.5,
   };
 
   /**

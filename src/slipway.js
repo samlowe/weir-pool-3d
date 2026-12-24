@@ -15,7 +15,18 @@ WeirPool.createSlipway = () => {
     clamp,
     wrapAngle,
   } = WeirPool.util;
-  const { LEVELS, SLIPWAY, slipwayPosition } = WeirPool.world;
+  const { LEVELS, SLIPWAY } = WeirPool.world;
+  const {
+    SLIP_LENGTH,
+    REAR_AXLE_ALONG,
+    PUSH_COUPLING,
+    TRAILER,
+    HOOPS,
+    CRADLE,
+    leadingZ,
+    slipPoint,
+    rampHeight,
+  } = WeirPool.launchRig;
 
   const COLORS = {
     blue: 0x2a6fd4,
@@ -34,12 +45,7 @@ WeirPool.createSlipway = () => {
   };
   const DEGREES = Math.PI / 180;
   const HALF_WIDTH = SLIPWAY.width / 2;
-  const { length: SLIP_LENGTH } = slipwayPosition(...SLIPWAY.top);
   const WATERLINE = (SLIP_LENGTH * SLIPWAY.topHeight) / (SLIPWAY.topHeight - SLIPWAY.bottomHeight);
-  const REAR_AXLE_ALONG = 17;
-
-  /** How far ahead of the rear axle the trailer couples to the tractor's push bar. */
-  const PUSH_COUPLING = 3.05;
 
   /** Metres within which the driver waves to the lifeboat. */
   const WAVE_DISTANCE = 70;
@@ -81,7 +87,14 @@ WeirPool.createSlipway = () => {
     opacity: 0.92,
   });
 
+  /** How far the rig has rolled from where it is parked, in metres, which turns its wheels. */
+  const rolled = { value: 0 };
+  const wheelShadow = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  for (const material of [paint, matte, metal, wheelShadow]) material.onBeforeCompile = turnWheels;
+
   const group = new THREE.Group();
+  const downhill = new THREE.Vector3();
+  const parked = new THREE.Vector3();
   const rig = createRig();
   const paintParts = [];
   const matteParts = [];
@@ -89,26 +102,13 @@ WeirPool.createSlipway = () => {
 
   /* ---------- Placement ---------- */
 
-  /** Convert metres down the slip and metres off its centre line into world [x, y, z] at a height. */
-  function slipPoint(along, across, y) {
-    const { top, bottom } = SLIPWAY;
-    const dirX = (bottom[0] - top[0]) / SLIP_LENGTH;
-    const dirZ = (bottom[1] - top[1]) / SLIP_LENGTH;
-    return [top[0] + dirX * along + dirZ * across, y, top[1] + dirZ * along - dirX * across];
-  }
-
-  /** Height of the ramp's surface at a distance down the slip. */
-  function rampHeight(along) {
-    return lerp(SLIPWAY.topHeight, SLIPWAY.bottomHeight, along / SLIP_LENGTH);
-  }
-
-  /** Create the tilted frame in which the vehicles stand on flat ground. */
+  /** Create the tilted frame in which the vehicles stand on flat ground, parked on the slip. */
   function createRig() {
     const frame = new THREE.Group();
     const origin = new THREE.Vector3(...slipPoint(REAR_AXLE_ALONG, 0, rampHeight(REAR_AXLE_ALONG)));
-    const downhill = new THREE.Vector3(
-      ...slipPoint(REAR_AXLE_ALONG + 1, 0, rampHeight(REAR_AXLE_ALONG + 1)),
-    )
+    parked.copy(origin);
+    downhill
+      .set(...slipPoint(REAR_AXLE_ALONG + 1, 0, rampHeight(REAR_AXLE_ALONG + 1)))
       .sub(origin)
       .normalize();
     const left = new THREE.Vector3(...slipPoint(REAR_AXLE_ALONG, 1, origin.y))
@@ -119,6 +119,35 @@ WeirPool.createSlipway = () => {
     frame.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(left, outward, downhill));
     group.add(frame);
     return frame;
+  }
+
+  /**
+   * Make a material turn the wheels as the rig rolls, so that all of it stays in the same few meshes. Each vertex of a wheel
+   * carries the height and position of its axle and one over its radius; the third number is 0 for everything else.
+   */
+  function turnWheels(shader) {
+    shader.uniforms.rolled = rolled;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        attribute vec3 axle;
+        uniform float rolled;
+        vec3 turnedOnAxle(vec3 v) {
+          float turn = rolled * axle.z, s = sin(turn), c = cos(turn);
+          return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c);
+        }`,
+      )
+      .replace(
+        "#include <beginnormal_vertex>",
+        `#include <beginnormal_vertex>
+        if (rolled != 0.0) objectNormal = turnedOnAxle(objectNormal);`,
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+        if (rolled != 0.0) transformed = turnedOnAxle(transformed - vec3(0.0, axle.xy)) + vec3(0.0, axle.xy);`,
+      );
   }
 
   /* ---------- Artwork ---------- */
@@ -268,8 +297,9 @@ WeirPool.createSlipway = () => {
 
   /**
    * Merge parts for the shared materials.
-   * @param {Array<{geometry: THREE.BufferGeometry, color: number, art?: string, shade?: Function}>} parts Each may show a
-   *   region of artwork, or have its colour varied by a shade function given x, y, z and a THREE.Color to change.
+   * @param {Array<{geometry: THREE.BufferGeometry, color: number, art?: string, shade?: Function,
+   *   axle?: {y: number, z: number, radius: number}}>} parts Each may show a region of artwork, have its colour varied by a
+   *   shade function given x, y, z and a THREE.Color to change, or turn on an axle as the rig rolls.
    */
   function compose(parts) {
     const flat = parts.map((part) => ({
@@ -278,12 +308,17 @@ WeirPool.createSlipway = () => {
     }));
     for (const { geometry, art } of flat) mapToAtlas(geometry, art);
     const merged = mergeParts(flat);
+    const axles = new Float32Array(merged.attributes.position.count * 3);
     let start = 0;
-    for (const { geometry, color, shade } of flat) {
+    for (const { geometry, color, shade, axle } of flat) {
       const { count } = geometry.attributes.position;
       if (shade) shadeVertices(merged, start, count, color, shade);
+      if (axle)
+        for (let i = start; i < start + count; i++)
+          axles.set([axle.y, axle.z, 1 / axle.radius], i * 3);
       start += count;
     }
+    merged.setAttribute("axle", new THREE.BufferAttribute(axles, 3));
     return merged;
   }
 
@@ -595,6 +630,18 @@ WeirPool.createSlipway = () => {
     return geometry;
   }
 
+  /** Carry the ramp on under water, below its walls, for the trailer's wheels when it is pushed right in. */
+  function toePart() {
+    const geometry = surface(4, 2, (u, v) => {
+      const along = SLIP_LENGTH + (1 - v) * SLIPWAY.toe;
+      return slipPoint(along, lerp(HALF_WIDTH, -HALF_WIDTH, u), rampHeight(along));
+    });
+    return {
+      geometry: tileConcrete(geometry, (u, v) => [u * SLIPWAY.width, v * SLIPWAY.toe]),
+      color: COLORS.concrete,
+    };
+  }
+
   /** Build the ramp, its walls and the apron. */
   function addSlip() {
     const ribs = canvasTexture(
@@ -631,7 +678,7 @@ WeirPool.createSlipway = () => {
     });
     addMesh(
       weatherConcrete(
-        mergeParts([...sideWallParts(-1, 21.4), ...sideWallParts(1, 26.4), apronPart()]),
+        mergeParts([...sideWallParts(-1, 21.4), ...sideWallParts(1, 26.4), apronPart(), toePart()]),
       ),
       concrete,
       group,
@@ -770,7 +817,8 @@ WeirPool.createSlipway = () => {
     const lugHeight = radius * 0.062;
     const carcass = radius - lugHeight;
     const half = width / 2;
-    const place = (geometry) => geometry.translate(x, radius - 0.008, z);
+    const axle = { y: radius - 0.008, z, radius };
+    const place = (geometry) => geometry.translate(x, axle.y, z);
     const tyre = [
       [rimRadius, -half * 0.72],
       [rimRadius * 1.14, -half * 0.98],
@@ -785,7 +833,7 @@ WeirPool.createSlipway = () => {
     const mud = new THREE.Color(0x5a4c39);
     const muddy = (px, py, pz, color) =>
       color.lerp(mud, 0.3 * smoothstep(0.75, 1, Math.hypot(py - radius, pz - z) / radius));
-    matteParts.push({ geometry: place(wheelLathe(tyre)), color: COLORS.tyre, shade: muddy });
+    matteParts.push({ geometry: place(wheelLathe(tyre)), color: COLORS.tyre, shade: muddy, axle });
     for (let i = 0; i < lugs * 2; i++) {
       const hand = i % 2 ? 1 : -1;
       const lug = new THREE.BoxGeometry(half * 1.12, lugHeight * 2, radius * 0.075)
@@ -795,6 +843,7 @@ WeirPool.createSlipway = () => {
         geometry: place(lug.rotateX((i / (lugs * 2)) * Math.PI * 2)),
         color: COLORS.tyre,
         shade: muddy,
+        axle,
       });
     }
     const dish = [
@@ -810,12 +859,14 @@ WeirPool.createSlipway = () => {
     paintParts.push({
       geometry: place(wheelLathe(dish.map(([r, offset]) => [r, offset * side]))),
       color: COLORS.rim,
+      axle,
     });
     paintParts.push({
       geometry: place(
         new THREE.CylinderGeometry(rimRadius, rimRadius, width * 0.2, 20).rotateZ(Math.PI / 2),
       ),
       color: 0x77766f,
+      axle,
     });
     for (let i = 0; i < 6; i++) {
       const turn = (i / 6) * Math.PI * 2;
@@ -831,6 +882,7 @@ WeirPool.createSlipway = () => {
           ),
         ),
         color: 0x8a8a84,
+        axle,
       });
     }
   }
@@ -1092,22 +1144,6 @@ WeirPool.createSlipway = () => {
 
   /* ---------- Trailer ---------- */
 
-  /** Trailer parts are built trailing behind z = 0, coupling end first, then turned to lead the tractor. */
-  const TRAILER = {
-    hitch: -0.94,
-    shoulder: -2.0,
-    tail: -6.25,
-    rail: 0.52,
-    half: 0.6,
-    axle: -4.35,
-    hoop: 1.08,
-    hoopTop: 1.3,
-  };
-  const HOOPS = [
-    [-2.45, -3.2],
-    [-4.9, -5.6],
-  ];
-
   /** Build the trailer and turn it end for end, so that its coupling meets the tractor's push bar. */
   function addPushedTrailer() {
     const partLists = [paintParts, matteParts, metalParts];
@@ -1115,7 +1151,7 @@ WeirPool.createSlipway = () => {
     addTrailer();
     partLists.forEach((parts, i) => {
       for (const { geometry } of parts.slice(tractorCounts[i]))
-        geometry.rotateY(Math.PI).translate(0, 0, PUSH_COUPLING + TRAILER.hitch);
+        geometry.rotateY(Math.PI).translate(0, 0, leadingZ(0));
     });
   }
 
@@ -1197,7 +1233,7 @@ WeirPool.createSlipway = () => {
 
   /** Bend the tall pipe hoops that steady the boat's tubes, joined by a rail. */
   function addSideHoops(side) {
-    const { rail, half, hoop, hoopTop } = TRAILER;
+    const { rail, half, hoop, hoopRadius, hoopTop } = TRAILER;
     const corner = 0.1;
     for (const [from, to] of HOOPS) {
       const path = [
@@ -1215,7 +1251,7 @@ WeirPool.createSlipway = () => {
       metalParts.push(
         ...pipe(
           path.map(([x, y, z]) => [side * x, y, z]),
-          0.024,
+          hoopRadius,
           COLORS.galvanised,
         ),
       );
@@ -1234,7 +1270,8 @@ WeirPool.createSlipway = () => {
 
   /** Fit a road tyre, galvanised wheel and mudguard to one end of the trailer's axle. */
   function addTrailerWheel(side) {
-    const place = (geometry) => geometry.translate(side * 0.87, 0.325, TRAILER.axle);
+    const axle = { y: 0.325, z: leadingZ(TRAILER.axle), radius: 0.332 };
+    const place = (geometry) => geometry.translate(side * 0.87, axle.y, TRAILER.axle);
     const guard = surface(12, 2, (u, v) => {
       const turn = lerp(12, 168, u) * DEGREES;
       return [side * lerp(-0.13, 0.13, v), Math.sin(turn) * 0.4, Math.cos(turn) * 0.4];
@@ -1253,6 +1290,7 @@ WeirPool.createSlipway = () => {
         ]),
       ),
       color: COLORS.tyre,
+      axle,
     });
     metalParts.push(
       { geometry: place(guard), color: COLORS.galvanised },
@@ -1272,10 +1310,12 @@ WeirPool.createSlipway = () => {
           ),
         ),
         color: COLORS.galvanised,
+        axle,
       },
       {
         geometry: place(new THREE.CylinderGeometry(0.19, 0.19, 0.05, 18).rotateZ(Math.PI / 2)),
         color: 0x6d7173,
+        axle,
       },
     );
     addBeam(0.18, 0.05, 0.05, side * 0.68, 0.7, TRAILER.axle);
@@ -1307,6 +1347,7 @@ WeirPool.createSlipway = () => {
         14,
       ).translate(0.24, 0.108, -1.35),
       color: COLORS.black,
+      axle: { y: 0.108, z: leadingZ(-1.35), radius: 0.11 },
     });
   }
 
@@ -1339,6 +1380,36 @@ WeirPool.createSlipway = () => {
     });
   }
 
+  /** The hull's underside over the padded runners, as metres off the centre line and height above the boat's origin. */
+  const HULL_OVER_PADS = [
+    [0.35, -0.078],
+    [0.42, -0.056],
+    [0.49, -0.018],
+  ];
+
+  /** Stand shaped pads on the trailer's runners to fit the hull, seen only while the boat is on them. */
+  function addHullPads() {
+    const [from, to] = [CRADLE.z - 0.2, CRADLE.z + 1.4];
+    const foot = TRAILER.rail + 0.1;
+    const parts = [1, -1].flatMap((side) => {
+      const shape = new THREE.Shape([
+        new THREE.Vector2(side * 0.49, foot),
+        new THREE.Vector2(side * 0.35, foot),
+        ...HULL_OVER_PADS.map(([x, y]) => new THREE.Vector2(side * x, CRADLE.y + y)),
+      ]);
+      return [from, (from + to) / 2 + 0.1].map((start) => ({
+        geometry: new THREE.ExtrudeGeometry(shape, {
+          depth: (to - from) / 2 - 0.1,
+          bevelEnabled: false,
+        }).translate(0, 0, start),
+        color: COLORS.softBlack,
+      }));
+    });
+    const pads = addMesh(compose(parts), matte);
+    pads.visible = false;
+    return pads;
+  }
+
   /* ---------- People ---------- */
 
   const { createPerson, POSES, ANKLE_HEIGHT } = WeirPool.people;
@@ -1350,7 +1421,11 @@ WeirPool.createSlipway = () => {
     resting: [0.58, 0.33, 0.03],
     waving: [0.44, 0.74, 0.16],
     swing: [0.08, 0, 0.01],
+    driving: steeringRim(0.95, 0.01).map((value, axis) => value - DRIVER_HIPS[axis]),
   };
+
+  /** How the driver looks about at work, in degrees: over the boat on the way in, and over their left shoulder on the way back. */
+  const LOOKOUT = { sweep: 16, seconds: 9, down: -4, behind: [118, -6], twist: 42 };
 
   /**
    * Seat the driver at the wheel, looking ahead over the trailer to the river.
@@ -1386,13 +1461,19 @@ WeirPool.createSlipway = () => {
   addTractor();
   addPushedTrailer();
   const driver = addDriver();
-  addMesh(compose(paintParts), paint);
-  addMesh(compose(matteParts), matte);
-  addMesh(compose(metalParts), metal);
+  for (const [parts, material] of [
+    [paintParts, paint],
+    [matteParts, matte],
+    [metalParts, metal],
+  ])
+    addMesh(compose(parts), material).customDepthMaterial = wheelShadow;
+  const hullPads = addHullPads();
   group.updateMatrixWorld(true);
 
   const sighting = new THREE.Vector3();
   let waving = null;
+  /** How far the driver has taken up driving, minding the way and looking behind, from 0 to 1. */
+  const attention = { driving: 0, minding: 0, reversing: 0 };
 
   /** Move a value smoothly towards a target, or straight there on the first frame. */
   const ease = (current, target, rate, dt) =>
@@ -1420,14 +1501,43 @@ WeirPool.createSlipway = () => {
     );
   }
 
+  /** Stand the tractor and trailer as far down the slip as the launch has taken them. */
+  function moveRig(launch) {
+    hullPads.visible = launch.isCarrying();
+    if (rolled.value === launch.travel()) return;
+    rolled.value = launch.travel();
+    rig.position.copy(parked).addScaledVector(downhill, rolled.value);
+    rig.updateMatrixWorld(true);
+  }
+
+  /** Find how the driver sits: following the lifeboat, or minding the way ahead or behind with both hands on the wheel. */
+  function driverShift(time, dt, boat, launch) {
+    const isReversing = launch.isRunning() && !launch.holdsBoat();
+    const ease = (name, isWanted) =>
+      (attention[name] = THREE.MathUtils.damp(attention[name], isWanted ? 1 : 0, 3.5, dt));
+    const driving = ease("driving", launch.isRunning());
+    const reversing = ease("reversing", isReversing);
+    const minding = ease("minding", launch.isCarrying() || isReversing);
+    const ahead = [Math.sin((time * 2 * Math.PI) / LOOKOUT.seconds) * LOOKOUT.sweep, LOOKOUT.down];
+    const work = ahead.map((angle, axis) => lerp(angle, LOOKOUT.behind[axis], reversing));
+    const left = placeLeftHand(boat, time, dt);
+    return {
+      look: watchBoat(boat, dt).map((angle, axis) => lerp(angle, work[axis], minding)),
+      twist: LOOKOUT.twist * reversing,
+      hands: { left: left.map((value, axis) => lerp(value, LEFT_HAND.driving[axis], driving)) },
+    };
+  }
+
   /**
-   * Animate the driver and beacon.
+   * Move the tractor and trailer with the launch, and animate the driver and beacon.
    * @param {number} time Seconds since the start.
    * @param {number} dt Seconds since the last frame.
    * @param {{x: number, y: number, z: number}} boat The lifeboat's position.
+   * @param {object} launch The launch, from createLaunch.
    */
-  function update(time, dt, boat) {
-    driver.flex({ look: watchBoat(boat, dt), hands: { left: placeLeftHand(boat, time, dt) } });
+  function update(time, dt, boat, launch) {
+    moveRig(launch);
+    driver.flex(driverShift(time, dt, boat, launch));
     const beat = (time * 1.6) % 1;
     beaconMaterial.emissiveIntensity = beat < 0.12 || (beat > 0.22 && beat < 0.34) ? 5 : 0.15;
   }

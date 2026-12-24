@@ -4,7 +4,7 @@
  * Create the list of places.
  * @param {{x: number, z: number, heading: number}} start Where the boat usually starts, which is the first place.
  * @returns {{PLACES: object[], find: Function, fromAddress: Function, readNumber: Function}} The named places, each
- *   with an id, name, position and heading; and functions to find one by id, and to read a place or a number from the
+ *   with an id, name, position and heading, or marked isLaunch; and functions to find one by id, and to read a place or a number from the
  *   page address.
  */
 WeirPool.createPlaces = (start) => {
@@ -22,11 +22,15 @@ WeirPool.createPlaces = (start) => {
     heading: headingFromBearing(bearing),
   });
 
+  /** The start of a launch, on the trailer at the slipway: launching puts the boat there, so it has no position here. */
+  const LAUNCH = { id: "launch", name: "Launch", isLaunch: true };
+
   const PLACES = [
     { id: "start", name: "Usual start", ...start },
     createPlace("footbridge", "Under the footbridge", 51.4301, -0.32201, 290),
     createPlace("ferry-road", "Ferry Road slipway", 51.42998, -0.32219, 40),
     createPlace("lifeboat-station", "Lifeboat slipway", 51.43141, -0.32552, 300),
+    LAUNCH,
     createPlace("barge-lock", "Barge lock", 51.432476, -0.325673, 125.5),
     createPlace("jh", "JH (Boat handling)", 51.433603, -0.327979, 251),
   ];
@@ -46,7 +50,7 @@ WeirPool.createPlaces = (start) => {
    * @param {URLSearchParams} options Address options: place, or lat and lon in degrees, and optionally
    *   heading, a compass bearing in degrees.
    * @returns {{x: number, z: number, heading: (number|undefined)}|undefined} Map position and heading, which is
-   *   undefined for coordinates without one. Nothing if there is no usable place.
+   *   undefined for coordinates without one, or the launch. Nothing if there is no usable place.
    */
   function fromAddress(options) {
     const [lat, lon, bearing] = ["lat", "lon", "heading"].map((name) => readNumber(options, name));

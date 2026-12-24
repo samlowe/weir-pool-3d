@@ -1,6 +1,6 @@
 /* Switchable views: on-board, chasing, trackside, aerial, and a replay director that cuts between them. */
 WeirPool.createCameras = (camera, boatRoot, canvas) => {
-  const { world, util, lockContact } = WeirPool;
+  const { world, util, lockContact, launchRig } = WeirPool;
   const { clamp, lerp, smoothstep } = util;
   const damp = THREE.MathUtils.damp;
 
@@ -29,6 +29,13 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
   const SLIPWAY_EYE = [-405, 10, -133.6];
   const TRACTOR = [-393.8, 1.5, -142];
   const SLIPWAY_TILT = 0.115;
+  /** Share of the way down the slip that the slipway camera follows the tractor when it launches the lifeboat. */
+  const TRACTOR_FOLLOW = 0.55;
+  /**
+   * Filming a launch from out on the river: where the camera floats, as metres down the slip, off its centre line and up, how
+   * far down the slip and up it looks at first, the share of the boat's way down that it follows, and the size of its picture in metres.
+   */
+  const LAUNCH_VIEW = { eye: [43, -8.5, 3.2], lookAt: [22.5, 0, 1], follow: 0.75, size: 5.2 };
   const SLIPWAY_STRETCH = {
     anchorX: -372,
     anchorZ: -194,
@@ -56,8 +63,11 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
   const LOCK_VIEW = { height: 0.8, perMetre: 0.85, furthest: 15, climb: 2.6 };
   /** Metres that the helicopter climbs to look down between the walls of a lock. */
   const LOCK_CLIMB = 8;
-  /** The low camera's place off the boat: metres away, the angle off the bow, and the water it needs around it in a lock. */
-  const WATERLINE = { reach: 6.17, angle: 1.136, room: 0.8 };
+  /**
+   * The low camera's place off the boat: metres away, the angle off the bow, and the water it needs around it in a lock, and
+   * clear of the river walls beside the slipway.
+   */
+  const WATERLINE = { reach: 6.17, angle: 1.136, room: 0.8, roomBySlip: 2.4 };
   const WEIR_GANTRY = [64, 7.4, 1.5];
   const WEIR_GANTRY_RANGE = 90;
 
@@ -87,9 +97,13 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
   /** How far the cameras have changed over to seeing over a lock's walls, from 0 on the river to 1 in a lock. */
   let lockView = 0;
   let isCut = true;
+  /** Whether the riverbank cameras are on a launch, which moored boats hide from their usual spots. */
+  let isLaunchFilmed = false;
   let trackside = { spot: TRACKSIDE_SPOTS[0], heldFor: 0 };
   let director = { index: 0, elapsed: 0 };
   let sinceSlipway = SLIPWAY_STRETCH.interval;
+  /** The launch from the slipway, from createLaunch, as of the last update. */
+  let launch = null;
   let current = "replay";
   let shot = "trackside";
 
@@ -195,12 +209,20 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
     Math.abs(offTractor(boat)) < SLIPWAY_STRETCH.halfAngle &&
     Math.hypot(boat.x - SLIPWAY_EYE[0], boat.z - SLIPWAY_EYE[2]) < SLIPWAY_STRETCH.reach;
 
+  /** Find what the slipway camera looks at: the tractor, or part of the way after it during a launch. */
+  function tractorSpot() {
+    const [startX, , startZ] = launchRig.slipPoint(0, 0, 0);
+    const [x, , z] = launchRig.slipPoint(launch.travel() * TRACTOR_FOLLOW, 0, 0);
+    return [TRACTOR[0] + x - startX, TRACTOR[1], TRACTOR[2] + z - startZ];
+  }
+
   /** Look down the slip past the driver, tractor and trailer to the river, panning part of the way after the boat. */
   function filmSlipway(boat, dt) {
+    const [tractorX, tractorY, tractorZ] = launch.travel() ? tractorSpot() : TRACTOR;
     const bearing =
-      bearingFromSlipway(TRACTOR[0], TRACTOR[2]) + clamp(offTractor(boat) * 0.5, -0.27, 0.27);
-    const range = Math.hypot(TRACTOR[0] - SLIPWAY_EYE[0], TRACTOR[2] - SLIPWAY_EYE[2]);
-    const pitch = Math.atan2(TRACTOR[1] - SLIPWAY_EYE[1], range) + SLIPWAY_TILT;
+      bearingFromSlipway(tractorX, tractorZ) + clamp(offTractor(boat) * 0.5, -0.27, 0.27);
+    const range = Math.hypot(tractorX - SLIPWAY_EYE[0], tractorZ - SLIPWAY_EYE[2]);
+    const pitch = Math.atan2(tractorY - SLIPWAY_EYE[1], range) + SLIPWAY_TILT;
     position.set(...SLIPWAY_EYE);
     scratch.set(
       SLIPWAY_EYE[0] + Math.sin(bearing) * range,
@@ -209,6 +231,17 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
     );
     ease(target, scratch, 4, dt);
     aim(position, target, 40, dt);
+  }
+
+  /** Film a launch from the river, with the boat, trailer and tractor all in the picture until she is clear of them. */
+  function filmLaunch(boat, dt) {
+    const { eye, lookAt, follow: share, size } = LAUNCH_VIEW;
+    const [along, across, height] = lookAt;
+    const down = Math.max(0, world.slipwayPosition(boat.x, boat.z).along - along) * share;
+    position.set(...launchRig.slipPoint(...eye));
+    ease(target, scratch.set(...launchRig.slipPoint(along + down, across, height)), 4, dt);
+    const distance = position.distanceTo(target);
+    aim(position, target, THREE.MathUtils.radToDeg(2 * Math.atan(size / distance)), dt);
   }
 
   /** Choose the trackside position the boat is heading towards, or one beside the lock that it is in. */
@@ -257,11 +290,20 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
       aim(position, target.set(boat.x, 0.62, boat.z), 46, dt);
     },
     trackside: (boat, dt) => {
+      if (isLaunchFilmed !== launch.holdsBoat()) {
+        isLaunchFilmed = launch.holdsBoat();
+        isCut = true;
+      }
+      if (isLaunchFilmed) {
+        filmLaunch(boat, dt);
+        return;
+      }
       chooseTrackside(boat, dt);
       if (trackside.spot === SLIPWAY_SPOT) filmSlipway(boat, dt);
       else filmFrom(boat, trackside.spot, dt, 3.8);
     },
     slipway: filmSlipway,
+    launch: filmLaunch,
     weir: (boat, dt) => filmFrom(boat, WEIR_GANTRY, dt, 6, 3.5),
     helicopter: (boat, dt) => {
       helicopterAngle += dt * 0.11;
@@ -304,13 +346,15 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
     return besideBoat(boat, heading, Math.sin(angle) * reach, height, Math.cos(angle) * reach);
   }
 
-  /** Find how far round the boat the low camera has to go to lie on the water in a lock: not at all elsewhere. */
+  /** Find how far round the boat the low camera has to go to lie on the water in a lock or by the slipway: not at all elsewhere. */
   function waterlineTurnWanted(boat, heading) {
-    if (!lockContact.isInside(boat.x, boat.z)) return 0;
+    const isInLock = lockContact.isInside(boat.x, boat.z);
+    if (!isInLock && !launch.isCarrying()) return 0;
+    const least = isInLock ? WATERLINE.room : WATERLINE.roomBySlip;
     for (let turn = 0; turn < Math.PI; turn += 0.15)
       for (const side of [-waterlineSide, waterlineSide]) {
         const { x, z } = waterlineSpot(boat, heading, turn * side, 0);
-        if (lockContact.clearance(x, z) > WATERLINE.room) return turn * side;
+        if (lockContact.clearance(x, z) > least) return turn * side;
       }
     return 0;
   }
@@ -361,6 +405,14 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
   const shotSeconds = () =>
     shot === "slipway" ? SLIPWAY_STRETCH.seconds : DIRECTOR_CUTS[director.index][1];
 
+  /** Have the director hold the shot of a launch while the trailer has the boat, then start again on its usual round. */
+  function directLaunch(holdsBoat) {
+    if (holdsBoat === (shot === "launch")) return;
+    director = { index: 0, elapsed: 0 };
+    shot = holdsBoat ? "launch" : DIRECTOR_CUTS[0][0];
+    isCut = true;
+  }
+
   /** Move the director on when the shot has run its time, breaking off to the slipway as the boat passes it. */
   function direct(boat, dt) {
     director.elapsed += dt;
@@ -388,10 +440,19 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
     lockView = Math.abs(eased - wanted) < 0.001 ? wanted : eased;
   }
 
-  /** Position the camera for this frame. */
-  function update(boat, dt) {
+  /**
+   * Position the camera for this frame.
+   * @param {object} boat The lifeboat's state, from dynamics.
+   * @param {number} dt Seconds since the last frame.
+   * @param {object} currentLaunch The launch from the slipway, from createLaunch.
+   */
+  function update(boat, dt, currentLaunch) {
+    launch = currentLaunch;
     adjustToLock(boat, dt);
-    if (current === "replay") direct(boat, dt);
+    if (current === "replay") {
+      directLaunch(launch.holdsBoat());
+      if (shot !== "launch") direct(boat, dt);
+    }
     camera.near = ["helm", "bow", "crew"].includes(shot) ? 0.08 : 0.3;
     SHOTS[shot](boat, dt);
     camera.updateProjectionMatrix();

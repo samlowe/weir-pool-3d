@@ -76,7 +76,8 @@
     belle: WeirPool.createYarmouthBelle(),
   });
   const wildlife = WeirPool.createWildlife();
-  const dynamics = WeirPool.createDynamics(traffic.craft);
+  const launch = WeirPool.createLaunch();
+  const dynamics = WeirPool.createDynamics(traffic.craft, launch);
   const places = WeirPool.createPlaces(dynamics.start);
   const cameras = WeirPool.createCameras(camera, lifeboat.root, canvas);
   const audio = WeirPool.createAudio();
@@ -128,8 +129,9 @@
   let time = 0;
   let lastFrame = performance.now();
 
-  /** Hand control to the autopilot or the player. */
+  /** Hand control to the autopilot or the player. The autopilot cannot take a boat off the trailer, so it calls a launch off. */
   function setAutopilot(on) {
+    if (on && launch.holdsBoat()) resetBoat();
     if (on && !isAutopilot) dynamics.rejoinRoute();
     if (on) touch.release();
     isAutopilot = on;
@@ -138,18 +140,24 @@
     showStatus();
   }
 
-  /** Say who is driving, and what the autopilot is doing. */
+  /** Find what to say about the driving: what the autopilot is doing, or how a launch is going. */
+  const currentStatus = () => (isAutopilot ? dynamics.autopilotStatus() : launch.status());
+
+  /** Say who is driving, and what the autopilot or the launch is doing. */
   function showStatus() {
-    shownStatus = isAutopilot ? dynamics.autopilotStatus() : "";
+    shownStatus = currentStatus();
     statusShownFor = 0;
-    element("driver").textContent = isAutopilot ? `Autopilot, ${shownStatus}` : "You have the helm";
+    element("driver").textContent = isAutopilot
+      ? `Autopilot, ${shownStatus}`
+      : (shownStatus ?? "You have the helm");
   }
 
-  /** Keep the autopilot's status up to date: at once when it leaves full speed, otherwise without flickering. */
+  /** Keep the status up to date: at once at the helm or when the autopilot leaves full speed, otherwise without flickering. */
   function refreshStatus(dt) {
     statusShownFor += dt;
-    if (!isAutopilot || shownStatus === dynamics.autopilotStatus()) return;
-    if (shownStatus === "full speed" || statusShownFor > STATUS_SECONDS) showStatus();
+    if (shownStatus === currentStatus()) return;
+    if (!isAutopilot || shownStatus === "full speed" || statusShownFor > STATUS_SECONDS)
+      showStatus();
   }
 
   /** After the boat has been moved to a new place, cut the camera to it and leave its wake behind. */
@@ -171,12 +179,14 @@
   }
 
   /**
-   * Put the boat at rest at a map position, or in the nearest clear water, with the player at the helm.
-   * @param {{x: number, z: number, heading: (number|undefined)}} pose Where to put it, as for dynamics.place.
+   * Put the boat at rest at a map position, or in the nearest clear water, with the player at the helm; or begin a launch.
+   * @param {{x: number, z: number, heading: (number|undefined), isLaunch: (boolean|undefined)}} place Where to put it, as for
+   *   dynamics.place, or the launch from the list of places.
    * @returns {boolean} False if there is no clear water nearby, in which case nothing changes.
    */
-  function goTo(pose) {
-    if (!dynamics.place(pose)) return false;
+  function goTo(place) {
+    if (place.isLaunch) dynamics.startLaunch();
+    else if (!dynamics.place(place)) return false;
     setAutopilot(false);
     showMove();
     return true;
@@ -460,11 +470,11 @@
     lifeboat.root.position.set(boat.x, boat.y, boat.z);
     lifeboat.root.rotation.set(boat.pitch, boat.heading, boat.roll);
     lifeboat.animate(boat, time, dt);
-    slipway.update(time, dt, boat);
+    slipway.update(time, dt, boat, launch);
     footbridgePeople.update({ time, dt, boat });
     lockPeople.update({ time, dt, boat });
     lifeboat.crew[0].person.visible = !cameras.hidesHelm();
-    cameras.update(boat, Math.max(dt, 0.0001));
+    cameras.update(boat, Math.max(dt, 0.0001), launch);
     traffic.update({
       time,
       dt,
@@ -477,7 +487,7 @@
     sky.update(camera, boat, time);
     water.update({ scene, camera, boat, time, hidden: [spray.group] });
     renderer.render(scene, camera);
-    audio.update(boat, camera, isPaused);
+    audio.update(boat, camera, isPaused, launch);
     drawChart();
     refreshView();
     refreshStatus(dt);
@@ -500,6 +510,17 @@
   const skip = places.readNumber(options, "skip") ?? 0;
   if (!isPlaced && skip > 0) skipAhead(Math.min(skip, LONGEST_SKIP));
   if (options.has("view")) cameras.select(options.get("view"));
-  WeirPool.debug = { scene, sky, boat, dynamics, traffic, wildlife, renderer, camera, frame };
+  WeirPool.debug = {
+    scene,
+    sky,
+    boat,
+    dynamics,
+    launch,
+    traffic,
+    wildlife,
+    renderer,
+    camera,
+    frame,
+  };
   renderer.setAnimationLoop(revealFirstFrame);
 })();

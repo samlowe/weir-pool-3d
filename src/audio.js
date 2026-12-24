@@ -1,4 +1,4 @@
-/* Mixes the sound: outboard, wash, hull knocks, weir and birds, each placed to the left or right of the camera. */
+/* Mixes the sound: outboard, wash, hull knocks, launch tractor, weir and birds, each placed to the left or right of the camera. */
 WeirPool.createAudio = () => {
   const { world, util } = WeirPool;
 
@@ -10,6 +10,7 @@ WeirPool.createAudio = () => {
   const STERN = -1.9;
   const BOW = 1.7;
   const BIRD_VOICES = 2;
+  const TRACTOR_LEVEL = 0.8;
   const PAN = { widest: 0.8, onBoardSpread: 4, weirSpread: 30 };
   const WEIR_POINTS = util
     .walkPolyline(world.weir, 9)
@@ -100,16 +101,19 @@ WeirPool.createAudio = () => {
   function start() {
     context = new (window.AudioContext || window.webkitAudioContext)();
     const master = createMaster();
-    const [engine, wash, hull, weir] = Array.from({ length: 4 }, () => createVoice(master));
+    const [engine, wash, hull, weir, tractor] = Array.from({ length: 5 }, () =>
+      createVoice(master),
+    );
     const birds = Array.from({ length: BIRD_VOICES }, () => createVoice(master));
     const noise = createNoise();
     playNoise(noise, wash, "bandpass", 900, 0);
     playNoise(noise, weir, "lowpass", 620, 1);
     sounds = {
       master,
-      voices: { engine, wash, hull, weir },
+      voices: { engine, wash, hull, weir, tractor },
       engine: WeirPool.createEngineSound(context, engine.input),
       hull: WeirPool.createHullSound(context, hull.input, noise),
+      tractor: WeirPool.createTractorSound(context, tractor.input),
       birdsong: WeirPool.createBirdsong(context, birds),
     };
   }
@@ -176,13 +180,23 @@ WeirPool.createAudio = () => {
     z: boat.z + Math.cos(boat.heading) * ahead,
   });
 
+  /** Follow the launch tractor, whose engine runs only during a launch. */
+  function updateTractor(listener, launch) {
+    const { trailer } = launch;
+    const distance = Math.hypot(listener.x - trailer.x, listener.y, listener.z - trailer.z);
+    const level = launch.isRunning() ? TRACTOR_LEVEL / (1 + distance / 11) : 0;
+    sounds.voices.tractor.place(listener, trailer, level);
+    sounds.tractor.update(launch.speed());
+  }
+
   /**
-   * Follow the boat and the camera. Call once a frame.
+   * Follow the boat and the camera. Call once a frame. The outboard is silent while it is tilted out of the water.
    * @param {object} boat State of the boat from the dynamics.
    * @param {THREE.Camera} camera The camera, with its world matrix up to date.
    * @param {boolean} isPaused True to fall silent while nothing is moving.
+   * @param {object} launch The launch from the slipway, from createLaunch.
    */
-  function update(boat, camera, isPaused) {
+  function update(boat, camera, isPaused, launch) {
     if (!isOn) return;
     fadeTo(isPaused ? 0 : VOLUME);
     if (isPaused) return;
@@ -193,12 +207,13 @@ WeirPool.createAudio = () => {
     const toWeir = util.closestOnPolyline(listener.x, listener.z, world.weir).distance;
     const nearness = 1 / (1 + toBoat / 13);
     const stern = pointOnBoat(boat, STERN);
-    voices.engine.place(listener, stern, nearness);
+    voices.engine.place(listener, stern, boat.engineTilt ? 0 : nearness);
     voices.wash.place(listener, stern, pace * pace * 0.5 * nearness);
     voices.hull.place(listener, pointOnBoat(boat, BOW), nearness);
     voices.weir.set(0.75 / (1 + toWeir / 16), weirPan(listener));
     sounds.engine.update(boat, nearness);
     sounds.hull.update();
+    updateTractor(listener, launch);
     sounds.birdsong.update(listener);
   }
 

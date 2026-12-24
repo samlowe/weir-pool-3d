@@ -3,8 +3,9 @@
 /**
  * Create the lifeboat's handling.
  * @param {object[]} [craft] Other craft on the river, as listed by createRiverTraffic, to steer clear of and bump into.
+ * @param {object} [launch] The launch from the slipway, from createLaunch, which carries and then guides the boat.
  */
-WeirPool.createDynamics = (craft = []) => {
+WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
   const { world, util, lockContact } = WeirPool;
   const { clamp, lerp, smoothstep, wrapAngle } = util;
 
@@ -120,7 +121,10 @@ WeirPool.createDynamics = (craft = []) => {
     steering: 0,
     contact: 1,
     impact: 0,
+    engineTilt: 0,
   };
+  /** How the hull would ride the waves where it is, while the trailer still holds it up. */
+  const floating = { y: 0, pitch: 0, roll: 0, velocityY: 0, pitchRate: 0, rollRate: 0 };
   let time = 0;
 
   /** Set the boat down level at a position and heading, moving ahead at the given speed with its controls centred. */
@@ -144,6 +148,7 @@ WeirPool.createDynamics = (craft = []) => {
       steering: 0,
       contact: 1,
       impact: 0,
+      engineTilt: 0,
     });
   }
 
@@ -177,8 +182,8 @@ WeirPool.createDynamics = (craft = []) => {
     return best;
   }
 
-  /** Distance from the slipway's ramp, and the way off it. */
-  function slipwayRoom(x, z) {
+  /** Distance from the slipway's ramp and the way off it, less so many metres that it gives. */
+  function slipwayRoom(x, z, give = 0) {
     const { top, bottom, width } = world.SLIPWAY;
     const { along, length } = world.slipwayPosition(x, z);
     const t = clamp(along / length, 0, 1);
@@ -186,7 +191,7 @@ WeirPool.createDynamics = (craft = []) => {
     const acrossZ = z - lerp(top[1], bottom[1], t);
     const offCentre = Math.hypot(acrossX, acrossZ) || 1e-6;
     return {
-      distance: offCentre - width / 2,
+      distance: offCentre - width / 2 + give,
       away: () => ({ x: acrossX / offCentre, z: acrossZ / offCentre }),
     };
   }
@@ -202,16 +207,17 @@ WeirPool.createDynamics = (craft = []) => {
 
   /**
    * Open water around a point of the river, counting the slipway, the boat test moorings and the downstream end of the
-   * playable reach as banks. The banks give way towards the locks by the relief, whose walls are then measured separately.
+   * playable reach as banks. The banks give way towards the locks by the relief, whose walls are then measured separately, and
+   * the slipway by its own give.
    */
-  function room(x, z, relief = lockContact.relief(x, z)) {
+  function room(x, z, { relief = lockContact.relief(x, z), slipGive = 0 } = {}) {
     return [
       {
         distance: world.clearance(x, z) + relief,
         away: () => world.clearanceDirection(x, z),
       },
       { distance: z - DOWNSTREAM_LIMIT, away: () => ({ x: 0, z: 1 }) },
-      slipwayRoom(x, z),
+      slipwayRoom(x, z, slipGive),
       testReachRoom(x, z),
     ].reduce((nearest, bank) => (bank.distance < nearest.distance ? bank : nearest));
   }
@@ -221,11 +227,19 @@ WeirPool.createDynamics = (craft = []) => {
     Math.min(room(x, z).distance, lockContact.roomAt(x, z) + HULL_RADIUS - HULL_HALF_BEAM);
 
   /** Metres of open water around a point, counting the locks as shut. */
-  const roomOutsideLocks = (x, z) => room(x, z, 0).distance;
+  const roomOutsideLocks = (x, z) => room(x, z, { relief: 0 }).distance;
 
-  /** Measure how far the hull overlaps a bank at a distance ahead of its middle, and the way off that bank. */
-  function hullOverlap({ x, z, heading }, reach) {
-    const { distance, away } = room(x + Math.sin(heading) * reach, z + Math.cos(heading) * reach);
+  /**
+   * Measure how far the hull overlaps a bank at a distance ahead of its middle, and the way off that bank.
+   * @param {{x: number, z: number, heading: number}} pose Where the hull is, or might be.
+   * @param {number} reach Metres ahead of its middle.
+   * @param {(x: number, z: number) => {distance: number, away: Function}} [roomFrom] What measures the bank.
+   */
+  function hullOverlap({ x, z, heading }, reach, roomFrom = room) {
+    const { distance, away } = roomFrom(
+      x + Math.sin(heading) * reach,
+      z + Math.cos(heading) * reach,
+    );
     return { overlap: HULL_RADIUS * (reach > 0 ? 0.7 : 1) - distance, away };
   }
 
@@ -263,15 +277,29 @@ WeirPool.createDynamics = (craft = []) => {
     heading = lockContact.wayOutHeading(x, z) ?? routePose(nearestRouteIndex({ x, z })).heading,
   }) {
     const pose = nearestAfloat({ x, z, heading });
-    if (pose) setDown(pose);
+    if (pose) {
+      launch.cancel();
+      setDown(pose);
+    }
     return Boolean(pose);
   }
 
-  /** Push the hull out of banks and pontoons, losing speed on contact. */
+  /** Put the boat on the trailer at the top of the slipway and begin her launch. */
+  function startLaunch() {
+    launch.start();
+    setDown({ x: 0, z: 0, heading: 0 });
+    launch.carry(boat, floating);
+    Object.assign(floating, { y: 0, pitch: 0, roll: 0, velocityY: 0, pitchRate: 0, rollRate: 0 });
+    launch.carry(boat, floating);
+  }
+
+  /** Push the hull out of banks and pontoons, losing speed on contact. The slipway may still be giving way after a launch. */
   function collide() {
+    const slipGive = launch.slipGive();
+    const roomNow = slipGive ? (x, z) => room(x, z, { slipGive }) : room;
     boat.impact = 0;
     for (const reach of HULL_REACHES) {
-      const { overlap, away: awayFromBank } = hullOverlap(boat, reach);
+      const { overlap, away: awayFromBank } = hullOverlap(boat, reach, roomNow);
       if (overlap <= 0) continue;
       const away = awayFromBank();
       boat.x += away.x * Math.min(overlap, MAX_PUSH);
@@ -354,10 +382,35 @@ WeirPool.createDynamics = (craft = []) => {
     boat.roll += boat.rollRate * dt;
   }
 
-  /** Advance the boat by one small step with the given throttle and steering. */
+  /** Carry the boat on the trailer for a step, while working out how she would ride if she were afloat. */
+  function rideTrailer(dt) {
+    Object.assign(boat, floating);
+    ride(dt);
+    for (const name of Object.keys(floating)) floating[name] = boat[name];
+    launch.carry(boat, floating);
+  }
+
+  /** Keep the boat off the banks and between the hoops of the launching trailer, and other craft off both, after it has moved. */
+  function touch(before, dt) {
+    if (launch.isGuiding()) boat.impact = 0;
+    else collide();
+    keepClear(before, dt);
+    launch.guide(boat);
+    if (launch.slipGive())
+      launch.noteSlipOverlap(
+        Math.max(...HULL_REACHES.map((reach) => hullOverlap(boat, reach, slipwayRoom).overlap)),
+      );
+  }
+
+  /** Advance the boat by one small step with the given throttle and steering, which do nothing while the trailer carries it. */
   function step(controls, dt) {
     const before = currentPose();
     time += dt;
+    launch.advance(boat, dt);
+    if (launch.isCarrying()) {
+      rideTrailer(dt);
+      return;
+    }
     boat.throttle = THREE.MathUtils.damp(boat.throttle, controls.throttle, 5, dt);
     boat.steering = THREE.MathUtils.damp(boat.steering, controls.steering, 7, dt);
 
@@ -392,8 +445,7 @@ WeirPool.createDynamics = (craft = []) => {
     boat.z += (boat.velocityZ + current.flowZ * drift) * dt;
     boat.speed = surge;
     boat.slide = clamp(Math.abs(sway) / 4, 0, 1);
-    collide();
-    keepClear(before, dt);
+    touch(before, dt);
     ride(dt);
   }
 
@@ -431,6 +483,12 @@ WeirPool.createDynamics = (craft = []) => {
     return true;
   }
 
+  /** Put the boat at rest on the nearest clear part of its route, calling off any launch. */
+  function reset() {
+    launch.cancel();
+    placeOnRoute(clearRouteIndex());
+  }
+
   placeOnRoute(0, 9);
 
   return {
@@ -440,8 +498,9 @@ WeirPool.createDynamics = (craft = []) => {
     autopilotStep,
     start: routePose(0),
     place,
+    startLaunch,
     rejoinRoute: () => autopilot.join(nearestRouteIndex()),
-    reset: () => placeOnRoute(clearRouteIndex()),
+    reset,
     autopilotStatus: autopilot.status,
     knots: () => Math.abs(boat.speed) * KNOTS_PER_MS,
   };
