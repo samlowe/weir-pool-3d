@@ -6,7 +6,7 @@
  * @param {object} [launch] The launch from the slipway, from createLaunch, which carries and then guides the boat.
  */
 WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
-  const { world, util, lockContact } = WeirPool;
+  const { world, util, lockContact, footbridgeBeach } = WeirPool;
   const { clamp, lerp, smoothstep, wrapAngle } = util;
 
   const TOP_SPEED = 12.86;
@@ -18,6 +18,9 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
   const HULL_HALF_BEAM = 1.03;
   const HULL_REACHES = [1.9, 0, -1.7];
   const MAX_PUSH = 0.25;
+  /** Share of its closing speed that the hull bounces back from a bank with, and how fast the shallows off a beach soak it up, per second. */
+  const BOUNCE = 0.35;
+  const SHALLOWS_DRAG = 6;
   const ROUTE_SPACING = 3;
   const MAX_PLACING_SHIFT = 50;
   const PLACING_GAP = 3;
@@ -292,6 +295,27 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
     launch.carry(boat, floating);
   }
 
+  /** Find the point on the hull's centre line some metres ahead of its middle. */
+  const pointOnHull = (reach) => [
+    boat.x + Math.sin(boat.heading) * reach,
+    boat.z + Math.cos(boat.heading) * reach,
+  ];
+
+  /** Take the way off the hull as its ends run into the shallows off the footbridge beach, leaving it free to back away. */
+  function dragInShallows(dt) {
+    for (const reach of HULL_REACHES) {
+      const [x, z] = pointOnHull(reach);
+      const shallows = footbridgeBeach.shallowsAt(x, z);
+      if (!shallows) continue;
+      const away = world.clearanceDirection(x, z);
+      const closing = boat.velocityX * away.x + boat.velocityZ * away.z;
+      if (closing >= 0) continue;
+      const soaked = closing * Math.min(1, shallows * SHALLOWS_DRAG * dt);
+      boat.velocityX -= away.x * soaked;
+      boat.velocityZ -= away.z * soaked;
+    }
+  }
+
   /** Push the hull out of banks and pontoons, losing speed on contact. The slipway may still be giving way after a launch. */
   function collide() {
     const slipGive = launch.slipGive();
@@ -305,8 +329,9 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
       boat.z += away.z * Math.min(overlap, MAX_PUSH);
       const closing = boat.velocityX * away.x + boat.velocityZ * away.z;
       if (closing >= 0) continue;
-      boat.velocityX -= away.x * closing * 1.35;
-      boat.velocityZ -= away.z * closing * 1.35;
+      const bounce = BOUNCE * (1 - footbridgeBeach.shallowsAt(...pointOnHull(reach)));
+      boat.velocityX -= away.x * closing * (1 + bounce);
+      boat.velocityZ -= away.z * closing * (1 + bounce);
       const turn = Math.cos(boat.heading) * away.x - Math.sin(boat.heading) * away.z;
       boat.yawRate = clamp(
         boat.yawRate + turn * reach * Math.min(5, -closing) * 0.12,
@@ -392,7 +417,10 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
   /** Keep the boat off the banks and between the hoops of the launching trailer, and other craft off both, after it has moved. */
   function touch(before, dt) {
     if (launch.isGuiding()) boat.impact = 0;
-    else collide();
+    else {
+      dragInShallows(dt);
+      collide();
+    }
     keepClear(before, dt);
     launch.guide(boat);
     if (launch.slipGive())

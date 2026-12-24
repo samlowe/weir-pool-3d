@@ -188,10 +188,14 @@ whether idea 7's rowers, paddleboarders and Yarmouth Belle appear.
 High or low water, and calm or flood conditions, changing the weir's roar and the current. Water levels are probably
 built into a lot of the geometry, which is why this is large.
 
+The beach under the footbridge (`src/footbridge-beach.js`) is ready for it: one height field from the bank to the river bed,
+rising about 17 cm a metre. Its wet edge, strandlines and shallows are worked out from today's fixed level when the page
+loads, so those would have to follow the tide, as would the line where the lifeboat grounds.
+
 ### Smaller additions
 
-- **People on the footbridge:** six animated people in place of the three simple figures. Heads follow the lifeboat, one
-  person waves and one walks to and fro. Built.
+- **People on the footbridge:** six animated people in place of the three simple figures. Heads follow the lifeboat,
+  everyone waves in their own way as it comes near and passes under, and one walks to and fro, stopping to wave. Built.
 - **Teddington Obelisk:** the boundary stone on the Ham bank at 51.4342392, -0.3274285, from OpenStreetMap, about 80 m
   downstream of the boat handling pontoons. Built. Its height is estimated, and sources differ on its date (1900 or 1909).
 

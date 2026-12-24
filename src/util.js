@@ -149,6 +149,21 @@ WeirPool.util = (() => {
     return merged;
   }
 
+  /** Light a two-sided material by its own normals from either side, as suits cards of leaves, and return it. */
+  function lightBothSides(material) {
+    const bothSidesLit = THREE.ShaderChunk.normal_fragment_begin.replace(
+      "float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;",
+      "float faceDirection = 1.0;",
+    );
+    material.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <normal_fragment_begin>",
+        bothSidesLit,
+      );
+    };
+    return material;
+  }
+
   /** Create a box geometry centred on a position, optionally rotated about Y. */
   function boxAt(width, height, depth, x, y, z, angle = 0) {
     return new THREE.BoxGeometry(width, height, depth).rotateY(angle).translate(x, y, z);
@@ -243,6 +258,7 @@ WeirPool.util = (() => {
     walkPolyline,
     canvasTexture,
     mergeParts,
+    lightBothSides,
     boxAt,
     rodBetween,
     gangwayParts,

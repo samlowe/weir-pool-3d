@@ -157,7 +157,7 @@ WeirPool.createWater = (renderer, sky) => {
     return texture;
   }
 
-  /** Resample the clearance field over the whole map so ripples stop at banks and boats. */
+  /** Resample the clearance field over the whole map so ripples stop at banks and boats, with the shallows off the beach beside it. */
   function createClearanceTexture() {
     const { bounds, width: columns, depth: rows } = world;
     const lockCorners = world.lockPools.flatMap(({ outline }) => outline);
@@ -170,7 +170,9 @@ WeirPool.createWater = (renderer, sky) => {
       for (let c = 0; c < columns; c++) {
         const x = bounds.minX + c + 0.5;
         const isNearLocks = x > west && x < east && z > north && z < south;
-        values[(r * columns + c) * 4] = (isNearLocks ? world.surfaceRoom : world.clearance)(x, z);
+        const i = (r * columns + c) * 4;
+        values[i] = (isNearLocks ? world.surfaceRoom : world.clearance)(x, z);
+        values[i + 1] = WeirPool.footbridgeBeach.shallowsAt(x, z);
       }
     }
     return gridTexture(values, columns, rows);
@@ -438,7 +440,8 @@ WeirPool.createWater = (renderer, sky) => {
           if (breaking > 0.0) breaking *= noise(p * 3.1 + 7.0);
           foam = mix(foam, 0.25 * (l.a + r.a + d.a + u.a), 0.03) * 0.9945;
           foam = max(foam, max(fresh, breaking * 0.45));
-          float open = smoothstep(-0.6, 0.6, texture2D(clearanceMap, (p - clearanceArea.xy) / clearanceArea.zw).r);
+          vec2 shore = texture2D(clearanceMap, (p - clearanceArea.xy) / clearanceArea.zw).rg;
+          float open = smoothstep(-0.6, 0.6, shore.r) * (1.0 - 0.07 * shore.g); // waves die away up the beach
           vec2 fromEdge = min(vUv, 1.0 - vUv) * area.zw;
           float soaked = 1.0 - clamp(min(fromEdge.x, fromEdge.y) / ${WAKE_AREA.edge.toFixed(1)}, 0.0, 1.0);
           open *= 1.0 - 0.12 * soaked * soaked;
@@ -674,7 +677,7 @@ WeirPool.createWater = (renderer, sky) => {
           vec3 toEye = cameraPosition - vWorld;
           float distanceToEye = length(toEye);
           toEye /= distanceToEye;
-          float chop = 1.0, whiteWater = 0.0, wakeFoam = 0.0, shoreline = 0.0;
+          float chop = 1.0, whiteWater = 0.0, wakeFoam = 0.0, shoreline = 0.0, shallows = 0.0;
           vec2 flow = CURRENT, wakeSlope = vec2(0.0);
           #ifdef TIDAL
             vec2 mapUv = (p - weirArea.xy) / weirArea.zw;
@@ -683,7 +686,9 @@ WeirPool.createWater = (renderer, sky) => {
             chop = rough.g;
             flow = rough.ba;
             if (mapUv.x < 1.0 && mapUv.y < 1.0 && p.y > clearanceArea.y) {
-              shoreline = 1.0 - smoothstep(0.0, 1.3, abs(texture2D(clearanceMap, (p - clearanceArea.xy) / clearanceArea.zw).r - 0.3));
+              vec2 shore = texture2D(clearanceMap, (p - clearanceArea.xy) / clearanceArea.zw).rg;
+              shallows = shore.g;
+              shoreline = (1.0 - smoothstep(0.0, 1.3, abs(shore.r - 0.3))) * (1.0 - 0.45 * shallows);
             }
             vec2 wakeUv = (p - wakeArea.xy) / wakeArea.zw;
             vec2 fromEdge = min(wakeUv, 1.0 - wakeUv) * wakeArea.zw;
@@ -724,6 +729,7 @@ WeirPool.createWater = (renderer, sky) => {
           float sunward = dot(slope, -sunDirection.xz);
           vec3 deep = vec3(0.034, 0.047, 0.028), silt = vec3(0.118, 0.116, 0.058);
           vec3 body = mix(deep, silt, clamp(0.34 + 0.3 * gusts + clamp(sunward * 3.0, -0.3, 0.4) + 0.25 * shoreline, 0.0, 1.0)) * light * 1.3 * waterLight;
+          body = mix(body, vec3(0.135, 0.105, 0.06) * light * 1.3 * waterLight, shallows * shallows * 0.8); // wet shingle showing through
           body += skyColor(vec3(0.0, 1.0, 0.0)) * mix(0.018, 0.075, wind);
           float aeration = clamp(whiteWater * 1.5 + wakeFoam * 0.9, 0.0, 1.0);
           body = mix(body, vec3(0.2, 0.255, 0.2) * waterLight, aeration * 0.62);

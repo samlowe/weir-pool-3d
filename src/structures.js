@@ -1190,11 +1190,14 @@ WeirPool.createStructures = () => {
         geometry: framedBox(span, 1.75, 0.1, 0.1, 0, height - 0.1, along),
         color: COLORS.white,
       });
-    for (const side of [-0.7, 0.7])
+    for (const side of [-0.7, 0.7]) {
+      const [x, , z] = span.at(side, 0, 0.2);
+      const footY = WeirPool.footbridgeBeach.heightAt(x, z) - 0.5;
       parts.push({
-        geometry: rodBetween(span.at(side, 0.6, 0.2), span.at(side, height - 0.1, 0.2), 0.12, 8),
+        geometry: rodBetween([x, footY, z], [x, height - 0.1, z], 0.12, 8),
         color: COLORS.pile,
       });
+    }
     for (const spot of [gate, pile]) {
       parts.push({
         geometry: rodBetween(raised(spot, -2), raised(spot, height - 0.2), 0.2, 12),

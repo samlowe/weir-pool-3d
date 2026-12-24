@@ -3,6 +3,7 @@
   --panel: rgb(13 34 48 / 0.72);
   --text: #f3f7f8;
   --accent: #ff5a1f;
+  --icon-button: 34px;
 }
 
 * {
@@ -188,6 +189,29 @@ button[aria-pressed="true"] {
   background: #b93a0a;
 }
 
+button.icon,
+#controls button.icon {
+  width: var(--icon-button);
+  padding: 0;
+}
+
+.icon svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[aria-pressed="false"] .when-on,
+[aria-pressed="true"] .when-off {
+  display: none;
+}
+
 #credit {
   position: fixed;
   top: 6px;
@@ -262,6 +286,8 @@ button[aria-pressed="true"] {
 }
 
 body.touch {
+  --icon-button: 44px;
+
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;

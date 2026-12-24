@@ -12,6 +12,23 @@ WeirPool.world = (() => {
   } = WeirPool.util;
 
   const LEVELS = { tidal: 0, lock: 0.9, upper: 2, ground: 2.7 };
+  /** Cross-sections of a natural bank, from dry land to river bed, as [metres outside the water's edge, height]. */
+  const BANK_PROFILES = {
+    tidal: [
+      [2.4, LEVELS.ground + 0.05],
+      [1.5, 2.35],
+      [0.5, 1.15],
+      [-0.4, 0.2],
+      [-2, -1.1],
+    ],
+    upper: [
+      [1.1, LEVELS.ground + 0.05],
+      [0.5, 2.5],
+      [-0.1, 2.05],
+      [-0.7, 1.6],
+      [-1.4, 0.9],
+    ],
+  };
   const bounds = MAP_DATA.bounds;
   const width = bounds.maxX - bounds.minX;
   const depth = bounds.maxZ - bounds.minZ;
@@ -1173,6 +1190,7 @@ WeirPool.world = (() => {
 
   return {
     LEVELS,
+    BANK_PROFILES,
     SLIPWAY,
     FERRY_SLIP,
     ferryForeshore,

@@ -29,8 +29,8 @@ On a touch screen (including a touch laptop, once touched) there are two sliders
 - left thumb: steering, proportional, centring when let go
 - right thumb: throttle, up for ahead and down for astern, returning to neutral when let go
 
-Either takes the helm from the autopilot; the Autopilot button hands it back. Drag the water with another finger to look
-around. Hide panels clears the screen and Show panels brings it back.
+Either takes the helm from the autopilot; the ship's wheel button hands it back. Drag the water with another finger to look
+around. The × button hides the panels and the ☰ button brings them back.
 
 The Go to menu puts the boat, stopped, at a place on the river and gives you the helm. The Autopilot button hands it back.
 
@@ -84,6 +84,7 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/slipway.js`: the lifeboat slipway, launch tractor, trailer and driver
 - `src/launch.js`: the launch from the trailer: its stages, how the boat lifts off, and what holds it until it is clear
 - `src/ferry-road.js`, `src/ferry-slipway.js`: the Boathouse, the Anglers, Quay West, and the public slipway beside the footbridge
+- `src/footbridge-beach.js`: the shingle beach at the island end of the footbridge: its shape, surface, stones, driftwood and plants
 - `src/wharf.js`, `src/wharf-boathouse.js`: the Wharf restaurant, its terrace and river wall, and the timber boathouse next door
 - `src/wharf-flats.js`: the terraced flats and paved quays around the Wharf and the lifeboat slipway
 - `src/riverside-flats.js`: the flats upstream of the Anglers, with their garden and river wall

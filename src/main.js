@@ -101,6 +101,7 @@
     slipway.group,
     WeirPool.createFerryRoad(),
     WeirPool.createFerrySlipway(),
+    WeirPool.createFootbridgeBeach(),
     WeirPool.createWharf(),
     WeirPool.createWharfBoathouse(),
     WeirPool.createWharfFlats(),
@@ -132,14 +133,20 @@
   let time = 0;
   let lastFrame = performance.now();
 
+  /** Show on an icon button, and in its tooltip, whether what it controls is on. */
+  function showToggle(id, isOn, key) {
+    const button = element(id);
+    button.setAttribute("aria-pressed", String(isOn));
+    button.title = `${button.getAttribute("aria-label")}: ${isOn ? "on" : "off"} (${key})`;
+  }
+
   /** Hand control to the autopilot or the player. The autopilot cannot take a boat off the trailer, so it calls a launch off. */
   function setAutopilot(on) {
     if (on && launch.holdsBoat()) resetBoat();
     if (on && !isAutopilot) dynamics.rejoinRoute();
     if (on) touch.release();
     isAutopilot = on;
-    element("autopilot").textContent = on ? "Autopilot: on" : "Autopilot: off";
-    element("autopilot").setAttribute("aria-pressed", String(on));
+    showToggle("autopilot", on, "P");
     showStatus();
   }
 
@@ -232,11 +239,7 @@
     KeyV: () => cameras.cycle(-1),
     KeyP: () => (isAutopilot ? takeHelm() : setAutopilot(true)),
     KeyR: resetBoat,
-    KeyM: () => {
-      const isOn = audio.toggle();
-      element("sound").textContent = isOn ? "Sound: on" : "Sound: off";
-      element("sound").setAttribute("aria-pressed", String(isOn));
-    },
+    KeyM: () => showToggle("sound", audio.toggle(), "M"),
     KeyH: togglePanels,
     Space: () => (isPaused = !isPaused),
   };

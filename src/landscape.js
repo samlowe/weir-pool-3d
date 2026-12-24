@@ -1,7 +1,7 @@
 /* Ground, river banks, trees and reeds. */
 WeirPool.createLandscape = () => {
   const { world, util } = WeirPool;
-  const { LEVELS, bounds, width, depth, DOWNSTREAM_SEAM } = world;
+  const { LEVELS, BANK_PROFILES, bounds, width, depth, DOWNSTREAM_SEAM } = world;
   const {
     toPoints,
     pointInPolygon,
@@ -27,24 +27,6 @@ WeirPool.createLandscape = () => {
     ([x, z]) => Math.hypot(x - weirEndX, z - weirEndZ) < 0.5,
   );
   const townEnd = world.tidalWater.findIndex(([x], i) => i > townStart && x < -460);
-
-  /** Cross-sections of a natural bank, from dry land to river bed, as [metres outside the water's edge, height]. */
-  const BANK_PROFILES = {
-    tidal: [
-      [2.4, LEVELS.ground + 0.05],
-      [1.5, 2.35],
-      [0.5, 1.15],
-      [-0.4, 0.2],
-      [-2, -1.1],
-    ],
-    upper: [
-      [1.1, LEVELS.ground + 0.05],
-      [0.5, 2.5],
-      [-0.1, 2.05],
-      [-0.7, 1.6],
-      [-1.4, 0.9],
-    ],
-  };
 
   /** Tell whether a stretch of bank passes the lifeboat slipway or the boat rollers, where it must be cut finely to end neatly. */
   const isNearSlipway = (ax, az, bx, bz) =>
@@ -75,8 +57,9 @@ WeirPool.createLandscape = () => {
    * @param {number[][]} polygon The water's outline.
    * @param {(i: number, x: number, z: number) => boolean} isWalledAt Whether an edge is walled, from its number and a point on it.
    * @param {{minX: number, maxX: number, minZ: number, maxZ: number}} [limits] Where the outline is only cut off, not a bank.
-   * @returns {Array<{x0: number, z0: number, x1: number, z1: number, start: number[], end: number[], kind: string, along: number, length: number}>}
-   *   Steps with outward directions at each end; those of an earth step are zero where the bank must taper into a wall or gap.
+   * @returns {Array<{x0: number, z0: number, x1: number, z1: number, start: number[], end: number[], kind: string, along: number, length: number,
+   *   isBeach: boolean}>} Steps with outward directions at each end; those of an earth step are zero where the bank must taper into
+   *   a wall or gap. Those along the footbridge beach still count as earth, so that chance falls on the banks either side as before.
    */
   function traceBank(polygon, isWalledAt, limits = bounds) {
     const winding = Math.sign(
@@ -120,7 +103,8 @@ WeirPool.createLandscape = () => {
             : isWalledAt(i, mx, mz) || isIslandEdge || world.isTestReachWall(mx, mz)
               ? "wall"
               : "earth";
-        steps.push({ x0, z0, x1, z1, outX, outZ, kind, along, length: length / count });
+        const isBeach = WeirPool.footbridgeBeach.isEdge(mx, mz);
+        steps.push({ x0, z0, x1, z1, outX, outZ, kind, along, length: length / count, isBeach });
         along += length / count;
       }
     });
@@ -233,15 +217,20 @@ WeirPool.createLandscape = () => {
       fillAll([ANGLERS_CAR_PARK]);
 
       context.globalCompositeOperation = "destination-out";
-      fillAll([...waters, world.ferryForeshore, world.rollerOutline(0, 12)]);
+      fillAll([
+        ...waters,
+        world.ferryForeshore,
+        WeirPool.footbridgeBeach.outline,
+        world.rollerOutline(0, 12),
+      ]);
       stroke(world.weir, "#000", 2);
       context.lineCap = "butt";
       stroke([world.SLIPWAY.top, world.SLIPWAY.bottom], "#000", world.SLIPWAY.width);
       for (const { profile, steps } of banks) {
         if (!profile) continue;
         const [reach] = profile[0];
-        for (const { x0, z0, x1, z1, start, end, kind } of steps) {
-          if (kind === "earth")
+        for (const { x0, z0, x1, z1, start, end, kind, isBeach } of steps) {
+          if (kind === "earth" && !isBeach)
             fillAll([
               [
                 [x0, z0],
@@ -359,7 +348,8 @@ WeirPool.createLandscape = () => {
       });
     };
     for (const { profile, level, steps } of banks) {
-      for (const { x0, z0, x1, z1, start, end, kind, along, length } of steps) {
+      for (const { x0, z0, x1, z1, start, end, kind, along, length, isBeach } of steps) {
+        if (isBeach) continue;
         const us = [along / 6, (along + length) / 6];
         if (kind === "wall") {
           addStrip(
@@ -1062,6 +1052,9 @@ WeirPool.createLandscape = () => {
     );
   }
 
+  const isClearedForBeach = ({ species, x, z }) =>
+    WeirPool.footbridgeBeach.isClearedOf(species, x, z);
+
   /** Draw plants as instanced meshes, grouped by species and map cell so that unseen cells are skipped. */
   function addPlants(plants, species, material, chance) {
     const matrix = new THREE.Matrix4();
@@ -1090,6 +1083,7 @@ WeirPool.createLandscape = () => {
           lerp(...kind.lightness, chance()),
         );
         if (WeirPool.isClearedForObelisk(plant.species, plant.x, plant.z, girth)) continue;
+        if (!plant.belongsToBeach && isClearedForBeach(plant)) continue;
         turn.setFromAxisAngle(up, spin);
         mesh.setMatrixAt(
           planted,
@@ -1110,24 +1104,16 @@ WeirPool.createLandscape = () => {
 
   /** Create the shared foliage material and plant everything. */
   function addVegetation() {
-    const foliage = new THREE.MeshStandardMaterial({
-      map: createFoliageAtlas(),
-      vertexColors: true,
-      alphaTest: 0.38,
-      side: THREE.DoubleSide,
-      roughness: 0.95,
-      envMapIntensity: 0.8,
-    });
-    const bothSidesLit = THREE.ShaderChunk.normal_fragment_begin.replace(
-      "float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;",
-      "float faceDirection = 1.0;",
+    const foliage = util.lightBothSides(
+      new THREE.MeshStandardMaterial({
+        map: createFoliageAtlas(),
+        vertexColors: true,
+        alphaTest: 0.38,
+        side: THREE.DoubleSide,
+        roughness: 0.95,
+        envMapIntensity: 0.8,
+      }),
     );
-    foliage.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace(
-        "#include <normal_fragment_begin>",
-        bothSidesLit,
-      );
-    };
     const { upstream, downstream } = createPlantingMaps();
     const upstreamPlants = [
       ...placeTrees(upstream, [DOWNSTREAM_SEAM, bounds.maxZ], random),
@@ -1153,6 +1139,7 @@ WeirPool.createLandscape = () => {
       ...WeirPool.strawberryValePlants(),
     ];
     addPlants(downstreamPlants, species, foliage, downstreamRandom);
+    addPlants(WeirPool.footbridgeBeachPlants(), species, foliage, seededRandom(1887));
   }
 
   addGround();
