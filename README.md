@@ -52,6 +52,7 @@ adapting to your machine.
 - `src/touch.js`: the steering and throttle sliders for touch screens
 - `src/usage.js`: anonymous visit counts through [GoatCounter](https://www.goatcounter.com), sent only from the published site
 - `src/map-data.js`: generated from OpenStreetMap by `tools/build_map_data.py`
+- `images/`: favicons and the social preview image shown when the site is shared
 
 ## Licence and credits
 
