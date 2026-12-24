@@ -246,6 +246,13 @@
     document.body.classList.toggle("clean");
   }
 
+  /** Show or hide the list of keys. */
+  function toggleHelp() {
+    const keys = element("keys");
+    keys.hidden = !keys.hidden;
+    element("help").setAttribute("aria-expanded", String(!keys.hidden));
+  }
+
   /** Show the selected view in the menu. */
   function refreshView() {
     if (cameras.currentId() === shownView) return;
@@ -260,6 +267,7 @@
     KeyR: resetBoat,
     KeyM: () => showToggle("sound", audio.toggle(), "M"),
     KeyH: togglePanels,
+    Slash: toggleHelp,
     Space: () => (isPaused = !isPaused),
   };
 
@@ -318,6 +326,7 @@
       ["next", "KeyC"],
       ["autopilot", "KeyP"],
       ["sound", "KeyM"],
+      ["help", "Slash"],
       ["hide", "KeyH"],
       ["show", "KeyH"],
     ]) {

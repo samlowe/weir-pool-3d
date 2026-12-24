@@ -20,6 +20,7 @@ the panel says when it is giving way.
 | M | Sound |
 | Space | Pause |
 | H | Hide the panels |
+| ? | Show or hide the list of keys, as the ? button does |
 
 The launch lock and the barge lock are open to the tidal river, so you can drive in, turn round and come out again. Their
 upstream gates stay shut.

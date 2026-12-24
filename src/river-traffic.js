@@ -64,7 +64,7 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
   /** Seconds before the first visit, and between the end of one visit and the next, as [least, most]. */
   const VISITS = {
     paddleboarders: { first: [20, 120], gap: [360, 720] },
-    belle: { first: [60, 240], gap: [540, 960] },
+    belle: { first: [10, 40], gap: [540, 960] },
   };
 
   const COACH_STATION = { lag: 14, shift: -7.5 };

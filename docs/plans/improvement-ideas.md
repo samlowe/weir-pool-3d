@@ -1,17 +1,16 @@
 # Improvement ideas
 
-Written 24 December 2026, from reading the code rather than from testing or profiling the running app. Sizes are rough
-and relative.
+Sizes are rough and relative.
 
 | # | Idea | Size | Status |
 | --- | --- | --- | --- |
-| 1 | Place the boat at a location | Medium | Built, core capability |
-| 2 | Link previews and favicon | Small | Built, not yet deployed |
-| 3 | Richer sound | Small | Built, engine approved by ear |
-| 4 | Gamepad support | Small | Idea |
-| 5 | Photo mode | Small to medium | Idea, builds on 1 |
+| 1 | Place the boat at a location | Medium | Built |
+| 2 | Link previews and favicon | Small | Built |
+| 3 | Richer sound | Small | Built |
+| 4 | Gamepad support | Small | Not planned |
+| 5 | Photo mode | Small to medium | Not planned |
 | 6 | Place labels | Small to medium | Idea, can share its places with 1 |
-| 7 | Other river users and wildlife | Large | Built, not yet tried on a phone |
+| 7 | Other river users and wildlife | Large | Built |
 | 8 | Time of day and weather | Medium to large | First version built; rain and night to come |
 | 9 | Tide and river flow | Large | Idea |
 | 10 | Smoke tests | Small to medium | Idea |
@@ -67,7 +66,7 @@ The same options also work after a `?`, for example `?place=jh&view=chase`. If b
   across the river. Placing the boat must reset that position, and the spray should be checked for the same problem. The
   camera should cut to the new position, not glide there.
 
-### Agreed behaviour
+### Behaviour
 
 - **Who has the helm on arrival?** The boat arrives stationary with the player at the helm. Otherwise the
   autopilot would drive it straight off. The Autopilot button still hands it back.
@@ -83,7 +82,7 @@ A description, social preview image and favicon, so shared links do not look bar
 
 ### 3. Richer sound
 
-Agreed:
+Includes:
 
 - hull slaps and bumps, generated in code
 - engine, wash and weir panned left or right relative to the camera
@@ -93,9 +92,13 @@ Agreed:
 
 ### 4. Gamepad support
 
+Not planned.
+
 Throttle and steering are already analogue for the touch sliders, so a gamepad should fit the same path.
 
 ### 5. Photo mode
+
+Not planned.
 
 A free camera while paused, saving an image, and a link that restores the exact position and view. The link can reuse the
 location options from idea 1.
@@ -114,7 +117,7 @@ appear only when it is sunny. Birds and the seal can appear in any condition.
 
 - **Swans and ducks:** small groups near the banks that paddle away as the lifeboat approaches. Ducks may take off if it
   comes in fast.
-- **Seal:** they do occasionally come this far up the Thames. After about 20 seconds with the lifeboat below 3 knots,
+- **Seal:** they do occasionally come this far up the Thames. After about 15 seconds with the lifeboat below 3 knots,
   there is a chance that a head surfaces about 9 to 16 m off one side, in view of the camera. It looks around, watches the
   boat, then dives. It dives at once if the boat speeds up or turns towards it, and then stays away for several minutes.
   It must never be close enough to be hit.
@@ -128,8 +131,7 @@ appear only when it is sunny. Birds and the seal can appear in any condition.
   is the fallback, switched on by `BELLE_ENTERS_LOCK` in `src/river-traffic.js`. It never goes under the footbridge.
 - **Inside of the locks (built):** the launch lock and the barge lock need walls that go down to the tidal water level, for the
   Yarmouth Belle to enter. Keep it simple: plain weathered walls, a few ladders and chains, and gates. The gates at the
-  upstream end always stay shut. [Photo from the water](https://teddingtontown.co.uk/wp-content/uploads/2023/08/boat2-600x430.jpg),
-  [better photo along the chamber](https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcR5utbNk4npJfiUmFd-FlrQYkXxGhpOPwVYbFEEoSKfCpFVKrW2EsjyS0oO&s=10).
+  upstream end always stay shut. [Photo from the water](https://teddingtontown.co.uk/wp-content/uploads/2023/08/boat2-600x430.jpg).
 - **Autopilot:** it slows down and gives other river users room, instead of passing them at full speed.
 - **Player at the helm:** other craft hold their position or turn aside, and a collision is a soft bump. Nobody is hurt.
 
@@ -137,7 +139,7 @@ Yarmouth Belle facts, from the [National Historic Ships register](https://www.na
 25 m long, 6 m in the beam, built in 1892, with dummy paddle wheels and funnel. Photos:
 [Turks](https://www.turks.co.uk/_webedit/cached-images/432-0-0-2-10000-9996-768.jpg),
 [National Historic Ships](https://www.nationalhistoricships.org.uk/sites/default/files/data/nrhv/vessels/2104_YARMOUTHBELLE_1.jpg).
-They are for reference only and must not be copied into the project. Suggested: write to Turks before publishing.
+They are for reference only and must not be copied into the project.
 
 #### Shared design
 
@@ -166,8 +168,6 @@ Each part is a new file in `src/`, so that they can be built side by side.
 1. **Built:** models, wildlife and movement, as separate new files, with the inside of the locks alongside them.
 2. **Built:** join them to the page and frame loop, slow the autopilot, start it gently from tight
    places such as the lifeboat slipway, add collisions and wakes, and make R reset the wake and cut the camera.
-3. **Partly done:** check the whole scene for appearance and speed. Checked in a desktop browser; a real phone and Safari
-   are still to do.
 
 ### 8. Time of day and weather
 
@@ -180,7 +180,7 @@ A "Conditions" menu of set conditions, with an address option such as `#sky=gold
 3. **Rain:** falling rain, rings on the water and a matching sound
 4. **Night:** navigation lights, lit windows, street lamps and a searchlight. The hardest, so last.
 
-Steps 1 and 2 are the first version, and are built. Mist was tried and dropped. Each condition also says whether it counts as daylight and good weather, which decides
+Steps 1 and 2 are the first version, and are built. Each condition also says whether it counts as daylight and good weather, which decides
 whether idea 7's rowers, paddleboarders and Yarmouth Belle appear.
 
 ### 9. Tide and river flow
@@ -204,7 +204,7 @@ loads, so those would have to follow the tide, as would the line where the lifeb
 ### 10. Smoke tests
 
 There are no automated tests. Useful first checks: the scene loads without errors, every view renders, and the autopilot
-completes a lap without getting stuck. Browser tests would probably need a new development dependency, to be agreed first.
+completes a lap without getting stuck. Browser tests would probably need a new development dependency.
 
 ### 11. Performance check
 
@@ -213,7 +213,7 @@ Profile first to see which matters.
 
 ## Parked: missions and games
 
-Left for now, and recorded so that the thinking is not lost.
+Left for now.
 
 ### 12. Rescue mission
 
@@ -229,7 +229,7 @@ A first version:
 Launching with the tractor is built, as Launch in the "Go to" menu, and could begin the mission. Recovering the boat onto the
 trailer is left out at first.
 
-Suggested, but not decided:
+Possible approach:
 
 - **Tone:** calm and realistic, rewarding good handling over speed.
 - **Failure:** none, just a lower rating. A casualty who can be lost feels wrong for the subject.
@@ -247,8 +247,10 @@ Use the test pontoons for coming alongside, holding station or figures of eight,
 
 ## Order
 
-Ideas 1, 2, 3 and 7 and the first version of 8 are built, but not yet deployed. What remains:
+Ideas 1, 2, 3 and 7 and the first version of 8 are built and live at https://weirpool.stream. So are the tractor launch, boats
+entering the locks, the river down to Mallard Place, the footbridge beach and a faster start. Order for the rest:
 
-1. Try it on a real phone and in Safari, and then deploy
-2. Gamepad support (4) and photo mode (5)
-3. Rain, then night (8)
+1. Rain, then night (8)
+2. Tide and river flow (9)
+
+Place labels (6), smoke tests (10) and the performance check (11) can fit in anywhere.

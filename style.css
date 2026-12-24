@@ -185,7 +185,8 @@ select:focus-visible {
   outline-offset: 2px;
 }
 
-button[aria-pressed="true"] {
+button[aria-pressed="true"],
+button[aria-expanded="true"] {
   background: #b93a0a;
 }
 
@@ -245,7 +246,8 @@ button.icon,
   display: none;
 }
 
-.compact #keys,
+body.touch #help,
+body.touch #keys,
 .compact #controls label {
   display: none;
 }

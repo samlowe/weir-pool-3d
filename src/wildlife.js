@@ -91,10 +91,10 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
    */
   const SEAL = {
     calmSpeed: 3 / 1.94384,
-    calmSeconds: 20,
-    chance: 0.13,
+    calmSeconds: 15,
+    chance: 0.18,
     chanceEvery: 5,
-    awaySeconds: [180, 330],
+    awaySeconds: [150, 270],
     visitSeconds: { still: [13, 20], moving: [8, 13] },
     distance: { still: [9, 10.5], moving: [12, 16] },
     nearest: 5.8,
