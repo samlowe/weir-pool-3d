@@ -93,6 +93,7 @@
   function setAutopilot(on) {
     if (on && !isAutopilot) dynamics.rejoinRoute();
     if (on) touch.release();
+    else WeirPool.usage.countEvent("took-the-helm", "Took the helm");
     isAutopilot = on;
     element("autopilot").textContent = on ? "Autopilot: on" : "Autopilot: off";
     element("autopilot").setAttribute("aria-pressed", String(on));
@@ -338,6 +339,7 @@
   function revealFirstFrame(now) {
     frame(now);
     element("loading").remove();
+    WeirPool.usage.countVisit();
     renderer.setAnimationLoop(frame);
   }
 

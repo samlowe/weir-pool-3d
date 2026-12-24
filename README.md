@@ -50,6 +50,7 @@ adapting to your machine.
 - `src/lock-islands.js`, `src/lock-keepers.js`: the man-made island and its locks, gates and gardens, the boat rollers, and the lock-keeper's building
 - `src/dynamics.js`, `src/cameras.js`, `src/audio.js`, `src/main.js`: handling, autopilot, views, sound and the frame loop
 - `src/touch.js`: the steering and throttle sliders for touch screens
+- `src/usage.js`: anonymous visit counts through [GoatCounter](https://www.goatcounter.com), sent only from the published site
 - `src/map-data.js`: generated from OpenStreetMap by `tools/build_map_data.py`
 
 ## Licence and credits

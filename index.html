@@ -27,6 +27,9 @@
         const retry = loading.querySelector(".retry");
         retry.hidden = false;
         retry.addEventListener("click", () => location.reload());
+        if (!isDownloadFailure) {
+          window.WeirPool?.usage?.countEvent("failed-to-start", "3D scene failed to start");
+        }
       }
       window.addEventListener("error", showLoadingFailure, { capture: true, once: true });
     </script>
@@ -88,6 +91,7 @@
     </p>
     <p id="copyright">© 2026 Sam Lowe</p>
 
+    <script src="src/usage.js"></script>
     <script src="vendor/three.min.js"></script>
     <script src="src/map-data.js"></script>
     <script src="src/util.js"></script>
