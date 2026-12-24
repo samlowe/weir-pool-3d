@@ -27,6 +27,7 @@ WeirPool.createPlaces = (start) => {
     createPlace("footbridge", "Under the footbridge", 51.4301, -0.32201, 290),
     createPlace("ferry-road", "Ferry Road slipway", 51.42998, -0.32219, 40),
     createPlace("lifeboat-station", "Lifeboat slipway", 51.43141, -0.32552, 300),
+    createPlace("barge-lock", "Barge lock", 51.432476, -0.325673, 125.5),
     createPlace("jh", "JH (Boat handling)", 51.433603, -0.327979, 251),
   ];
 

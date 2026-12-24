@@ -35,6 +35,7 @@ A "Go to" menu beside the View menu, with places such as:
 | Under the suspension footbridge (middle of the open channel) | 51.43010, -0.32201 |
 | End of the Ferry Road public slipway, by the Boathouse | 51.42998, -0.32219 |
 | Just beyond the end of the lifeboat station slipway | 51.43141, -0.32552 |
+| Just outside the barge lock's open gates, facing in | 51.432476, -0.325673 |
 | JH (Boat handling), facing the gap between the pontoons | 51.433603, -0.327979 |
 
 These are the positions as built, in `src/places.js`. The foot of the lifeboat slipway counts as a bank in the collision

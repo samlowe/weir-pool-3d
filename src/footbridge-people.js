@@ -12,7 +12,8 @@
  */
 WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }) => {
   const { clamp, lerp, smoothstep } = WeirPool.util;
-  const { createRig, addFigure, blob, loft, soleDepth, BODY } = WeirPool.figures;
+  const { createRig, addFigure, blob, shell, soleDepth, BODY } = WeirPool.figures;
+  const { drift, watch, settle, shiftWeight, hangHand, SHIRT } = WeirPool.figures;
   const { damp } = THREE.MathUtils;
 
   const UP = new THREE.Vector3(0, 1, 0);
@@ -25,10 +26,6 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
   const HEAD_RISE = BODY.waist + BODY.neckRise + BODY.neck;
   const PARAPET_HEIGHT = 1.17;
   const HAND_THICKNESS = 0.016;
-  /** How far a head can turn from straight ahead, and how far round the boat can be before a person stops trying. */
-  const NECK_LIMIT = 1.2;
-  const NOTICE_LIMIT = 1.9;
-
   const COLORS = {
     lens: 0x15181b,
     phone: 0x17191c,
@@ -47,16 +44,6 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
     [0.04, 0.188, 0.146, 0.004],
     [-0.11, 0.204, 0.166, 0.004],
     [-0.115, 0.15, 0.11, -0.01],
-  ];
-  const SHIRT = [
-    [0.475, 0.075, 0.064, -0.012],
-    [0.445, 0.156, 0.088, -0.01],
-    [0.4, 0.19, 0.106, -0.006],
-    [0.31, 0.184, 0.126, 0],
-    [0.18, 0.166, 0.12, 0.002],
-    [0.05, 0.172, 0.13, 0],
-    [-0.07, 0.19, 0.152, 0],
-    [-0.075, 0.15, 0.115, -0.014],
   ];
   const FITTED_TOP = [
     [0.475, 0.068, 0.058, -0.012],
@@ -79,7 +66,6 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
 
   const rig = createRig();
   const boatPosition = new THREE.Vector3();
-  const sight = new THREE.Vector3();
   const turned = new THREE.Quaternion();
   const scaled = new THREE.Vector3();
   const spot = new THREE.Vector3();
@@ -125,13 +111,6 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
     }
     rig.addPart(geometry, person.bones[bone], color);
   }
-
-  /** Create a closed shape of one colour from rows like those of the clothes. */
-  const shell = (rows, sides = 10) =>
-    loft(
-      rows.map(([y, rx, rz, z = 0]) => ({ y, rx, rz, z, color: 0xffffff })),
-      sides,
-    );
 
   /** Add a turned-down collar, and the front of a shirt showing in the opening of a jacket. */
   function addCollar(person, color, shirtColor) {
@@ -204,12 +183,6 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
     hand.bar.set(Math.cos(heading), 0, -Math.sin(heading));
   }
 
-  /** Turn a hand to hang from the wrist with its palm towards the body. */
-  function hangHand(hand, i) {
-    hand.wrist.set(0, 1, 0);
-    hand.bar.set(0, 0, -SIDES[i]);
-  }
-
   /** Turn a hand thumb up, as if round a cup, its fingers pointing a way in the figure's space. */
   function cupHand(hand, i, heading) {
     hand.wrist.set(-Math.sin(heading), 0, -Math.cos(heading));
@@ -218,58 +191,9 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
 
   /* ---------- Behaviour ---------- */
 
-  /** A slow drift between -1 and 1 that lingers at each end, different for each seed. */
-  const drift = (time, seconds, seed) =>
-    Math.tanh(
-      2.2 * Math.sin((time / seconds) * Math.PI * 2 + seed) +
-        0.7 * Math.sin((time / seconds) * 4.4 + seed * 3),
-    );
-
-  /**
-   * Turn a person's head after the lifeboat while it is near and not behind them, and otherwise where they would look.
-   * @param {object} person
-   * @param {number} restTurn Way they look when the boat is of no interest, in the figure's space.
-   * @param {number} restTilt How far up they look then.
-   * @param {number} range Metres within which they notice the boat.
-   * @param {number} dt Seconds since the last frame.
-   */
-  function watch(person, restTurn, restTilt, range, dt) {
-    const { pose, headCentre } = person;
-    sight.copy(boatPosition).applyMatrix4(person.inverse).sub(headCentre);
-    const bearing = Math.atan2(sight.x, sight.z);
-    const flat = Math.hypot(sight.x, sight.z);
-    person.distance = flat * person.scale;
-    const isNoticed = person.distance < range && Math.abs(bearing) < NOTICE_LIMIT;
-    const interest = isNoticed ? 1 : 0;
-    const turn = isNoticed ? clamp(bearing, -NECK_LIMIT, NECK_LIMIT) : restTurn;
-    const tilt = isNoticed ? clamp(Math.atan2(sight.y, flat), -0.7, 0.2) : restTilt;
-    if (person.gaze === null) {
-      person.gaze = { turn, tilt };
-      person.interest = interest;
-    }
-    person.gaze.turn = damp(person.gaze.turn, turn, 2.6, dt);
-    person.gaze.tilt = damp(person.gaze.tilt, tilt, 2.6, dt);
-    person.interest = damp(person.interest, interest, 2, dt);
-    pose.turn = person.gaze.turn;
-    pose.tilt = person.gaze.tilt;
-  }
-
-  /** Rest a person's weight on one leg and then the other, with a slight sway of breathing. */
-  function shiftWeight(person, time, seconds, seed) {
-    const { pose, rest } = person;
-    const lean = drift(time, seconds, seed);
-    const breath = Math.sin(time * 1.5 + seed);
-    pose.hips.set(rest.x + lean * 0.028, rest.y - 0.004 + 0.003 * breath, rest.z);
-    pose.sway = rest.sway - lean * 0.045;
-    pose.curve = rest.curve + breath * 0.007;
-  }
-
-  /** Remember how a person stands, for shiftWeight. */
-  function settle(person, { x = 0, y, z = 0, pitch = 0, curve = 0, sway = 0 }) {
-    person.rest = { x, y, z, sway, curve };
-    person.pose.pitch = pitch;
-    person.pose.hips.set(x, y, z);
-  }
+  /** Watch the boat, or otherwise look a way given by a turn and tilt. */
+  const watchBoat = (person, turn, tilt, range, dt) =>
+    watch(person, boatPosition, { turn, tilt, range, dt });
 
   /** An older man with his arms folded on the upstream parapet, watching the river. */
   function createGrandfather() {
@@ -313,7 +237,7 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
       hand.elbow.set(side, -0.15, 0.35);
     });
     return (time, dt) => {
-      watch(person, 0.25 * drift(time, 31, 1), -0.16, 90, dt);
+      watchBoat(person, 0.25 * drift(time, 31, 1), -0.16, 90, dt);
       shiftWeight(person, time, 37, 0.4);
       person.solve();
     };
@@ -374,7 +298,7 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
     }
 
     return (time, dt) => {
-      watch(person, 0.35 * drift(time, 17, 4), -0.12, 90, dt);
+      watchBoat(person, 0.35 * drift(time, 17, 4), -0.12, 90, dt);
       shiftWeight(person, time, 19, 2);
       const isWaving = person.interest > 0.5 && person.distance < 48 && time % 16 < 9;
       greeting = damp(greeting, isWaving ? 1 : 0, 4, dt);
@@ -420,7 +344,7 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
     const pocket = new THREE.Vector3(-0.155, 0.85, 0.035);
     const gesture = new THREE.Vector3(-0.17, 1.16, 0.33);
     return (time, dt) => {
-      watch(person, 0.05 + 0.1 * drift(time, 13, 1), -0.05, 45, dt);
+      watchBoat(person, 0.05 + 0.1 * drift(time, 13, 1), -0.05, 45, dt);
       shiftWeight(person, time, 29, 3);
       const speaking = smoothstep(0.25, 0.8, Math.sin(time * 0.42)) * (1 - person.interest);
       person.pose.tilt += speaking * 0.05 * Math.sin(time * 3.1);
@@ -492,7 +416,7 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
       COLORS.cupLid,
     );
     return (time, dt) => {
-      watch(person, 0.02 + 0.08 * drift(time, 11, 5), 0.06, 45, dt);
+      watchBoat(person, 0.02 + 0.08 * drift(time, 11, 5), 0.06, 45, dt);
       shiftWeight(person, time, 41, 5);
       person.pose.tilt += 0.03 * Math.sin(time * 2.3) * smoothstep(0.4, 0.9, Math.sin(time * 0.31));
       cupPlace.set(0.1, 1.14 + 0.012 * Math.sin(time * 0.9), 0.3);
@@ -617,7 +541,7 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
     }
 
     return (time, dt) => {
-      watch(person, 0.45 * drift(time, 23, 2), -0.1, 75, dt);
+      watchBoat(person, 0.45 * drift(time, 23, 2), -0.1, 75, dt);
       shiftWeight(person, time, 33, 1);
       person.pose.twist = person.gaze.turn * 0.62;
       person.solveTorso();
@@ -828,7 +752,7 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
       pose.pitch = lerp(0.03, 0.07, striding) + 0.05 * resting;
       pose.twist = -0.11 * Math.sin(beat) * striding;
       pose.curve = 0.006 * Math.sin(time * 1.6);
-      watch(person, 0.18 * drift(time, 21, 3), -0.06, 55, dt);
+      watchBoat(person, 0.18 * drift(time, 21, 3), -0.06, 55, dt);
       person.solveTorso();
       for (let i = 0; i < 2; i++) {
         placeHand(i, cycles, resting);

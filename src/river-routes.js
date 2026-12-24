@@ -48,13 +48,15 @@ WeirPool.createRiverRoutes = () => {
   /**
    * The barge lock along its centre line, and how the passenger boat lines up for it: distances in metres
    * from the tidal gates to where she lies inside and to where she straightens up outside, the z at which
-   * she leaves her lane, how far she steps aside in open water, and her speeds there and on arrival.
+   * she leaves her lane, how far she steps aside in open water, and her speeds there and on arrival. She waits for the
+   * lifeboat to leave the lock with her middle so far from the gates, which gives it room to come out past her bow.
    */
   const LOCK = {
     tidalGate: [-383.95, -268.4],
     innerGate: [-297.45, -206.7],
     berth: 62,
     lineUp: 55,
+    waiting: 38,
     joinZ: -430,
     lane: 10,
     sway: 14,
@@ -371,10 +373,22 @@ WeirPool.createRiverRoutes = () => {
    * Lay out the passenger boat's way between the downstream edge and her berth in the barge lock.
    * @param {boolean} isInbound True to come up the reach into the lock, false to come out and go back down.
    * @param {object} kind Her handling, from createRiverTraffic.
-   * @returns {object} A route on which she cannot step aside near the lock, and slows right down there.
+   * @returns {object} A route on which she cannot step aside near the lock, and slows right down there. Inbound, waitAt
+   *   is how far along it she waits if the lifeboat is in the lock.
    */
   function lock(isInbound, kind) {
-    const { tidalGate, innerGate, berth, lineUp, joinZ, lane: offset, sway, speed, creep } = LOCK;
+    const {
+      tidalGate,
+      innerGate,
+      berth,
+      lineUp,
+      waiting,
+      joinZ,
+      lane: offset,
+      sway,
+      speed,
+      creep,
+    } = LOCK;
     const length = Math.hypot(innerGate[0] - tidalGate[0], innerGate[1] - tidalGate[1]);
     const axis = [(innerGate[0] - tidalGate[0]) / length, (innerGate[1] - tidalGate[1]) / length];
     const onAxis = (into) => [tidalGate[0] + axis[0] * into, tidalGate[1] + axis[1] * into];
@@ -413,6 +427,7 @@ WeirPool.createRiverRoutes = () => {
         Math.sqrt(route.speed[i + 1] ** 2 + kind.acceleration * 2 * route.step),
       );
     route.isDock = isInbound;
+    route.waitAt = isInbound ? route.length - route.step - berth - waiting : Infinity;
     return route;
   }
 

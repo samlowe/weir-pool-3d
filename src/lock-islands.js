@@ -116,6 +116,61 @@ WeirPool.lockIslandPlants = () => {
   return [...mapped, ...border, ...beds, ...weeds];
 };
 
+/** How far the control pedestals stand beyond a gate's heel, and to one side of the line of the gate. */
+const LOCK_CONTROL = { beyond: 0.75, aside: 1.2, top: 1.135 };
+
+/**
+ * List the control pedestals, one by the heel of every mitre gate.
+ * @returns {Array<{at: number[], inboard: number[], reach: number, side: number, gate: number[][]}>} Each pedestal's map
+ *   position, the unit map direction from the operator's side towards it, its distance from the middle of the gate,
+ *   which side of that line it is on (1 or -1), and the gate it works.
+ */
+WeirPool.lockControlPosts = () => {
+  const { world } = WeirPool;
+  return world.lockGates
+    .filter((gate) => gate.length === 3)
+    .flatMap((gate) => {
+      const [first, , last] = gate;
+      const middle = [(first[0] + last[0]) / 2, (first[1] + last[1]) / 2];
+      const slot = world.tidalGates.includes(gate) ? world.GATE_RECESS.depth + 0.1 : 0;
+      return [
+        [first, 1],
+        [last, -1],
+      ].map(([heel, side]) => {
+        const length = Math.hypot(heel[0] - middle[0], heel[1] - middle[1]);
+        const [dx, dz] = [(heel[0] - middle[0]) / length, (heel[1] - middle[1]) / length];
+        const reach = length + slot + LOCK_CONTROL.beyond;
+        const [outX, outZ] = [-dz * side, dx * side];
+        return {
+          at: [
+            middle[0] + dx * reach + outX * LOCK_CONTROL.aside,
+            middle[1] + dz * reach + outZ * LOCK_CONTROL.aside,
+          ],
+          inboard: [-outX, -outZ],
+          reach,
+          side,
+          gate,
+        };
+      });
+    });
+};
+WeirPool.LOCK_CONTROL = LOCK_CONTROL;
+
+/** Where two paddlers carry a kayak up the rollers' steps: their places along the slope, and across it. */
+WeirPool.LOCK_PORTAGE = { along: [-1.3, 1.1], across: 1.05 };
+
+/** Find the height of the rollers' slope at a distance along them. */
+WeirPool.lockRollerHeight = (along) => {
+  const { profile } = WeirPool.world.ROLLERS;
+  const { clamp, lerp } = WeirPool.util;
+  const end = Math.max(
+    1,
+    profile.findIndex(([reach]) => reach >= along),
+  );
+  const [[from, low], [to, high]] = [profile[end - 1], profile[end]];
+  return lerp(low, high, clamp((along - from) / (to - from), 0, 1));
+};
+
 /**
  * Build the man-made lock island, the spurs either side of the skiff lock, all the lock gates and the boat rollers.
  * @returns {THREE.Group} Static scenery, merged by material.
@@ -124,6 +179,7 @@ WeirPool.createLockIslands = () => {
   const { world, util, lockIslandFrame } = WeirPool;
   const { LEVELS, LOCK_ISLANDS, ROLLERS } = world;
   const { seededRandom, canvasTexture, mergeParts, lerp, toPoints } = util;
+  const rollerHeight = WeirPool.lockRollerHeight;
   const GROUND = LEVELS.ground;
   const random = seededRandom(97);
   const group = new THREE.Group();
@@ -630,7 +686,7 @@ WeirPool.createLockIslands = () => {
   function addMitreGates(points, { isOpen = false } = {}) {
     const [first, meeting, last] = points;
     const middle = [(first[0] + last[0]) / 2, (first[1] + last[1]) / 2];
-    const { depth } = world.GATE_RECESS;
+    const posts = WeirPool.lockControlPosts().filter(({ gate }) => gate === points);
     for (const [heel, side] of [
       [first, 1],
       [last, -1],
@@ -680,10 +736,16 @@ WeirPool.createLockIslands = () => {
         );
       }
       const quay = frameBetween(middle, heel);
-      const reach = quay.length + (isOpen ? depth + 0.1 : 0);
+      const { reach: post } = posts.find((candidate) => candidate.side === side);
+      const reach = post - LOCK_CONTROL.beyond;
       addBox(quay, [1.5, 0.5, 0.75], [reach + 1, 0.3, side * -0.9], COLOR.cabinet);
-      addBox(quay, [0.45, 1.05, 0.4], [reach + 0.75, 0.55, side * 1.2], COLOR.steel);
-      addBox(quay, [0.5, 0.07, 0.5], [reach + 0.75, 1.1, side * 1.2], COLOR.dark);
+      addBox(quay, [0.45, 1.05, 0.4], [post, 0.55, side * LOCK_CONTROL.aside], COLOR.steel);
+      addBox(
+        quay,
+        [0.5, 0.07, 0.5],
+        [post, LOCK_CONTROL.top - 0.035, side * LOCK_CONTROL.aside],
+        COLOR.dark,
+      );
       addRailing(
         quay,
         [
@@ -1111,17 +1173,6 @@ WeirPool.createLockIslands = () => {
 
   /* ---------- Rollers ---------- */
 
-  /** Find the height of the rollers' slope at a distance along them. */
-  function rollerHeight(along) {
-    const { profile } = ROLLERS;
-    const end = Math.max(
-      1,
-      profile.findIndex(([reach]) => reach >= along),
-    );
-    const [[from, low], [to, high]] = [profile[end - 1], profile[end]];
-    return lerp(low, high, util.clamp((along - from) / (to - from), 0, 1));
-  }
-
   /** Shape a bar of rectangular section between two world positions, keeping its top level across. */
   function beamBetween(from, to, breadth, height) {
     const [start, end] = [new THREE.Vector3(...from), new THREE.Vector3(...to)];
@@ -1136,7 +1187,7 @@ WeirPool.createLockIslands = () => {
     const { origin, direction, width, profile, wallWidth } = ROLLERS;
     const slope = createFrame(origin, direction, 0);
     const tracks = [3.3, 5.8, 8.3];
-    const walkway = 1.05;
+    const { across: walkway } = WeirPool.LOCK_PORTAGE;
     for (let i = 1; i < profile.length; i++) {
       const [[a0, y0], [a1, y1]] = [profile[i - 1], profile[i]];
       const corners = [
@@ -1236,7 +1287,7 @@ WeirPool.createLockIslands = () => {
     const rail = (across) =>
       [-4.6, -0.4, 5.9, 7.9, 12.2].map((along) => [along, rollerHeight(along) + 0.05, across]);
     addRailing(slope, rail(walkway + 1), COLOR.white, { spacing: 2 });
-    addPaddlers(slope, walkway);
+    addCarriedKayak(slope);
     addKayak(
       slope,
       [2.2, rollerHeight(2.2) + 0.45, tracks[1]],
@@ -1263,87 +1314,17 @@ WeirPool.createLockIslands = () => {
     }
   }
 
-  /** Stand a simple figure at a place in a frame, with hands at given offsets if they are holding something. */
-  function addFigure(
-    frame,
-    [along, y, across],
-    facing,
-    { coat, legs = 0x2c3140, hair = 0x3a2a1e, hat, hands },
-  ) {
-    const body = {
-      at: (x, height, z) =>
-        frame.at(
-          along + Math.cos(facing) * z + Math.sin(facing) * x,
-          y + height,
-          across + Math.sin(facing) * z - Math.cos(facing) * x,
-        ),
-    };
-    const solid = (geometry, at, color) =>
-      props.push({
-        geometry: geometry.rotateY(frame.angle - facing).translate(...body.at(...at)),
-        color,
-      });
-    solid(new THREE.CapsuleGeometry(0.18, 0.36, 2, 8).scale(0.72, 1, 1.15), [0, 1.14, 0], coat);
-    for (const side of [-1, 1]) {
-      addRod(body, [side * 0.1, 0, side * 0.09], [side * 0.09, 0.88, 0], 0.07, legs, 6, 0.09);
-      const hand = hands ? hands[side < 0 ? 0 : 1] : [side * 0.3, 0.82, 0.08];
-      const elbow = [
-        (hand[0] + side * 0.42) / 2,
-        (hand[1] + 1.32) / 2 - (hands ? 0.08 : 0),
-        hand[2] / 2 + 0.02,
-      ];
-      addRod(body, [side * 0.21, 1.4, 0], elbow, 0.055, coat, 5);
-      addRod(body, elbow, hand, 0.045, 0xd1a07e, 5);
-    }
-    solid(new THREE.SphereGeometry(0.115, 8, 6), [0, 1.69, 0], 0xd1a07e);
-    solid(new THREE.SphereGeometry(0.125, 8, 4, 0, 6.3, 0, 1.6), [0, 1.71, -0.01], hat ?? hair);
-  }
-
-  /** Send two paddlers up the steps with a kayak on their shoulders. */
-  function addPaddlers(slope, across) {
-    const carried = [-1.3, 1.1];
+  /** Carry a kayak on the shoulders of the two paddlers on the steps. */
+  function addCarriedKayak(slope) {
+    const { along: carried, across } = WeirPool.LOCK_PORTAGE;
     const [low, high] = carried.map(rollerHeight);
-    carried.forEach((along, i) => {
-      addFigure(slope, [along, rollerHeight(along) + 0.05, across], 0, {
-        coat: [0xe2502c, 0x2a7a8c][i],
-        legs: 0x1d2024,
-        hair: [0x6b4a2c, 0x201914][i],
-        hands: [
-          [-0.2, 1.62, 0.2],
-          [0.42, 1.5, 0.2],
-        ],
-      });
-    });
     addKayak(
       slope,
-      [-0.1, (low + high) / 2 + 1.62, across - 0.33],
+      [-0.1, (low + high) / 2 + 1.56, across - 0.36],
       4.4,
       0xf2b21b,
       Math.atan2(high - low, carried[1] - carried[0]),
     );
-  }
-
-  /** Put a lock-keeper at the launch lock and a few visitors about the island. */
-  function addPeople() {
-    const [launch] = world.locks;
-    const quay = frameBetween(launch[0], launch[1]);
-    addFigure(quay, [2.2, 0.05, -2.2], 1.2, {
-      coat: 0x1f3f7a,
-      legs: 0x1c2333,
-      hat: 0x1b2540,
-      hands: [
-        [-0.18, 1.12, 0.42],
-        [0.18, 1.12, 0.42],
-      ],
-    });
-    for (const [along, across, facing, coat, legs] of [
-      [36, 4.4, 0.2, 0xb8473a, 0x3b4660],
-      [36.6, 3.7, 0.1, 0xe4dfd2, 0x6a5b48],
-      [100, 3.9, 3.1, 0x4f6b3a, 0x2c3140],
-      [139.5, 3.4, -1.6, 0xd6b24a, 0x3d5a80],
-      [138.7, 3.5, -1.3, 0x7a4f86, 0x25282e],
-    ])
-      addFigure(island, [along, 0.05, across], facing, { coat, legs });
   }
 
   /* ---------- Materials ---------- */
@@ -1487,7 +1468,6 @@ WeirPool.createLockIslands = () => {
   addGarden();
   addSpurHut();
   addRollers();
-  addPeople();
   const openings = WeirPool.addLockKeepersBuilding({
     surfaces,
     addPanel,

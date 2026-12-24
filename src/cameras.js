@@ -1,7 +1,7 @@
 /* Switchable views: on-board, chasing, trackside, aerial, and a replay director that cuts between them. */
 WeirPool.createCameras = (camera, boatRoot, canvas) => {
-  const { world, util } = WeirPool;
-  const { clamp } = util;
+  const { world, util, lockContact } = WeirPool;
+  const { clamp, lerp, smoothstep } = util;
   const damp = THREE.MathUtils.damp;
 
   const TRACKSIDE_SPOTS = [
@@ -39,6 +39,25 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
   };
   const SLIPWAY_SPOT = [...SLIPWAY_EYE, SLIPWAY_STRETCH.anchorX, SLIPWAY_STRETCH.anchorZ];
   TRACKSIDE_SPOTS.push(SLIPWAY_SPOT);
+  /** Where to stand on the lock sides while the boat is in a lock, whose walls hide it from the riverbank. */
+  const LOCKSIDE_SPOTS = [
+    [-372.9, 4.7, -254],
+    [-346.2, 4.7, -248.2],
+    [-329.3, 4.7, -223.2],
+    [-306.5, 4.7, -219.4],
+    [-272.2, 4.7, -155.9],
+    [-256, 4.7, -138],
+    [-243.5, 4.7, -142.4],
+  ];
+  /**
+   * Seeing over a lock's wall: the camera's height above the water beside the boat, how much more it needs for each metre
+   * away, up to so many metres, and the width of water over which it climbs there.
+   */
+  const LOCK_VIEW = { height: 0.8, perMetre: 0.85, furthest: 15, climb: 2.6 };
+  /** Metres that the helicopter climbs to look down between the walls of a lock. */
+  const LOCK_CLIMB = 8;
+  /** The low camera's place off the boat: metres away, the angle off the bow, and the water it needs around it in a lock. */
+  const WATERLINE = { reach: 6.17, angle: 1.136, room: 0.8 };
   const WEIR_GANTRY = [64, 7.4, 1.5];
   const WEIR_GANTRY_RANGE = 90;
 
@@ -63,7 +82,10 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
   const orbit = { yaw: 2.5, pitch: 0.28, distance: 11 };
   let followHeading = 0;
   let waterlineSide = 1;
+  let waterlineTurn = 0;
   let helicopterAngle = 0;
+  /** How far the cameras have changed over to seeing over a lock's walls, from 0 on the river to 1 in a lock. */
+  let lockView = 0;
   let isCut = true;
   let trackside = { spot: TRACKSIDE_SPOTS[0], heldFor: 0 };
   let director = { index: 0, elapsed: 0 };
@@ -125,14 +147,22 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
       ? boat.heading
       : followHeading + util.wrapAngle(boat.heading - followHeading) * (1 - Math.exp(-3.2 * dt));
     position.copy(besideBoat(boat, followHeading, across, height, -back));
-    position.y = Math.max(position.y, waterFloor(position));
+    position.y = Math.max(position.y, waterFloor(position, boat));
     target.copy(besideBoat(boat, boat.heading, 0, lookHeight, lookAhead));
     aim(position, target, fov + clamp(boat.speed / 12.8, 0, 1) * 7, dt);
   }
 
-  /** Lowest sensible camera height: above the bank when over land. */
-  const waterFloor = (point) =>
-    world.clearance(point.x, point.z) < 0.6 ? world.LEVELS.ground + 0.9 : 0.35;
+  /** Lowest sensible camera height: above the bank when over land, and high enough to see down into a lock with the boat in it. */
+  function waterFloor(point, boat) {
+    const room = lockContact.clearance(point.x, point.z);
+    const { ground } = world.LEVELS;
+    const overBank = room < 0.6 ? ground + 0.9 : 0.35;
+    if (!lockView) return overBank;
+    const { height, perMetre, furthest, climb } = LOCK_VIEW;
+    const range = Math.min(furthest, Math.hypot(point.x - boat.x, point.z - boat.z));
+    const overWall = Math.max(ground + 0.9, height + range * perMetre);
+    return lerp(overBank, lerp(overWall, 0.35, smoothstep(0, climb, room)), lockView);
+  }
 
   /** Film from a fixed point, tracking and zooming like a trackside operator. */
   function filmFrom(boat, spot, dt, size, narrowest = 7) {
@@ -181,17 +211,21 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
     aim(position, target, 40, dt);
   }
 
-  /** Choose the trackside position the boat is heading towards. */
+  /** Choose the trackside position the boat is heading towards, or one beside the lock that it is in. */
   function chooseTrackside(boat, dt) {
     trackside.heldFor += dt;
     const score = ([eyeX, , eyeZ, x = eyeX, z = eyeZ]) =>
       Math.abs(
         Math.hypot(x - boat.x - boat.velocityX * 1.6, z - boat.z - boat.velocityZ * 1.6) - 9,
       );
-    const best = TRACKSIDE_SPOTS.reduce((a, b) => (score(b) < score(a) ? b : a));
+    const spots = lockContact.isInside(boat.x, boat.z) ? LOCKSIDE_SPOTS : TRACKSIDE_SPOTS;
+    const best = spots.reduce((a, b) => (score(b) < score(a) ? b : a));
     const isShotEnding = current === "replay" && shotSeconds() - director.elapsed < 2.5;
+    const isHidden = !spots.includes(trackside.spot);
     const isStale =
-      trackside.heldFor > 3.2 && !isShotEnding && score(trackside.spot) > score(best) * 1.5 + 14;
+      trackside.heldFor > 3.2 &&
+      !isShotEnding &&
+      (isHidden || score(trackside.spot) > score(best) * 1.5 + 14);
     if (best !== trackside.spot && (isCut || isStale)) {
       trackside = { spot: best, heldFor: 0 };
       isCut = true;
@@ -216,8 +250,10 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
         ? boat.heading
         : followHeading + util.wrapAngle(boat.heading - followHeading) * (1 - Math.exp(-2.4 * dt)));
       chooseWaterlineSide(boat, heading);
-      position.copy(besideBoat(boat, heading, waterlineSide * 5.6, 0.75, 2.6));
-      position.y = Math.max(position.y, waterFloor(position));
+      const turn = waterlineTurnWanted(boat, heading);
+      waterlineTurn = isCut ? turn : damp(waterlineTurn, turn, 3, dt);
+      position.copy(waterlineSpot(boat, heading, waterlineTurn, 0.75));
+      position.y = Math.max(position.y, waterFloor(position, boat));
       aim(position, target.set(boat.x, 0.62, boat.z), 46, dt);
     },
     trackside: (boat, dt) => {
@@ -231,7 +267,7 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
       helicopterAngle += dt * 0.11;
       position.set(
         boat.x + Math.sin(helicopterAngle) * 19,
-        11.5,
+        11.5 + LOCK_CLIMB * lockView,
         boat.z + Math.cos(helicopterAngle) * 19,
       );
       target.set(boat.x + boat.velocityX * 0.15, 0.4, boat.z + boat.velocityZ * 0.15);
@@ -252,14 +288,32 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
         0.7 + Math.sin(orbit.pitch) * orbit.distance,
         boat.z + Math.cos(orbit.yaw) * flat,
       );
-      position.y = Math.max(position.y, waterFloor(position));
+      position.y = Math.max(position.y, waterFloor(position, boat));
       aim(position, target.set(boat.x, 0.7, boat.z), 48, dt);
     },
   };
 
   /** Metres of open water to one side of the boat. */
   const roomBeside = (boat, heading, across) =>
-    world.clearance(boat.x + Math.cos(heading) * across, boat.z - Math.sin(heading) * across);
+    lockContact.clearance(boat.x + Math.cos(heading) * across, boat.z - Math.sin(heading) * across);
+
+  /** Place the low camera off one bow, turned some way further round the boat. */
+  function waterlineSpot(boat, heading, turn, height) {
+    const angle = waterlineSide * WATERLINE.angle + turn;
+    const { reach } = WATERLINE;
+    return besideBoat(boat, heading, Math.sin(angle) * reach, height, Math.cos(angle) * reach);
+  }
+
+  /** Find how far round the boat the low camera has to go to lie on the water in a lock: not at all elsewhere. */
+  function waterlineTurnWanted(boat, heading) {
+    if (!lockContact.isInside(boat.x, boat.z)) return 0;
+    for (let turn = 0; turn < Math.PI; turn += 0.15)
+      for (const side of [-waterlineSide, waterlineSide]) {
+        const { x, z } = waterlineSpot(boat, heading, turn * side, 0);
+        if (lockContact.clearance(x, z) > WATERLINE.room) return turn * side;
+      }
+    return 0;
+  }
 
   /** Keep the low camera on one side of the boat, cutting across only when a bank gets in the way. */
   function chooseWaterlineSide(boat, heading) {
@@ -327,8 +381,16 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
     isCut = true;
   }
 
+  /** Change gradually between seeing over the river's banks and over the walls of a lock. */
+  function adjustToLock(boat, dt) {
+    const wanted = lockContact.isInside(boat.x, boat.z) ? 1 : 0;
+    const eased = isCut ? wanted : damp(lockView, wanted, 1.5, dt);
+    lockView = Math.abs(eased - wanted) < 0.001 ? wanted : eased;
+  }
+
   /** Position the camera for this frame. */
   function update(boat, dt) {
+    adjustToLock(boat, dt);
     if (current === "replay") direct(boat, dt);
     camera.near = ["helm", "bow", "crew"].includes(shot) ? 0.08 : 0.3;
     SHOTS[shot](boat, dt);

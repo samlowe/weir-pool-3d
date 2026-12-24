@@ -83,6 +83,7 @@
   const structures = WeirPool.createStructures();
   const footbridgePeople = WeirPool.createFootbridgePeople(structures.footbridge);
   const slipway = WeirPool.createSlipway();
+  const lockPeople = WeirPool.createLockPeople();
   const { boat } = dynamics;
   lifeboat.root.rotation.order = "YXZ";
   scene.add(
@@ -91,6 +92,7 @@
     lifeboat.root,
     structures.group,
     footbridgePeople.group,
+    lockPeople.group,
     traffic.group,
     wildlife.group,
     slipway.group,
@@ -291,7 +293,10 @@
     }
   }
 
-  /** Fit the drawing buffers to the window at the current quality. */
+  /**
+   * Fit the drawing buffers to the window at the current quality. This wipes the canvas, so the scene must be drawn
+   * again before the browser next paints the page, or the page's pale background flashes through.
+   */
   function resize() {
     const { clientWidth: width, clientHeight: height } = canvas;
     const ratio = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO) * quality;
@@ -348,7 +353,7 @@
 
   const chart = createChart();
 
-  /** Prepare the minimap: water, weir and pontoons, drawn once. */
+  /** Prepare the minimap: water, the locks open to it, weir and pontoons, drawn once. */
   function createChart() {
     const map = element("map");
     const area = { minX: -610, minZ: -490, width: 756, depth: 600 };
@@ -364,6 +369,7 @@
     for (const [polygon, color] of [
       [WeirPool.world.tidalWater, "#4f86a3"],
       [WeirPool.world.upperWater, "#33617c"],
+      ...WeirPool.world.tidalChambers.map(({ outline }) => [outline, "#4f86a3"]),
     ]) {
       context.fillStyle = color;
       trace(polygon);
@@ -444,10 +450,11 @@
     for (let i = 0; i < effects * 30; i++) advance(1 / 30);
   }
 
-  /** Advance and draw one frame. */
+  /** Advance and draw one frame, changing the resolution first if need be, never after drawing. */
   function frame(now) {
     const elapsed = Math.max(0, now - lastFrame);
     lastFrame = now;
+    if (!options.has("fixed")) adaptQuality(elapsed, elapsed / 1000);
     const dt = isPaused ? 0 : Math.min(elapsed / 1000, MAX_FRAME);
     advance(dt);
     lifeboat.root.position.set(boat.x, boat.y, boat.z);
@@ -455,6 +462,7 @@
     lifeboat.animate(boat, time, dt);
     slipway.update(time, dt, boat);
     footbridgePeople.update({ time, dt, boat });
+    lockPeople.update({ time, dt, boat });
     lifeboat.crew[0].person.visible = !cameras.hidesHelm();
     cameras.update(boat, Math.max(dt, 0.0001));
     traffic.update({
@@ -474,7 +482,6 @@
     refreshView();
     refreshStatus(dt);
     element("speed").textContent = Math.round(dynamics.knots());
-    if (!options.has("fixed")) adaptQuality(elapsed, elapsed / 1000);
   }
 
   /** Draw the opening frame behind the loading screen, then reveal it and start the frame loop. */

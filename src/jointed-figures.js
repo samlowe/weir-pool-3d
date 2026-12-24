@@ -71,6 +71,17 @@ WeirPool.figures = (() => {
     [-0.05, 0.168, 0.122, -0.015],
     [-0.1, 0.125, 0.095, -0.015],
   ];
+  /** A looser torso than the usual one, broad enough at the shoulders to cover the tops of the arms. */
+  const SHIRT = [
+    [0.475, 0.075, 0.064, -0.012],
+    [0.445, 0.156, 0.088, -0.01],
+    [0.4, 0.19, 0.106, -0.006],
+    [0.31, 0.184, 0.126, 0],
+    [0.18, 0.166, 0.12, 0.002],
+    [0.05, 0.172, 0.13, 0],
+    [-0.07, 0.19, 0.152, 0],
+    [-0.075, 0.15, 0.115, -0.014],
+  ];
   const VEST = [
     [0.462, 0.125, 0.095, -0.008],
     [0.43, 0.165, 0.135, -0.003],
@@ -650,5 +661,93 @@ WeirPool.figures = (() => {
     return { pose, shoulders, headCentre, bones, solveTorso, solve };
   }
 
-  return { createRig, addFigure, soleDepth, loft, blob, limb, BODY, REACH };
+  /* ---------- Standing people ---------- */
+
+  const HEAD_NOTICE = { neck: 1.2, range: 1.9 };
+  const sight = new THREE.Vector3();
+
+  /** A slow drift between -1 and 1 that lingers at each end, different for each seed. */
+  const drift = (time, seconds, seed) =>
+    Math.tanh(
+      2.2 * Math.sin((time / seconds) * Math.PI * 2 + seed) +
+        0.7 * Math.sin((time / seconds) * 4.4 + seed * 3),
+    );
+
+  /**
+   * Turn a person's head after the lifeboat while it is near and not behind them, and otherwise where they would look.
+   * @param {object} person From addFigure, with inverse (from the craft's space into the figure's), scale, and gaze (null
+   *   until first called) and interest, both kept up to date here along with distance in metres.
+   * @param {THREE.Vector3} target The lifeboat, in the craft's space.
+   * @param {{turn: number, tilt: number, range: number, dt: number}} rest Way they look when the boat is of no interest,
+   *   how far up they look then, metres within which they notice the boat, and seconds since the last frame.
+   */
+  function watch(person, target, { turn: restTurn, tilt: restTilt, range, dt }) {
+    const { pose, headCentre } = person;
+    sight.copy(target).applyMatrix4(person.inverse).sub(headCentre);
+    const bearing = Math.atan2(sight.x, sight.z);
+    const flat = Math.hypot(sight.x, sight.z);
+    person.distance = flat * person.scale;
+    const isNoticed = person.distance < range && Math.abs(bearing) < HEAD_NOTICE.range;
+    const interest = isNoticed ? 1 : 0;
+    const turn = isNoticed ? clamp(bearing, -HEAD_NOTICE.neck, HEAD_NOTICE.neck) : restTurn;
+    const tilt = isNoticed ? clamp(Math.atan2(sight.y, flat), -0.7, 0.2) : restTilt;
+    if (person.gaze === null) {
+      person.gaze = { turn, tilt };
+      person.interest = interest;
+    }
+    const { damp } = THREE.MathUtils;
+    person.gaze.turn = damp(person.gaze.turn, turn, 2.6, dt);
+    person.gaze.tilt = damp(person.gaze.tilt, tilt, 2.6, dt);
+    person.interest = damp(person.interest, interest, 2, dt);
+    pose.turn = person.gaze.turn;
+    pose.tilt = person.gaze.tilt;
+  }
+
+  /** Remember how a person stands, for shiftWeight. */
+  function settle(person, { x = 0, y, z = 0, pitch = 0, curve = 0, sway = 0 }) {
+    person.rest = { x, y, z, sway, curve };
+    person.pose.pitch = pitch;
+    person.pose.hips.set(x, y, z);
+  }
+
+  /** Rest a settled person's weight on one leg and then the other, with a slight sway of breathing. */
+  function shiftWeight(person, time, seconds, seed) {
+    const { pose, rest } = person;
+    const lean = drift(time, seconds, seed);
+    const breath = Math.sin(time * 1.5 + seed);
+    pose.hips.set(rest.x + lean * 0.028, rest.y - 0.004 + 0.003 * breath, rest.z);
+    pose.sway = rest.sway - lean * 0.045;
+    pose.curve = rest.curve + breath * 0.007;
+  }
+
+  /** Turn a hand to hang from the wrist with its palm towards the body, given 0 for the left hand or 1 for the right. */
+  function hangHand(hand, i) {
+    (hand.wrist ??= new THREE.Vector3()).set(0, 1, 0);
+    hand.bar.set(0, 0, -SIDES[i]);
+  }
+
+  /** Create a closed shape of one colour from [y, half width, half depth, centre z] rows, from top to bottom. */
+  const shell = (rows, sides = 10) =>
+    loft(
+      rows.map(([y, rx, rz, z = 0]) => ({ y, rx, rz, z, color: 0xffffff })),
+      sides,
+    );
+
+  return {
+    createRig,
+    addFigure,
+    soleDepth,
+    loft,
+    shell,
+    blob,
+    limb,
+    drift,
+    watch,
+    settle,
+    shiftWeight,
+    hangHand,
+    SHIRT,
+    BODY,
+    REACH,
+  };
 })();

@@ -4,8 +4,9 @@
  * Create the lifeboat's dealings with other craft.
  * @param {object[]} craft Other craft, as listed by createRiverTraffic: each has a position, heading, speed, overall
  *   size, isPresent, its solid hulls, and optionally bump and brush functions to call when it is touched.
- * @returns {{gapBetween: Function, isClear: Function, collide: Function}} The water between the lifeboat and a craft,
- *   whether a pose is clear of them all, and a physics step that keeps the lifeboat out of them.
+ * @returns {{gapBetween: Function, isClear: Function, depthAt: Function, collide: Function}} The water between the
+ *   lifeboat and a craft, whether a pose is clear of them all, how far a pose overlaps their hulls, and a physics step
+ *   that keeps the lifeboat out of them.
  */
 WeirPool.createCraftContact = (craft) => {
   const { clamp } = WeirPool.util;
@@ -38,6 +39,16 @@ WeirPool.createCraftContact = (craft) => {
   /** Test whether a pose for the lifeboat leaves some metres of water to every craft on the river. */
   const isClear = (pose, margin) =>
     craft.every((other) => !other.isPresent || gapBetween(pose, other, other) > margin);
+
+  /** Find the most that the lifeboat would overlap any solid hull at a pose, in metres; 0 or less if it is clear. */
+  function depthAt(pose) {
+    let depth = -Infinity;
+    for (const other of craft)
+      if (other.isPresent)
+        for (const hull of other.hulls)
+          depth = Math.max(depth, -WeirPool.hulls.gapBetween(pose, LIFEBOAT, other, hull));
+    return depth;
+  }
 
   /** Stop the lifeboat against another hull, turning it aside, and knock the other craft a little. */
   function bump(boat, other, { normalX, normalZ, x, z }) {
@@ -95,5 +106,5 @@ WeirPool.createCraftContact = (craft) => {
     }
   }
 
-  return { gapBetween, isClear, collide };
+  return { gapBetween, isClear, depthAt, collide };
 };

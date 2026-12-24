@@ -17,7 +17,7 @@
  *   each frame, and the live state of every craft: name, x, z, heading, speed, size, hulls, wash and isPresent.
  */
 WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
-  const { world, util } = WeirPool;
+  const { world, util, lockContact } = WeirPool;
   const { clamp, lerp, smoothstep, wrapAngle } = util;
   const { LIFEBOAT, gapBetween } = WeirPool.hulls;
   const routes = WeirPool.createRiverRoutes();
@@ -73,6 +73,12 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
   const BELLE_ENTERS_LOCK = true;
   const REVERSE_VISIT_CHANCE = 0.4;
   const REVERSE_PATIENCE = 120;
+  /**
+   * Sharing the barge lock with the lifeboat, in metres: how near its gates the lifeboat counts as being in it, how near
+   * keeps the passenger boat from appearing there, and how far past her waiting place she may be without backing out; and
+   * how fast she backs, in m/s.
+   */
+  const LOCK_SHARING = { gates: 8, appearing: 60, slack: 2, astern: 0.8 };
   const APPEAR_HOLD = 8;
   const UNSEEN_DWELL = 5;
   const NOTICED_NEARBY = 40;
@@ -507,6 +513,13 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     return Math.max(0.35, Math.hypot(next.x - x, next.z - z));
   }
 
+  /** Tell whether the passenger boat has to leave the lock to the lifeboat, which is in there ahead of her. */
+  function isLockTaken({ route, x, z, heading }) {
+    if (!route.isDock || !lockContact.isInBargeLock(lifeboat.x, lifeboat.z, LOCK_SHARING.gates))
+      return false;
+    return (lifeboat.x - x) * Math.sin(heading) + (lifeboat.z - z) * Math.cos(heading) > 0;
+  }
+
   /** Speed over the ground at which to travel now. */
   function targetPace(member, isLeaving) {
     const { kind, leader, route } = member;
@@ -517,12 +530,25 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
       target = clamp((leader.rate + ahead * 0.2) * groundScale(member), 0, kind.cruise * 1.2);
     }
     if (isLeaving) target *= HURRY;
-    const room = member.blockedAt - PATH_SAMPLE;
+    const toWaitingPlace = isLockTaken(member) ? route.waitAt - member.u : Infinity;
+    const room = Math.min(member.blockedAt - PATH_SAMPLE, toWaitingPlace);
     return Math.min(target * member.ease, Math.sqrt(2 * kind.braking * 0.6 * Math.max(0, room)));
+  }
+
+  /** Find the water between a craft at a pose and the lifeboat, by the solid parts of its hull. */
+  const gapToLifeboat = (pose, { hulls }) =>
+    Math.min(...hulls.map((hull) => gapBetween(lifeboat, lifeboat, pose, hull)));
+
+  /** Tell whether moving to the probe would close a big vessel's hull on the lifeboat lying alongside it. */
+  function wouldSqueezeLifeboat(member) {
+    if (!member.kind.isBig) return false;
+    const next = gapToLifeboat(probe, member);
+    return next < SQUEEZE_MARGIN && next < gapToLifeboat(member, member) - 1e-4;
   }
 
   /** Test whether moving to the probe would bring a craft into contact with another. */
   function wouldTouch(member, margin = TOUCHING_MARGIN) {
+    if (wouldSqueezeLifeboat(member)) return true;
     return [lifeboat, ...members].some((other) => {
       if (other === member || other.isPresent === false || other.leader === member) return false;
       const next = gapBetween(probe, member, other, other);
@@ -631,7 +657,7 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
 
   /**
    * Begin the passenger boat's visit if the way is free: usually up into the lock, sometimes out of it,
-   * which has to wait until nobody can see her appear.
+   * which has to wait until nobody can see her appear and the lifeboat is well clear of the lock.
    */
   function startBelleVisit(dt) {
     if (!belleRoutes) {
@@ -650,7 +676,9 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     }
     belle.route = belleRoutes.outbound;
     const berth = probeRoute(belle, 0, 0);
-    if (isSeen(berth.x, berth.z, belle.halfLength + 1)) {
+    const { x, z } = lifeboat;
+    const isInTheWay = lockContact.isInBargeLock(x, z, LOCK_SHARING.appearing);
+    if (isInTheWay || isSeen(berth.x, berth.z, belle.halfLength + 1)) {
       reverseWaited += dt;
       if (reverseWaited > REVERSE_PATIENCE) [isReverseDue, reverseWaited] = [false, 0];
       return;
@@ -668,11 +696,11 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     if (member.dwell > UNSEEN_DWELL && !isInView) withdraw(member);
   }
 
-  /** Back slowly along the route, to break a stand-off between craft, first moving over where the water behind is narrower. */
-  function goAstern(member, dt) {
-    member.backFor -= dt;
+  /** Back slowly along the route, to break a stand-off between craft or to leave the lock, first moving over where the water behind is narrower. */
+  function goAstern(member, dt, pace = CRAB_SPEED) {
+    member.backFor = Math.max(0, member.backFor - dt);
     member.pace = member.rate = member.slope = member.speed = 0;
-    const step = CRAB_SPEED * dt;
+    const step = pace * dt;
     const astern = member.u - step;
     const shift = easedShift(member, astern, member.shift, step);
     const hasRoom = shift === withinBanks(member.route, astern, member.shift);
@@ -737,6 +765,10 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
   /** Notice a craft that has been still for a long time, and have it back off. */
   function watchForStandOff(member, dt) {
     const { kind } = member;
+    if (isLockTaken(member)) {
+      member.stillFor = 0;
+      return;
+    }
     const isWaitingForLifeboat =
       kind.isBig && Math.hypot(lifeboat.x - member.x, lifeboat.z - member.z) < kind.lookAhead;
     member.stillFor = member.pace < 0.05 ? member.stillFor + dt : 0;
@@ -814,10 +846,17 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     if (isAtEnd || (route.isLoop && isLeaving && hasPassedExit)) withdraw(member);
   }
 
+  /** Tell whether the passenger boat has stopped on the lifeboat's way out of the lock, and should back away. */
+  const isInTheWayOut = (member) =>
+    member.pace < 0.05 &&
+    member.u > member.route.waitAt + LOCK_SHARING.slack &&
+    isLockTaken(member);
+
   /** Move a craft on by one step: lying in the lock, holding still, backing off or travelling along its route. */
   function advance(member, dt, isLeaving) {
     if (member.drift) driftAside(member, dt);
-    if (member.route.isDock && member.u >= member.route.length - 1.2) lieAtBerth(member, dt);
+    if (isInTheWayOut(member)) goAstern(member, dt, LOCK_SHARING.astern);
+    else if (member.route.isDock && member.u >= member.route.length - 1.2) lieAtBerth(member, dt);
     else if (member.holdFor > 0) member.holdFor -= dt;
     else if (member.backFor > 0) goAstern(member, dt);
     else {

@@ -21,6 +21,9 @@ the panel says when it is giving way.
 | Space | Pause |
 | H | Hide the panels |
 
+The launch lock and the barge lock are open to the tidal river, so you can drive in, turn round and come out again. Their
+upstream gates stay shut.
+
 On a touch screen (including a touch laptop, once touched) there are two sliders:
 
 - left thumb: steering, proportional, centring when let go
@@ -45,8 +48,9 @@ boat handling pontoons in the chase view. If an option is given in both, the one
 
 To start somewhere else, stopped and with you at the helm, add either of these after the `#`:
 
-- `place=footbridge`: a place from the Go to menu (`start`, `footbridge`, `ferry-road`, `lifeboat-station`, `jh`)
-- `lat=51.4301&lon=-0.3220`: any coordinates on the tidal river
+- `place=footbridge`: a place from the Go to menu (`start`, `footbridge`, `ferry-road`, `lifeboat-station`,
+  `barge-lock`, `jh`)
+- `lat=51.4301&lon=-0.3220`: any coordinates on the tidal river, or in either lock that is open to it
 
 `&heading=290` sets the compass bearing the boat faces. A position on land, on the weir or in a pontoon moves to the nearest
 clear water within 50 metres. If there is none, the boat makes its usual start. `skip` is ignored when starting at a place.
@@ -54,8 +58,8 @@ clear water within 50 metres. If there is none, the boat makes its usual start. 
 ## Other river users
 
 An eight with its coach's launch, and a sculler, row below the locks. Now and then the passenger boat Yarmouth Belle calls
-at the barge lock, and when the sun is out a pair of paddleboarders may come by; they kneel if your wash is big. They all
-show as small dots on the map, keep out of your way where they can, and shrug off a bump. Swans and ducks keep near the banks.
+at the barge lock (she waits outside if you are in it), and when the sun is out a pair of paddleboarders may come by; they
+kneel if your wash is big. They all show as small dots on the map, keep out of your way where they can, and shrug off a bump. Swans and ducks keep near the banks.
 
 Lie still, or nearly so, for a while and a seal may put its head up nearby. It dives if you speed up or turn towards it.
 
@@ -79,6 +83,8 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/building-kit.js`: walls, windows, roofs and materials shared by the detailed buildings
 - `src/lock-islands.js`, `src/lock-keepers.js`: the man-made island and its locks, gates and gardens, the boat rollers, and the lock-keeper's building
 - `src/lock-chambers.js`: the inside of the launch and barge locks: walls, coping, ladders and chains
+- `src/lock-contact.js`: room for the lifeboat inside those two locks, and bumps against their walls and gates
+- `src/lock-people.js`: the lock-keepers at the gate controls, visitors on the lock island and paddlers on the steps
 - `src/yarmouth-belle.js`, `src/rowing-boats.js`, `src/paddleboarders.js`: models of the other craft and the people in them
 - `src/river-routes.js`, `src/river-traffic.js`: where the other craft go, how they give way, and how they ride the lifeboat's wash
 - `src/wildlife-models.js`, `src/wildlife.js`: the swans, ducks and seal, and how they behave

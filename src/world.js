@@ -96,6 +96,14 @@ WeirPool.world = (() => {
   const [launchLock, bargeLock, skiffLock] = MAP_DATA.locks.map(toPoints);
   const locks = [recessGates(launchLock), widenPassage(recessGates(bargeLock)), skiffLock];
   const lockPools = divideLocks();
+  /**
+   * The launch lock and lower barge lock as walls for a hull to touch: the leaves of the open gates fill their slots.
+   * Each has the outline of its walls and the gate that it is entered through.
+   */
+  const tidalChambers = [launchLock, lowerPartOf(widenPassage(bargeLock))].map((outline) => ({
+    outline,
+    gate: tidalGateOf(outline),
+  }));
   const isTidalPool = ({ level }) => level === LEVELS.tidal;
   const tidalShores = listTidalShores();
   const STILL_WATER_ROOM = 2;
@@ -490,6 +498,12 @@ WeirPool.world = (() => {
     });
   }
 
+  /** Outline the part of the barge lock below its middle gates, which is open to the tide. */
+  function lowerPartOf(barge) {
+    const [north, meeting, south] = middleGate;
+    return [...outlineBetween(barge, north, south), meeting];
+  }
+
   /**
    * Divide the locks at the barge lock's middle gates, which are shut, into pools with their own water levels.
    * @returns {Array<{outline: number[][], level: number}>} The launch lock and lower barge lock, which are open to the
@@ -500,7 +514,7 @@ WeirPool.world = (() => {
     const [north, meeting, south] = middleGate;
     return [
       { outline: launch, level: LEVELS.tidal },
-      { outline: [...outlineBetween(barge, north, south), meeting], level: LEVELS.tidal },
+      { outline: lowerPartOf(barge), level: LEVELS.tidal },
       { outline: [...outlineBetween(barge, south, north), meeting], level: LEVELS.lock },
       { outline: skiff, level: LEVELS.lock },
     ];
@@ -534,7 +548,7 @@ WeirPool.world = (() => {
 
   /**
    * Measure how far a point is from the edge of the tidal water, for the look of the surface. Unlike clearance, which
-   * keeps the lifeboat out of the locks, it carries on through their open gates. The still water of the locks counts as
+   * ends at the locks, it carries on through their open gates. The still water of the locks counts as
    * well away from any edge, so that no froth gathers along their walls.
    * @returns {number} Metres of water around the point; negative on land.
    */
@@ -1088,6 +1102,9 @@ WeirPool.world = (() => {
     upperWater,
     locks,
     lockPools,
+    tidalChambers,
+    tidalShores,
+    cruisersAtLocks: CRUISERS_AT_LOCKS,
     lockGates,
     tidalGates,
     GATE_RECESS,

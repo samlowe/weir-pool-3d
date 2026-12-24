@@ -5,7 +5,7 @@
  * @param {object[]} [craft] Other craft on the river, as listed by createRiverTraffic, to steer clear of and bump into.
  */
 WeirPool.createDynamics = (craft = []) => {
-  const { world, util } = WeirPool;
+  const { world, util, lockContact } = WeirPool;
   const { clamp, lerp, smoothstep, wrapAngle } = util;
 
   const TOP_SPEED = 12.86;
@@ -21,6 +21,11 @@ WeirPool.createDynamics = (craft = []) => {
   const ROUTE_SPACING = 3;
   const MAX_PLACING_SHIFT = 50;
   const PLACING_GAP = 3;
+  /**
+   * Between a lock's walls and another craft: passes of pushing the hull clear, the overlap in metres that counts as
+   * settled, the most allowed before the hull is held, and the speed and turn it keeps then, in m/s and rad/s.
+   */
+  const SQUEEZE = { passes: 8, settled: 0.005, most: 0.04, speed: 0.5, turn: 0.2 };
   const KNOTS_PER_MS = 1.94384;
 
   const WAYPOINTS = [
@@ -195,15 +200,28 @@ WeirPool.createDynamics = (craft = []) => {
     };
   }
 
-  /** Open water around a point, counting the slipway, the boat test moorings and the downstream end of the playable reach as banks. */
-  function room(x, z) {
+  /**
+   * Open water around a point of the river, counting the slipway, the boat test moorings and the downstream end of the
+   * playable reach as banks. The banks give way towards the locks by the relief, whose walls are then measured separately.
+   */
+  function room(x, z, relief = lockContact.relief(x, z)) {
     return [
-      { distance: world.clearance(x, z), away: () => world.clearanceDirection(x, z) },
+      {
+        distance: world.clearance(x, z) + relief,
+        away: () => world.clearanceDirection(x, z),
+      },
       { distance: z - DOWNSTREAM_LIMIT, away: () => ({ x: 0, z: 1 }) },
       slipwayRoom(x, z),
       testReachRoom(x, z),
     ].reduce((nearest, bank) => (bank.distance < nearest.distance ? bank : nearest));
   }
+
+  /** Metres of open water around a point, in the river or the locks, eased among walls so that only the hull's true beam has to fit. */
+  const roomAt = (x, z) =>
+    Math.min(room(x, z).distance, lockContact.roomAt(x, z) + HULL_RADIUS - HULL_HALF_BEAM);
+
+  /** Metres of open water around a point, counting the locks as shut. */
+  const roomOutsideLocks = (x, z) => room(x, z, 0).distance;
 
   /** Measure how far the hull overlaps a bank at a distance ahead of its middle, and the way off that bank. */
   function hullOverlap({ x, z, heading }, reach) {
@@ -217,6 +235,7 @@ WeirPool.createDynamics = (craft = []) => {
   const isAfloat = (pose) =>
     world.isOnMap(pose.x, pose.z) &&
     contact.isClear(pose, PLACING_GAP) &&
+    lockContact.gapAt(pose) > 0 &&
     HULL_REACHES.every((reach) => hullOverlap(pose, reach).overlap <= 0);
 
   /** Search outwards in metre-wide rings for the nearest position with room for the hull, if there is one close enough. */
@@ -235,10 +254,14 @@ WeirPool.createDynamics = (craft = []) => {
   /**
    * Put the boat at rest at a map position, or in the nearest clear water to it.
    * @param {{x: number, z: number, heading: (number|undefined)}} pose Position in metres and heading in radians.
-   *   Without a heading, the boat faces along the nearest part of the route.
+   *   Without a heading, the boat faces along the nearest part of the route, or out towards the river if it is in a lock.
    * @returns {boolean} False if there is no clear water nearby, in which case the boat has not moved.
    */
-  function place({ x, z, heading = routePose(nearestRouteIndex({ x, z })).heading }) {
+  function place({
+    x,
+    z,
+    heading = lockContact.wayOutHeading(x, z) ?? routePose(nearestRouteIndex({ x, z })).heading,
+  }) {
     const pose = nearestAfloat({ x, z, heading });
     if (pose) setDown(pose);
     return Boolean(pose);
@@ -265,6 +288,36 @@ WeirPool.createDynamics = (craft = []) => {
       );
       boat.impact = Math.max(boat.impact, -closing);
     }
+  }
+
+  const currentPose = () => ({ x: boat.x, z: boat.z, heading: boat.heading });
+
+  /** Find how far a pose overlaps the walls of a lock or another craft, in metres; 0 or less if it is clear. */
+  const depthAt = (pose) => Math.max(contact.depthAt(pose), -lockContact.gapAt(pose));
+
+  /**
+   * Keep the boat out of the walls of the locks and other craft, after it has moved. Between the two, about the locks, it
+   * may take a few passes to settle; if they still leave it deeper in than it was, it is held where it was, with only
+   * enough way on it to come out again.
+   * @param {{x: number, z: number, heading: number}} before Where the boat was before this step.
+   * @param {number} dt Length of the step in seconds.
+   */
+  function keepClear(before, dt) {
+    const passes = lockContact.relief(boat.x, boat.z) ? SQUEEZE.passes : 1;
+    for (let pass = 0; pass < passes; pass++) {
+      if (pass && depthAt(boat) < SQUEEZE.settled) return;
+      lockContact.collide(boat, dt);
+      contact.collide(boat, dt);
+    }
+    if (passes === 1) return;
+    const depth = depthAt(boat);
+    if (depth < SQUEEZE.most || depth <= depthAt(before)) return;
+    const slowed = Math.min(1, SQUEEZE.speed / Math.hypot(boat.velocityX, boat.velocityZ));
+    Object.assign(boat, before, {
+      velocityX: boat.velocityX * slowed,
+      velocityZ: boat.velocityZ * slowed,
+      yawRate: clamp(boat.yawRate, -SQUEEZE.turn, SQUEEZE.turn),
+    });
   }
 
   /** Bob, trim and bank the hull on its springs in response to waves, speed and turning. */
@@ -303,6 +356,7 @@ WeirPool.createDynamics = (craft = []) => {
 
   /** Advance the boat by one small step with the given throttle and steering. */
   function step(controls, dt) {
+    const before = currentPose();
     time += dt;
     boat.throttle = THREE.MathUtils.damp(boat.throttle, controls.throttle, 5, dt);
     boat.steering = THREE.MathUtils.damp(boat.steering, controls.steering, 7, dt);
@@ -333,12 +387,13 @@ WeirPool.createDynamics = (craft = []) => {
     boat.heading = wrapAngle(boat.heading + boat.yawRate * dt);
 
     const current = world.turbulence(boat.x, boat.z);
-    boat.x += (boat.velocityX + current.flowX * 0.25) * dt;
-    boat.z += (boat.velocityZ + current.flowZ * 0.25) * dt;
+    const drift = lockContact.isInside(boat.x, boat.z) ? 0 : 0.25;
+    boat.x += (boat.velocityX + current.flowX * drift) * dt;
+    boat.z += (boat.velocityZ + current.flowZ * drift) * dt;
     boat.speed = surge;
     boat.slide = clamp(Math.abs(sway) / 4, 0, 1);
     collide();
-    contact.collide(boat, dt);
+    keepClear(before, dt);
     ride(dt);
   }
 
@@ -347,7 +402,9 @@ WeirPool.createDynamics = (craft = []) => {
     craft,
     route,
     spacing: ROUTE_SPACING,
-    roomAt: (x, z) => room(x, z).distance,
+    roomAt,
+    roomOutsideLocks,
+    locks: lockContact,
     contact,
     turnRate: TURN_RATE,
     topSpeed: TOP_SPEED,
