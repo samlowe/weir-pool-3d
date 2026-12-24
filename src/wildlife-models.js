@@ -29,13 +29,15 @@ WeirPool.createWildlifeModels = () => {
   /** Join shapes, filleting the creases between them by about the given radius. */
   const blend =
     (fillet, ...shapes) =>
-    (x, y, z) =>
-      shapes
-        .map((shape) => shape(x, y, z))
-        .reduce((a, b) => {
-          const h = Math.max(fillet - Math.abs(a - b), 0) / fillet;
-          return Math.min(a, b) - (h * h * fillet) / 4;
-        });
+    (x, y, z) => {
+      let joined = shapes[0](x, y, z);
+      for (let i = 1; i < shapes.length; i++) {
+        const next = shapes[i](x, y, z);
+        const h = Math.max(fillet - Math.abs(joined - next), 0) / fillet;
+        joined = Math.min(joined, next) - (h * h * fillet) / 4;
+      }
+      return joined;
+    };
 
   /** Describe a pair of shapes mirrored either side of the middle. */
   const mirrored = (shape) => (x, y, z) => shape(Math.abs(x), y, z);

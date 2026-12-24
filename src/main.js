@@ -65,9 +65,12 @@
   const conditions = WeirPool.createConditions();
   const startingCondition = conditions.fromAddress(options);
   const sky = WeirPool.createSky(renderer, scene, startingCondition);
+  const reflectionStandIn = new THREE.WebGLRenderTarget(1, 1);
   const water = WeirPool.createWater(renderer, sky);
   const spray = WeirPool.createSpray(sky);
+  addToScene([water.group, spray.group], { isReflected: false });
   const lifeboat = WeirPool.createLifeboat();
+  addToScene([lifeboat.root]);
   const traffic = WeirPool.createRiverTraffic({
     eight: WeirPool.createRowingBoat({ seats: 8 }),
     scull: WeirPool.createRowingBoat({ seats: 1 }),
@@ -88,10 +91,7 @@
   const pontoonWatcher = WeirPool.createPontoonWatcher();
   const { boat } = dynamics;
   lifeboat.root.rotation.order = "YXZ";
-  scene.add(
-    water.group,
-    spray.group,
-    lifeboat.root,
+  addToScene([
     structures.group,
     footbridgePeople.group,
     lockPeople.group,
@@ -99,21 +99,25 @@
     traffic.group,
     wildlife.group,
     slipway.group,
-    WeirPool.createFerryRoad(),
-    WeirPool.createFerrySlipway(),
-    WeirPool.createFootbridgeBeach(),
-    WeirPool.createWharf(),
-    WeirPool.createWharfBoathouse(),
-    WeirPool.createWharfFlats(),
-    WeirPool.createRiversideFlats(),
-    WeirPool.createManorRoadFlats(),
-    WeirPool.createTwickenhamRoad(),
-    WeirPool.createBoatTestReach(),
-    WeirPool.createMallardPlace(),
-    WeirPool.createLockIslands(),
-    WeirPool.createLandscape(),
-    WeirPool.createObelisk(),
-  );
+  ]);
+  for (const createScenery of [
+    WeirPool.createFerryRoad,
+    WeirPool.createFerrySlipway,
+    WeirPool.createFootbridgeBeach,
+    WeirPool.createWharf,
+    WeirPool.createWharfBoathouse,
+    WeirPool.createWharfFlats,
+    WeirPool.createRiversideFlats,
+    WeirPool.createManorRoadFlats,
+    WeirPool.createTwickenhamRoad,
+    WeirPool.createBoatTestReach,
+    WeirPool.createMallardPlace,
+    WeirPool.createLockIslands,
+    WeirPool.createLandscape,
+    WeirPool.createObelisk,
+  ])
+    addToScene([createScenery()]);
+  reflectionStandIn.dispose();
 
   const held = new Set();
   const touch = WeirPool.createTouchControls(takeHelm);
@@ -132,6 +136,21 @@
   let accumulator = 0;
   let time = 0;
   let lastFrame = performance.now();
+
+  /**
+   * Add objects to the scene and set the browser to compile their shaders at once, so that it does so while the rest of the
+   * scene is being built and the first frame need not wait. Anything missed is compiled when first drawn, as usual.
+   * @param {THREE.Object3D[]} objects What to add. The sky and its light must be there already, as shaders depend on them.
+   * @param {{isReflected: boolean}} [options] Whether the objects are also seen in the river, which takes shaders of its own.
+   */
+  function addToScene(objects, { isReflected = true } = {}) {
+    scene.add(...objects);
+    for (const target of isReflected ? [reflectionStandIn, null] : [null]) {
+      renderer.setRenderTarget(target);
+      for (const object of objects) renderer.compile(object, camera, scene);
+    }
+    renderer.getContext().flush();
+  }
 
   /** Show on an icon button, and in its tooltip, whether what it controls is on. */
   function showToggle(id, isOn, key) {

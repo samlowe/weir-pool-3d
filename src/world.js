@@ -7,6 +7,7 @@ WeirPool.world = (() => {
     toPoints,
     pointInPolygon,
     closestOnPolyline,
+    distanceToPolyline,
     walkPolyline,
     seededRandom,
   } = WeirPool.util;
@@ -139,6 +140,7 @@ WeirPool.world = (() => {
     gate: tidalGateOf(outline),
   }));
   const isTidalPool = ({ level }) => level === LEVELS.tidal;
+  const tidalPoolRims = measureTidalPools();
   const tidalShores = listTidalShores();
   const STILL_WATER_ROOM = 2;
   const weir = toPoints(MAP_DATA.weir);
@@ -615,12 +617,28 @@ WeirPool.world = (() => {
 
   /** Tell whether a point is on or within a margin of the locks that are open to the tide. */
   const isNearTidalLock = (x, z, margin) =>
-    lockPools.some(
-      (pool) =>
-        isTidalPool(pool) &&
-        (pointInPolygon(x, z, pool.outline) ||
-          closestOnPolyline(x, z, [...pool.outline, pool.outline[0]]).distance < margin),
+    tidalPoolRims.some(
+      ({ rim, minX, maxX, minZ, maxZ }) =>
+        x > minX - margin &&
+        x < maxX + margin &&
+        z > minZ - margin &&
+        z < maxZ + margin &&
+        (pointInPolygon(x, z, rim) || distanceToPolyline(x, z, rim) < margin),
     );
+
+  /** Close the outlines of the lock pools that are open to the tide, and find the box around each. */
+  function measureTidalPools() {
+    return lockPools.filter(isTidalPool).map(({ outline }) => {
+      const [xs, zs] = [0, 1].map((axis) => outline.map((corner) => corner[axis]));
+      return {
+        rim: [...outline, outline[0]],
+        minX: Math.min(...xs),
+        maxX: Math.max(...xs),
+        minZ: Math.min(...zs),
+        maxZ: Math.max(...zs),
+      };
+    });
+  }
 
   /** List the edges of the tidal river as pairs of corners, leaving out the open gates into the locks. */
   function listTidalShores() {
@@ -642,7 +660,7 @@ WeirPool.world = (() => {
   function surfaceRoom(x, z) {
     if (!isNearTidalLock(x, z, 3)) return clearance(x, z);
     if (pointInPolygon(x, z, tidalWater))
-      return Math.min(...tidalShores.map((shore) => closestOnPolyline(x, z, shore).distance));
+      return Math.min(...tidalShores.map((shore) => distanceToPolyline(x, z, shore)));
     return isNearTidalLock(x, z, 1.5) ? STILL_WATER_ROOM : clearance(x, z);
   }
 
@@ -969,7 +987,8 @@ WeirPool.world = (() => {
     last = 0;
     for (let q = 0; q < count; q++) {
       while (edges[last + 1] < q) last++;
-      values[start + q * stride] = (q - sites[last]) ** 2 + line[sites[last]];
+      const offset = q - sites[last];
+      values[start + q * stride] = offset * offset + line[sites[last]];
     }
   }
 

@@ -47,7 +47,10 @@ WeirPool.createWater = (renderer, sky) => {
     return texture;
   }
 
-  /** Bake a tiling texture holding ripple slopes (RG), in half floats so glints show no banding. */
+  /**
+   * Bake a tiling texture holding ripple slopes (RG), in half floats so glints show no banding. Along each wave the slope
+   * repeats from cell to cell, so it is worked out once for each step across the wave.
+   */
   function createRippleTexture() {
     const size = 256;
     const random = seededRandom(11);
@@ -64,14 +67,19 @@ WeirPool.createWater = (renderer, sky) => {
       };
     });
     const values = new Float32Array(size * size * 4);
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const i = (y * size + x) * 4;
-        for (const wave of waves) {
-          const steepness =
-            Math.cos(((x * wave.kx + y * wave.ky) / size) * Math.PI * 2 + wave.phase) * wave.size;
-          values[i] += steepness * wave.kx;
-          values[i + 1] += steepness * wave.ky;
+    for (const { kx, ky, phase, size: height } of waves) {
+      const lowest = (size - 1) * (Math.min(kx, 0) + Math.min(ky, 0));
+      const steps = (size - 1) * (Math.abs(kx) + Math.abs(ky)) + 1;
+      const steepness = Float64Array.from(
+        { length: steps },
+        (_, step) => Math.cos(((lowest + step) / size) * Math.PI * 2 + phase) * height,
+      );
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const i = (y * size + x) * 4;
+          const slope = steepness[x * kx + y * ky - lowest];
+          values[i] += slope * kx;
+          values[i + 1] += slope * ky;
         }
       }
     }
@@ -773,12 +781,12 @@ WeirPool.createWater = (renderer, sky) => {
       .rotateX(-Math.PI / 2)
       .translate((bounds.minX + bounds.maxX) / 2, 0, (bounds.minZ + bounds.maxZ) / 2);
     const { position } = geometry.attributes;
+    const corners = geometry.index.array;
     const kept = [];
-    for (let i = 0; i < geometry.index.count; i += 6) {
-      const corners = Array.from({ length: 6 }, (_, k) => geometry.index.getX(i + k));
-      const [x, z] = [position.getX(corners[0]), position.getZ(corners[0])];
+    for (let i = 0; i < corners.length; i += 6) {
+      const [x, z] = [position.getX(corners[i]), position.getZ(corners[i])];
       if (world.clearance(x, z) > -9 || world.isNearTidalLock(x, z, cell * 1.5))
-        kept.push(...corners);
+        for (let k = i; k < i + 6; k++) kept.push(corners[k]);
     }
     geometry.setIndex(kept);
     const mesh = new THREE.Mesh(geometry, createWaterMaterial(true));

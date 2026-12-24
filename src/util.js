@@ -40,12 +40,57 @@ WeirPool.util = (() => {
   function pointInPolygon(x, z, polygon) {
     let inside = false;
     for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-      const [xi, zi] = polygon[i];
-      const [xj, zj] = polygon[j];
-      if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+      const zi = polygon[i][1];
+      const zj = polygon[j][1];
+      if (zi > z === zj > z) continue;
+      const xi = polygon[i][0];
+      const xj = polygon[j][0];
+      if (x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
     }
     return inside;
   }
+
+  /** Length of a polyline's segment from one point to the next, never zero. */
+  const segmentLength = (points, i) =>
+    Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]) || 1e-6;
+
+  /**
+   * Find the segment of a polyline that a point is closest to. Segments that cannot be the closest are passed over by a
+   * rough measure, with a margin far wider than its rounding, before any is measured exactly.
+   * @returns {{distance: number, nearest: number, share: number}} Metres to the line, the number of the point that ends the
+   *   closest segment (0 if there is none), and how far along that segment the closest point is, from 0 to 1.
+   */
+  function nearestSegment(x, z, points) {
+    const margin = 1e-6;
+    let distance = Infinity;
+    let nearest = 0;
+    let share = 0;
+    for (let i = 1; i < points.length; i++) {
+      const start = points[i - 1];
+      const end = points[i];
+      const offX = x - start[0];
+      const offZ = z - start[1];
+      const dx = end[0] - start[0];
+      const dz = end[1] - start[1];
+      const roughShare = clamp((offX * dx + offZ * dz) / (dx * dx + dz * dz || 1e-12), 0, 1);
+      const besideX = offX - dx * roughShare;
+      const besideZ = offZ - dz * roughShare;
+      const reach = distance + margin;
+      if (besideX * besideX + besideZ * besideZ > reach * reach) continue;
+      const length = segmentLength(points, i);
+      const t = clamp((offX * dx + offZ * dz) / (length * length), 0, 1);
+      const exact = Math.hypot(offX - dx * t, offZ - dz * t);
+      if (exact < distance) {
+        distance = exact;
+        nearest = i;
+        share = t;
+      }
+    }
+    return { distance, nearest, share };
+  }
+
+  /** Metres from a point to a polyline: the distance from closestOnPolyline, found more quickly. */
+  const distanceToPolyline = (x, z, points) => nearestSegment(x, z, points).distance;
 
   /**
    * Find the closest point on a polyline.
@@ -53,26 +98,17 @@ WeirPool.util = (() => {
    *   line, metres travelled along it, and the unit direction of the closest segment.
    */
   function closestOnPolyline(x, z, points) {
-    const best = { distance: Infinity, along: 0, dirX: 1, dirZ: 0 };
+    const { distance, nearest, share } = nearestSegment(x, z, points);
+    if (!nearest) return { distance, along: 0, dirX: 1, dirZ: 0 };
     let travelled = 0;
-    for (let i = 1; i < points.length; i++) {
-      const [ax, az] = points[i - 1];
-      const dx = points[i][0] - ax;
-      const dz = points[i][1] - az;
-      const length = Math.hypot(dx, dz) || 1e-6;
-      const t = clamp(((x - ax) * dx + (z - az) * dz) / (length * length), 0, 1);
-      const distance = Math.hypot(x - ax - dx * t, z - az - dz * t);
-      if (distance < best.distance) {
-        Object.assign(best, {
-          distance,
-          along: travelled + t * length,
-          dirX: dx / length,
-          dirZ: dz / length,
-        });
-      }
-      travelled += length;
-    }
-    return best;
+    for (let i = 1; i < nearest; i++) travelled += segmentLength(points, i);
+    const length = segmentLength(points, nearest);
+    return {
+      distance,
+      along: travelled + share * length,
+      dirX: (points[nearest][0] - points[nearest - 1][0]) / length,
+      dirZ: (points[nearest][1] - points[nearest - 1][1]) / length,
+    };
   }
 
   /**
@@ -118,12 +154,25 @@ WeirPool.util = (() => {
     return texture;
   }
 
+  /** Copy an attribute's values into a longer array from a vertex onwards, repeating them as an index asks. */
+  function copyVertices({ array: values, itemSize }, index, target, start) {
+    if (!index) {
+      target.set(values, start * itemSize);
+      return;
+    }
+    let to = start * itemSize;
+    for (let i = 0; i < index.count; i++) {
+      const from = index.array[i] * itemSize;
+      for (let k = 0; k < itemSize; k++) target[to++] = values[from + k];
+    }
+  }
+
   /** Merge geometries into one, applying an optional colour to each part's vertices. */
   function mergeParts(parts) {
-    const sources = parts.map(({ geometry }) =>
-      geometry.index ? geometry.toNonIndexed() : geometry,
+    const counts = parts.map(
+      ({ geometry }) => (geometry.index ?? geometry.attributes.position).count,
     );
-    const count = sources.reduce((sum, source) => sum + source.attributes.position.count, 0);
+    const count = counts.reduce((sum, vertices) => sum + vertices, 0);
     const arrays = {
       position: new Float32Array(count * 3),
       normal: new Float32Array(count * 3),
@@ -132,16 +181,17 @@ WeirPool.util = (() => {
     };
     const tint = new THREE.Color();
     let start = 0;
-    sources.forEach(({ attributes }, part) => {
-      const vertices = attributes.position.count;
-      for (const name of ["position", "normal", "uv"]) {
-        if (attributes[name])
-          arrays[name].set(attributes[name].array, start * attributes[name].itemSize);
+    parts.forEach(({ geometry: { attributes, index }, color }, part) => {
+      for (const name of ["position", "normal", "uv"])
+        if (attributes[name]) copyVertices(attributes[name], index, arrays[name], start);
+      tint.set(color ?? 0xffffff);
+      const end = start + counts[part];
+      for (let i = start * 3; i < end * 3; i += 3) {
+        arrays.color[i] = tint.r;
+        arrays.color[i + 1] = tint.g;
+        arrays.color[i + 2] = tint.b;
       }
-      tint.set(parts[part].color ?? 0xffffff);
-      for (let i = start; i < start + vertices; i++)
-        arrays.color.set([tint.r, tint.g, tint.b], i * 3);
-      start += vertices;
+      start = end;
     });
     const merged = new THREE.BufferGeometry();
     for (const [name, array] of Object.entries(arrays))
@@ -255,6 +305,7 @@ WeirPool.util = (() => {
     toPoints,
     pointInPolygon,
     closestOnPolyline,
+    distanceToPolyline,
     walkPolyline,
     canvasTexture,
     mergeParts,

@@ -318,23 +318,24 @@ WeirPool.people = (() => {
       0.28 * ridge(wave(5, 1, u, v, 2.6)) +
       0.1 * wave(7, -6, u, v, 1.4);
     const step = 1 / size;
+    const span = size + 2;
+    /** Heights at every pixel and one beyond each edge, by row and then column. */
+    const heights = Float64Array.from({ length: span * span }, (_, i) =>
+      height(((i % span) - 1) * step, 1 - (Math.floor(i / span) - 1) * step),
+    );
     const draw = (context) => {
       const image = context.createImageData(size, size);
       for (let row = 0; row < size; row++) {
         for (let column = 0; column < size; column++) {
-          const [u, v] = [column * step, 1 - row * step];
-          const slopeU = (height(u + step, v) - height(u - step, v)) * 9;
-          const slopeV = (height(u, v + step) - height(u, v - step)) * 9;
+          const at = (row + 1) * span + column + 1;
+          const slopeU = (heights[at + 1] - heights[at - 1]) * 9;
+          const slopeV = (heights[at - span] - heights[at + span]) * 9;
           const length = Math.hypot(slopeU, slopeV, 1);
-          image.data.set(
-            [
-              127.5 - (slopeU / length) * 127,
-              127.5 - (slopeV / length) * 127,
-              127.5 + 127 / length,
-              255,
-            ],
-            (row * size + column) * 4,
-          );
+          const pixel = (row * size + column) * 4;
+          image.data[pixel] = 127.5 - (slopeU / length) * 127;
+          image.data[pixel + 1] = 127.5 - (slopeV / length) * 127;
+          image.data[pixel + 2] = 127.5 + 127 / length;
+          image.data[pixel + 3] = 255;
         }
       }
       context.putImageData(image, 0, 0);
@@ -481,6 +482,14 @@ WeirPool.people = (() => {
     return values;
   }
 
+  /** Tell whether a shape's surface passes between the corners of a grid cell, some being inside it and some outside. */
+  function isCrossed(values, base, offsets) {
+    const isInside = values[base] < 0;
+    for (let corner = 1; corner < 8; corner++)
+      if (values[base + offsets[corner]] < 0 !== isInside) return true;
+    return false;
+  }
+
   /**
    * Turn a shape into a mesh by surface nets, settling each vertex on to the true surface.
    * @param {Function} shape Distance function.
@@ -500,6 +509,7 @@ WeirPool.people = (() => {
     const edges = corners.flatMap((_, a) =>
       [1, 2, 4].filter((bit) => !(a & bit)).map((bit) => [a, a | bit]),
     );
+    const offsets = corners.map(([x, y, z]) => x + y * strides[1] + z * strides[2]);
     const lookup = new Int32Array(values.length).fill(-1);
     const vertices = [];
     const triangles = [];
@@ -507,9 +517,8 @@ WeirPool.people = (() => {
       for (let j = 0; j < ny - 1; j++) {
         for (let i = 0; i < nx - 1; i++) {
           const base = i + j * strides[1] + k * strides[2];
-          const at = corners.map(([x, y, z]) => values[base + x + y * strides[1] + z * strides[2]]);
-          const inside = at.filter((value) => value < 0).length;
-          if (inside === 0 || inside === 8) continue;
+          if (!isCrossed(values, base, offsets)) continue;
+          const at = offsets.map((offset) => values[base + offset]);
           const sum = [0, 0, 0];
           let crossings = 0;
           for (const [a, b] of edges) {
@@ -1086,25 +1095,22 @@ WeirPool.people = (() => {
     ),
   ];
 
+  /** For each bone, itself and those it meets at a joint. */
+  const JOINED_BONES = new Map(BONES.map((bone) => [bone, new Set([bone])]));
+  for (const chain of [
+    ["pelvis", "chest", "head"],
+    ...Object.keys(SIDES).flatMap((name) => [
+      ["chest", `${name}UpperArm`, `${name}ForeArm`],
+      ["pelvis", `${name}Thigh`, `${name}Shin`],
+    ]),
+  ])
+    for (let i = 1; i < chain.length; i++) {
+      JOINED_BONES.get(chain[i - 1]).add(chain[i]);
+      JOINED_BONES.get(chain[i]).add(chain[i - 1]);
+    }
+
   /** Whether two bones meet at a joint, so that skin near one may follow the other. */
-  function areJoined(a, b) {
-    const chains = [
-      ["pelvis", "chest", "head"],
-      ...Object.keys(SIDES).flatMap((name) => [
-        ["chest", `${name}UpperArm`, `${name}ForeArm`],
-        ["pelvis", `${name}Thigh`, `${name}Shin`],
-      ]),
-    ];
-    return (
-      a === b ||
-      chains.some(
-        (chain) =>
-          Math.abs(chain.indexOf(a) - chain.indexOf(b)) === 1 &&
-          chain.includes(a) &&
-          chain.includes(b),
-      )
-    );
-  }
+  const areJoined = (a, b) => JOINED_BONES.get(a).has(b);
 
   /** Collect vertices from every part of a figure into one skinned geometry. */
   function createCollector() {
