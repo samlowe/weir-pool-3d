@@ -1,7 +1,7 @@
 /* Ground, river banks, trees and reeds. */
 WeirPool.createLandscape = () => {
   const { world, util } = WeirPool;
-  const { LEVELS, bounds, width, depth } = world;
+  const { LEVELS, bounds, width, depth, DOWNSTREAM_SEAM } = world;
   const {
     toPoints,
     pointInPolygon,
@@ -14,8 +14,12 @@ WeirPool.createLandscape = () => {
   } = util;
   const group = new THREE.Group();
   const random = seededRandom(5);
+  /** Chance for the reach below the seam, kept apart so that adding to it never reshuffles the planting above. */
+  const downstreamRandom = seededRandom(83);
   const woods = MAP_DATA.woods.map(toPoints);
-  const waters = [world.tidalWater, world.upperWater, ...world.locks];
+  const downstreamWoods = MAP_DATA.downstream.woods.map(toPoints);
+  const upstreamWaters = [world.tidalWater, world.upperWater, ...world.locks];
+  const waters = [...upstreamWaters, world.downstreamWater, world.beyondWater];
   const [, , skiffLock] = world.locks;
   const isWater = (x, z) => waters.some((polygon) => pointInPolygon(x, z, polygon));
   const [weirEndX, weirEndZ] = world.weir[world.weir.length - 1];
@@ -58,12 +62,23 @@ WeirPool.createLandscape = () => {
   ];
   const stationYard = extendLine([world.SLIPWAY.top, world.SLIPWAY.bottom], 13).slice(0, 2);
 
+  /** Let two steps of earth bank that meet share an outward direction, or taper to nothing where the bank meets a wall or gap. */
+  function joinSteps(step, next) {
+    const [sumX, sumZ] = [step.outX + next.outX, step.outZ + next.outZ];
+    const size = Math.hypot(sumX, sumZ);
+    const isJoined = step.kind === "earth" && next.kind === "earth" && size > 0.2;
+    step.end = next.start = isJoined ? [sumX / size, sumZ / size] : [0, 0];
+  }
+
   /**
    * Divide a stretch of water's edge into short steps, deciding where it is walled, earth or open.
+   * @param {number[][]} polygon The water's outline.
+   * @param {(i: number, x: number, z: number) => boolean} isWalledAt Whether an edge is walled, from its number and a point on it.
+   * @param {{minX: number, maxX: number, minZ: number, maxZ: number}} [limits] Where the outline is only cut off, not a bank.
    * @returns {Array<{x0: number, z0: number, x1: number, z1: number, start: number[], end: number[], kind: string, along: number, length: number}>}
    *   Steps with outward directions at each end; those of an earth step are zero where the bank must taper into a wall or gap.
    */
-  function traceBank(polygon, isWalledAt) {
+  function traceBank(polygon, isWalledAt, limits = bounds) {
     const winding = Math.sign(
       polygon.reduce(
         (sum, [x, z], i) =>
@@ -88,37 +103,43 @@ WeirPool.createLandscape = () => {
         ];
         const [mx, mz] = [(x0 + x1) / 2, (z0 + z1) / 2];
         const onEdge =
-          mx < bounds.minX + 1 ||
-          mx > bounds.maxX - 1 ||
-          mz < bounds.minZ + 1 ||
-          mz > bounds.maxZ - 1;
+          mx < limits.minX + 1 ||
+          mx > limits.maxX - 1 ||
+          mz < limits.minZ + 1 ||
+          mz > limits.maxZ - 1;
         const isFerryKerb = util.closestOnPolyline(mx, mz, world.FERRY_SLIP.shore).distance < 0.05;
         const isIslandEdge = world.isLockIslandEdge(mx, mz);
         const kind =
           onEdge ||
           isFerryKerb ||
+          world.isMallardWall(mx, mz) ||
           world.isOnSlipway(mx, mz, 0.4) ||
           (world.isOnRollers(mx, mz, 0.15) && !isIslandEdge) ||
           isWater(mx + outX * 1.2, mz + outZ * 1.2)
             ? "open"
-            : isWalledAt(i) || isIslandEdge || world.isTestReachWall(mx, mz)
+            : isWalledAt(i, mx, mz) || isIslandEdge || world.isTestReachWall(mx, mz)
               ? "wall"
               : "earth";
         steps.push({ x0, z0, x1, z1, outX, outZ, kind, along, length: length / count });
         along += length / count;
       }
     });
-    steps.forEach((step, i) => {
-      const next = steps[(i + 1) % steps.length];
-      const [sumX, sumZ] = [step.outX + next.outX, step.outZ + next.outZ];
-      const size = Math.hypot(sumX, sumZ);
-      const isJoined = step.kind === "earth" && next.kind === "earth" && size > 0.2;
-      step.end = next.start = isJoined ? [sumX / size, sumZ / size] : [0, 0];
-    });
+    steps.forEach((step, i) => joinSteps(step, steps[(i + 1) % steps.length]));
     return steps;
   }
 
-  const banks = [
+  /** Join the banks of two reaches where one's steps end at the other's. */
+  function joinReaches(...reaches) {
+    const isMeeting = (step, next) =>
+      Math.hypot(step.x1 - next.x0, step.z1 - next.z0) < 0.01 && next.kind !== "open";
+    for (const [steps, others] of [reaches, reaches.slice().reverse()])
+      for (const step of steps) {
+        const next = step.kind !== "open" && others.find((other) => isMeeting(step, other));
+        if (next) joinSteps(step, next);
+      }
+  }
+
+  const upstreamBanks = [
     {
       profile: BANK_PROFILES.tidal,
       level: LEVELS.tidal,
@@ -131,12 +152,48 @@ WeirPool.createLandscape = () => {
     },
     { profile: null, level: LEVELS.lock, steps: traceBank(skiffLock, () => true) },
   ];
+  const beyondLimits = {
+    minX: -Infinity,
+    maxX: Infinity,
+    minZ: Math.min(...world.beyondWater.map(([, z]) => z)),
+    maxZ: Infinity,
+  };
+  const [downstreamBank, beyondBank] = [
+    traceBank(world.downstreamWater, (i, x, z) => world.isGardenWall(x, z)),
+    traceBank(world.beyondWater, () => false, beyondLimits),
+  ].map((steps) => ({ profile: BANK_PROFILES.tidal, level: LEVELS.tidal, steps }));
+  joinReaches(upstreamBanks[0].steps, downstreamBank.steps);
+  joinReaches(downstreamBank.steps, beyondBank.steps);
+  const banks = [...upstreamBanks, downstreamBank, beyondBank];
 
   /** Trace points onto a map canvas drawn at a scale in pixels per metre. */
   function traceOnMap(context, points, scale) {
     context.beginPath();
     for (const [x, z] of points)
       context.lineTo((x - bounds.minX) * scale, (z - bounds.minZ) * scale);
+  }
+
+  /** Mottle a [left, top, width, height] stretch of the grass, in pixels, with patches of other greens. */
+  function paintBlotches(context, [left, top, w, h], count, chance) {
+    const greens = ["#7b9049", "#5e7738", "#8b9654", "#657c3d", "#97995c"];
+    context.save();
+    context.translate(left, top);
+    context.globalAlpha = 0.22;
+    for (let i = 0; i < count; i++) {
+      context.fillStyle = greens[i % greens.length];
+      context.beginPath();
+      context.ellipse(
+        chance() * w,
+        chance() * h,
+        5 + chance() * 46,
+        4 + chance() * 22,
+        chance() * 3,
+        0,
+        7,
+      );
+      context.fill();
+    }
+    context.restore();
   }
 
   /** Paint grass, paths and roads, then erase the river and its sloping banks. */
@@ -151,25 +208,12 @@ WeirPool.createLandscape = () => {
       };
       context.fillStyle = "#6d8442";
       context.fillRect(0, 0, w, h);
-      const blotches = ["#7b9049", "#5e7738", "#8b9654", "#657c3d", "#97995c"];
-      context.globalAlpha = 0.22;
-      for (let i = 0; i < 2600; i++) {
-        context.fillStyle = blotches[i % blotches.length];
-        context.beginPath();
-        context.ellipse(
-          random() * w,
-          random() * h,
-          5 + random() * 46,
-          4 + random() * 22,
-          random() * 3,
-          0,
-          7,
-        );
-        context.fill();
-      }
-      context.globalAlpha = 1;
+      const seam = (DOWNSTREAM_SEAM - bounds.minZ) * scale;
+      const blotches = Math.round((2600 * seam) / (h - seam));
+      paintBlotches(context, [0, 0, w, seam], blotches, downstreamRandom);
+      paintBlotches(context, [0, seam, w, h - seam], 2600, random);
       context.fillStyle = context.strokeStyle = "#56603a";
-      fillAll(woods);
+      fillAll([...woods, ...downstreamWoods]);
       context.lineCap = context.lineJoin = "round";
       const stroke = (points, color, metres) => {
         context.strokeStyle = color;
@@ -182,7 +226,7 @@ WeirPool.createLandscape = () => {
         "#b9ac90",
         9,
       );
-      for (const path of MAP_DATA.paths)
+      for (const path of [...MAP_DATA.paths, ...MAP_DATA.downstream.paths])
         stroke(toPoints(path.points), path.road ? "#74736f" : "#b9ac90", path.road ? 5.5 : 2.4);
       stroke(stationYard, "#a9a69c", 11);
       context.fillStyle = "#74736f";
@@ -211,6 +255,27 @@ WeirPool.createLandscape = () => {
     });
   }
 
+  /** Outline the plain land past the downstream edge, from there to a distance, going round the river and its banks. */
+  function landBeyond(far) {
+    const [reach] = BANK_PROFILES.tidal[0];
+    const isCutAcross = ({ z0, z1 }) => z0 === bounds.minZ && z1 === bounds.minZ;
+    /** Find the top of the bank at one end of a step, following it along to the edge if that is where the step ends. */
+    const topOfBank = ({ x0, z0, x1, z1 }, [x, z], [outX, outZ]) => {
+      const [topX, topZ] = [x + outX * reach, z + outZ * reach];
+      if (z !== bounds.minZ) return [topX, topZ];
+      return [topX + ((x1 - x0) / (z1 - z0)) * (z - topZ), z];
+    };
+    const rim = beyondBank.steps
+      .filter((step) => !isCutAcross(step))
+      .flatMap((step) => [
+        topOfBank(step, [step.x0, step.z0], step.start),
+        topOfBank(step, [step.x1, step.z1], step.end),
+      ])
+      .filter(([x, z], i, all) => !i || Math.hypot(x - all[i - 1][0], z - all[i - 1][1]) > 0.05);
+    const [west, east, north] = [bounds.minX - far, bounds.maxX + far, bounds.minZ - far];
+    return [[west, bounds.minZ], ...rim, [east, bounds.minZ], [east, north], [west, north]];
+  }
+
   /** Lay the ground, cut away over water, with plain land continuing beyond the map. */
   function addGround() {
     const centreX = (bounds.minX + bounds.maxX) / 2;
@@ -232,14 +297,18 @@ WeirPool.createLandscape = () => {
     group.add(ground);
 
     const far = 1400;
+    const [sideLength, sideCentre] = [far - bounds.minZ, (far + bounds.minZ) / 2];
     const surround = [
-      [far, far * 2, bounds.minX - far / 2, 0],
-      [far, far * 2, bounds.maxX + far / 2, 0],
-      [width, far, centreX, bounds.minZ - far / 2],
+      [far, sideLength, bounds.minX - far / 2, sideCentre],
+      [far, sideLength, bounds.maxX + far / 2, sideCentre],
       [width, far, centreX, bounds.maxZ + far / 2],
     ].map(([w, d, x, z]) => ({
       geometry: new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x, LEVELS.ground, z),
     }));
+    const shape = new THREE.Shape(landBeyond(far).map(([x, z]) => new THREE.Vector2(x, -z)));
+    surround.push({
+      geometry: new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, LEVELS.ground, 0),
+    });
     group.add(
       new THREE.Mesh(
         mergeParts(surround),
@@ -774,8 +843,12 @@ WeirPool.createLandscape = () => {
     };
   }
 
-  /** Rasterise the map at one cell per metre, so planting can be decided by looking up a cell. */
-  function createPlantingMap() {
+  /**
+   * Rasterise the map at one cell per metre, so planting can be decided by looking up a cell.
+   * @returns {{upstream: object, downstream: object}} What is known above the seam, blind to anything below it, and of the whole
+   *   map: each has isBlocked and isWood, to test a point.
+   */
+  function createPlantingMaps() {
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = depth;
@@ -793,7 +866,7 @@ WeirPool.createLandscape = () => {
       context.stroke();
     };
     for (const wood of woods) draw(wood, "#0f0", 0.5, true);
-    for (const water of waters) draw(water, "#f00", 3, true);
+    for (const water of upstreamWaters) draw(water, "#f00", 3, true);
     draw(world.ferryForeshore, "#f00", 1.5, true);
     for (const ground of [...Object.values(world.LOCK_ISLANDS), world.rollerOutline(-6, 14)])
       draw(ground, "#f00", 1.5, true);
@@ -809,16 +882,29 @@ WeirPool.createLandscape = () => {
     for (const bridge of [MAP_DATA.suspensionBridge, MAP_DATA.girderBridge])
       draw(extendLine(toPoints(bridge), 22), "#f00", 6, false);
     draw([...stationYard, world.SLIPWAY.bottom], "#f00", 11, false);
-    const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-    /** Find the red, green or blue channel of the cell under a point. */
-    const cell = (x, z, channel) =>
-      data[
-        (Math.floor(clamp(z - bounds.minZ, 0, depth - 1)) * canvas.width +
-          Math.floor(clamp(x - bounds.minX, 0, width - 1))) *
-          4 +
-          channel
-      ];
-    return { isBlocked: (x, z) => cell(x, z, 0) > 60, isWood: (x, z) => cell(x, z, 1) > 127 };
+    /** Read back what has been drawn so far. */
+    const readMap = () => {
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      /** Find the red, green or blue channel of the cell under a point. */
+      const cell = (x, z, channel) =>
+        data[
+          (Math.floor(clamp(z - bounds.minZ, 0, depth - 1)) * canvas.width +
+            Math.floor(clamp(x - bounds.minX, 0, width - 1))) *
+            4 +
+            channel
+        ];
+      return { isBlocked: (x, z) => cell(x, z, 0) > 60, isWood: (x, z) => cell(x, z, 1) > 127 };
+    };
+    const upstream = readMap();
+    for (const wood of downstreamWoods) draw(wood, "#0f0", 0.5, true);
+    draw(world.downstreamWater, "#f00", 3, true);
+    for (const building of MAP_DATA.downstream.buildings)
+      draw(toPoints(building.points), "#f00", 5, true);
+    for (const ground of [WeirPool.MALLARD_PLACE_GROUNDS, ...WeirPool.STRAWBERRY_VALE_GROUNDS])
+      draw(ground, "#f00", 1, true);
+    for (const path of MAP_DATA.downstream.paths)
+      draw(toPoints(path.points), "#f00", path.road ? 4.5 : 2, false);
+    return { upstream, downstream: readMap() };
   }
 
   /** Lengthen the first segment of a line backwards. */
@@ -828,41 +914,58 @@ WeirPool.createLandscape = () => {
     return [[ax - ((bx - ax) / length) * metres, az - ((bz - az) / length) * metres], ...points];
   }
 
-  /** Choose where trees grow: thick in mapped woods, sparse elsewhere, thinning away from the river. */
-  function placeTrees(map) {
+  /** Tell whether a point is among the gardens and houses where trees are few: about the locks, or on the Middlesex side downstream. */
+  function isBuiltUp(x, z) {
+    if (z < DOWNSTREAM_SEAM) return x < lerp(-573, -650, (z - DOWNSTREAM_SEAM) / -240);
+    return x > -486 && x < 486 && z > -333;
+  }
+
+  /**
+   * Perhaps grow a tree somewhere in a 7 m square: likely in mapped woods, seldom among houses, and less often away from the river.
+   * It always draws on chance the same number of times.
+   * @returns {object|null} The tree, or null.
+   */
+  function growTree(map, x, z, chance) {
+    const [px, pz] = [x + chance() * 6.5, z + chance() * 6.5];
+    const [growthRoll, thinRoll, speciesRoll] = [chance(), chance(), chance()];
+    const reach = -world.clearance(px, pz);
+    const likelihood = map.isWood(px, pz)
+      ? reach < 90
+        ? 0.8
+        : 0.34
+      : isBuiltUp(px, pz)
+        ? 0.06
+        : reach < 45
+          ? 0.55
+          : 0.12;
+    if (growthRoll > likelihood || (reach > 210 && thinRoll < 0.55) || map.isBlocked(px, pz))
+      return null;
+    const copse = Math.sin(px * 0.031 + 1.3) * Math.cos(pz * 0.027 + 0.4);
+    const species =
+      reach > 95
+        ? "distant"
+        : speciesRoll < 0.45 + copse * 0.35
+          ? "oak"
+          : speciesRoll < 0.96
+            ? "ash"
+            : "poplar";
+    return { species, x: px, z: pz, y: LEVELS.ground };
+  }
+
+  /** Choose where trees grow between two z limits. */
+  function placeTrees(map, [fromZ, toZ], chance) {
     const trees = [];
-    const add = (species, x, z) => trees.push({ species, x, z, y: LEVELS.ground });
-    for (let x = bounds.minX; x < bounds.maxX; x += 7) {
-      for (let z = bounds.minZ; z < bounds.maxZ; z += 7) {
-        const [px, pz] = [x + random() * 6.5, z + random() * 6.5];
-        const [chanceRoll, thinRoll, speciesRoll] = [random(), random(), random()];
-        const reach = -world.clearance(px, pz);
-        const isMapped = px > -486 && px < 486 && pz > -333;
-        const chance = map.isWood(px, pz)
-          ? reach < 90
-            ? 0.8
-            : 0.34
-          : isMapped
-            ? 0.06
-            : reach < 45
-              ? 0.55
-              : 0.12;
-        if (chanceRoll > chance || (reach > 210 && thinRoll < 0.55) || map.isBlocked(px, pz))
-          continue;
-        const copse = Math.sin(px * 0.031 + 1.3) * Math.cos(pz * 0.027 + 0.4);
-        add(
-          reach > 95
-            ? "distant"
-            : speciesRoll < 0.45 + copse * 0.35
-              ? "oak"
-              : speciesRoll < 0.96
-                ? "ash"
-                : "poplar",
-          px,
-          pz,
-        );
+    for (let x = bounds.minX; x < bounds.maxX; x += 7)
+      for (let z = fromZ; z < toZ; z += 7) {
+        const tree = growTree(map, x, z, chance);
+        if (tree) trees.push(tree);
       }
-    }
+    return trees;
+  }
+
+  /** Line up the poplars that stand in rows about the weir. */
+  function placePoplars(map) {
+    const trees = [];
     for (const [ax, az, bx, bz, count] of [
       [108, 121, 168, 128, 11],
       [20, 92, 58, 104, 4],
@@ -873,16 +976,38 @@ WeirPool.createLandscape = () => {
           lerp(ax, bx, i / (count - 1)) + random() * 2,
           lerp(az, bz, i / (count - 1)) + random() * 3,
         ];
-        if (!map.isBlocked(px, pz)) add("poplar", px, pz);
+        if (!map.isBlocked(px, pz))
+          trees.push({ species: "poplar", x: px, z: pz, y: LEVELS.ground });
+      }
+    }
+    return trees;
+  }
+
+  /** Line both banks past the modelled area with trees, simpler ones further off, so that the river goes out of sight among them. */
+  function placeTreesBeyond(chance) {
+    const [spacing, rows, detailedTo] = [9, [7, 17], bounds.minZ - 110];
+    const trees = [];
+    let due = 0;
+    for (const { x0, z0, outX, outZ, kind, length } of beyondBank.steps) {
+      if (kind === "open") continue;
+      due -= length;
+      if (due > 0) continue;
+      due += spacing;
+      for (const row of rows) {
+        const out = row + chance() * 7;
+        const [x, z] = [x0 + outX * out + chance() * 3, z0 + outZ * out + chance() * 3];
+        const isWet = [0, 5].some((margin) => isWater(x - outX * margin, z - outZ * margin));
+        const species = z < detailedTo ? "distant" : chance() < 0.5 ? "oak" : "ash";
+        if (!isWet) trees.push({ species, x, z, y: LEVELS.ground });
       }
     }
     return trees;
   }
 
   /** Dress natural banks with shrubs up the slope, reeds in patches along the waterline and willows leaning over. */
-  function placeBankPlants(map) {
+  function placeBankPlants(map, dressedBanks, chance) {
     const plants = [];
-    for (const { profile, level, steps } of banks) {
+    for (const { profile, level, steps } of dressedBanks) {
       if (!profile) continue;
       const isTidal = level === LEVELS.tidal;
       for (const { x0, z0, x1, z1, start, end, kind, along, length } of steps) {
@@ -894,10 +1019,10 @@ WeirPool.createLandscape = () => {
         const isReedy = Math.sin(along * 0.07) + Math.sin(along * 0.023 + 2) > 0.25;
         const [crestOut] = profile[0];
         for (let step = 0; step < length; step += 1.3) {
-          const t = (step + random()) / Math.max(length, 1.3);
-          const [roll, slope] = [random(), random()];
+          const t = (step + chance()) / Math.max(length, 1.3);
+          const [roll, slope] = [chance(), chance()];
           if (isReedy && roll < 0.8) {
-            const [x, z] = at(t, isTidal ? -0.2 - random() * 0.6 : -0.3 - random() * 0.4);
+            const [x, z] = at(t, isTidal ? -0.2 - chance() * 0.6 : -0.3 - chance() * 0.4);
             plants.push({ species: "reeds", x, z, y: level - 0.15 });
           }
           if (roll > (isReedy ? 0.75 : 0.42)) {
@@ -910,7 +1035,7 @@ WeirPool.createLandscape = () => {
             });
           }
         }
-        if (random() < 0.075) {
+        if (chance() < 0.075) {
           const [x, z] = at(0.5, 3.4);
           if (!map.isBlocked(x, z) || world.clearance(x, z) > -9)
             plants.push({ species: "willow", x, z, y: LEVELS.ground });
@@ -938,7 +1063,7 @@ WeirPool.createLandscape = () => {
   }
 
   /** Draw plants as instanced meshes, grouped by species and map cell so that unseen cells are skipped. */
-  function addPlants(plants, species, material) {
+  function addPlants(plants, species, material, chance) {
     const matrix = new THREE.Matrix4();
     const turn = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
@@ -955,14 +1080,14 @@ WeirPool.createLandscape = () => {
       const mesh = new THREE.InstancedMesh(kind.model, material, members.length);
       let planted = 0;
       for (const plant of members) {
-        const height = plant.height ?? lerp(...kind.height, random());
-        const girth = height * (0.85 + random() * 0.35);
-        const spin = random() * Math.PI * 2;
-        const isTurning = random() < 0.025 && !plant.staysGreen;
+        const height = plant.height ?? lerp(...kind.height, chance());
+        const girth = height * (0.85 + chance() * 0.35);
+        const spin = chance() * Math.PI * 2;
+        const isTurning = chance() < 0.025 && !plant.staysGreen;
         color.setHSL(
-          isTurning ? 0.12 : lerp(...kind.hue, random()),
+          isTurning ? 0.12 : lerp(...kind.hue, chance()),
           kind.saturation,
-          lerp(...kind.lightness, random()),
+          lerp(...kind.lightness, chance()),
         );
         if (WeirPool.isClearedForObelisk(plant.species, plant.x, plant.z, girth)) continue;
         turn.setFromAxisAngle(up, spin);
@@ -1003,19 +1128,31 @@ WeirPool.createLandscape = () => {
         bothSidesLit,
       );
     };
-    const map = createPlantingMap();
-    addPlants(
-      [
-        ...placeTrees(map),
-        ...placeBankPlants(map),
-        ...WeirPool.lockIslandPlants(),
-        ...WeirPool.manorRoadPlants(),
-        ...WeirPool.twickenhamRoadPlants(),
-        ...WeirPool.testReachPlants(),
-      ],
-      createSpecies(),
-      foliage,
-    );
+    const { upstream, downstream } = createPlantingMaps();
+    const upstreamPlants = [
+      ...placeTrees(upstream, [DOWNSTREAM_SEAM, bounds.maxZ], random),
+      ...placePoplars(upstream),
+      ...placeBankPlants(upstream, upstreamBanks, random),
+      ...WeirPool.lockIslandPlants(),
+      ...WeirPool.manorRoadPlants(),
+      ...WeirPool.twickenhamRoadPlants(),
+      ...WeirPool.testReachPlants(),
+    ];
+    const species = createSpecies();
+    addPlants(upstreamPlants, species, foliage, random);
+    const nearBeyond = beyondBank.steps.filter(({ z0 }) => z0 > bounds.minZ - 140);
+    const downstreamPlants = [
+      ...placeTrees(downstream, [bounds.minZ, DOWNSTREAM_SEAM], downstreamRandom),
+      ...placeBankPlants(
+        downstream,
+        [downstreamBank, { ...beyondBank, steps: nearBeyond }],
+        downstreamRandom,
+      ),
+      ...placeTreesBeyond(downstreamRandom),
+      ...WeirPool.mallardPlacePlants(),
+      ...WeirPool.strawberryValePlants(),
+    ];
+    addPlants(downstreamPlants, species, foliage, downstreamRandom);
   }
 
   addGround();

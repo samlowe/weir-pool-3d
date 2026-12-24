@@ -13,7 +13,6 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
   const THRUST = 5.4;
   const REVERSE_THRUST = 0.22;
   const IDLE_STEERING = 0.2;
-  const DOWNSTREAM_LIMIT = -480;
   const TURN_RATE = 0.8;
   const HULL_RADIUS = 1.7;
   const HULL_HALF_BEAM = 1.03;
@@ -216,7 +215,7 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
         distance: world.clearance(x, z) + relief,
         away: () => world.clearanceDirection(x, z),
       },
-      { distance: z - DOWNSTREAM_LIMIT, away: () => ({ x: 0, z: 1 }) },
+      { distance: z - world.DOWNSTREAM_LIMIT, away: () => ({ x: 0, z: 1 }) },
       slipwayRoom(x, z, slipGive),
       testReachRoom(x, z),
     ].reduce((nearest, bank) => (bank.distance < nearest.distance ? bank : nearest));

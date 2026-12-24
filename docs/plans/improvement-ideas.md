@@ -38,6 +38,7 @@ A "Go to" menu beside the View menu, with places such as:
 | Launch: on the trailer at the lifeboat station, then pushed in by the tractor | set by the slipway, in `src/launch.js` |
 | Just outside the barge lock's open gates, facing in | 51.432476, -0.325673 |
 | JH (Boat handling), facing the gap between the pontoons | 51.433603, -0.327979 |
+| Mallard Place, off the pontoon and facing the houses | 51.436610, -0.328688 |
 
 These are the positions as built, in `src/places.js`. The foot of the lifeboat slipway counts as a bank in the collision
 code, so the boat sits just beyond it.

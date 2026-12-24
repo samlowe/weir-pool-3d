@@ -82,6 +82,8 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
   const APPEAR_HOLD = 8;
   const UNSEEN_DWELL = 5;
   const NOTICED_NEARBY = 40;
+  /** Metres from the camera beyond which a craft coming or going would not be noticed. */
+  const LOST_FROM_SIGHT = 700;
   const STUCK_SECONDS = 30;
   const PATIENT_SECONDS = 60;
   const BACKING_SECONDS = 12;
@@ -622,13 +624,14 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     member.model.root.visible = true;
   }
 
-  /** Launch a leader and its followers together, the leader so far along its route, if the lifeboat is far away. */
+  /** Launch a leader and its followers together, the leader so far along its route, if the lifeboat is far away and nobody can see them appear. */
   function launchGroup(crew, u) {
     const leadingLag = Math.max(...crew.map((member) => member.lag));
     const isHidden = crew.every((member) => {
       const { x, z } = probeRoute(member, u + leadingLag - member.lag, 0);
       return (
         Math.hypot(x - lifeboat.x, z - lifeboat.z) > SPAWN_CLEARANCE &&
+        (isFirstUpdate || !isSeen(x, z, member.halfLength + 1)) &&
         members.every(
           (other) =>
             !other.isPresent ||
@@ -652,7 +655,8 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     if (!viewer) return Math.hypot(x - lifeboat.x, z - lifeboat.z) < SPAWN_CLEARANCE;
     outline.center.set(x, 2, z);
     outline.radius = radius;
-    return frustum.intersectsSphere(outline);
+    const isInSight = outline.center.distanceTo(viewer.position) < LOST_FROM_SIGHT;
+    return isInSight && frustum.intersectsSphere(outline);
   }
 
   /**
@@ -688,8 +692,8 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     [isReverseDue, reverseWaited] = [null, 0];
   }
 
-  /** Keep a craft lying in the lock until it can be taken away without anyone seeing it go. */
-  function lieAtBerth(member, dt) {
+  /** Keep a craft lying at the end of its route, in the lock or far downstream, until it can be taken away without anyone seeing it go. */
+  function lieAtEnd(member, dt) {
     member.pace = member.speed = member.rate = 0;
     member.dwell += dt;
     const isInView = isSeen(member.x, member.z, member.halfLength + 1);
@@ -825,8 +829,14 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     member.heading = wrapAngle(member.heading + turn);
   }
 
-  /** Travel along the route for one step, or edge aside if another craft is in the way, and leave the scene at the end. */
-  function travel(member, dt, isLeaving) {
+  /** Tell whether a craft going round its laps can slip away because the weather has turned: far off, where nobody is looking. */
+  const canSlipAway = ({ route, x, z, halfLength }) =>
+    route.isLoop &&
+    Math.hypot(x - lifeboat.x, z - lifeboat.z) > SPAWN_CLEARANCE &&
+    !isSeen(x, z, halfLength + 1);
+
+  /** Travel along the route for one step, or edge aside if another craft is in the way. */
+  function travel(member, dt) {
     const { route } = member;
     const along = (member.pace * dt) / groundScale(member);
     const u = member.u + along;
@@ -839,11 +849,8 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
       return;
     }
     moveToProbe(member, dt);
-    const hasPassedExit = member.u < route.exit && u >= route.exit;
-    const isAtEnd = !route.isLoop && u >= route.length - 1;
     member.rate = dt > 0 ? along / dt : member.rate;
     Object.assign(member, { shift, slope, u: wrapAlong(route, u) });
-    if (isAtEnd || (route.isLoop && isLeaving && hasPassedExit)) withdraw(member);
   }
 
   /** Tell whether the passenger boat has stopped on the lifeboat's way out of the lock, and should back away. */
@@ -852,18 +859,22 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     member.u > member.route.waitAt + LOCK_SHARING.slack &&
     isLockTaken(member);
 
-  /** Move a craft on by one step: lying in the lock, holding still, backing off or travelling along its route. */
+  /** Move a craft on by one step: lying at its route's end, holding still, backing off or travelling along the route. */
   function advance(member, dt, isLeaving) {
+    if (isLeaving && canSlipAway(member)) {
+      withdraw(member);
+      return;
+    }
     if (member.drift) driftAside(member, dt);
     if (isInTheWayOut(member)) goAstern(member, dt, LOCK_SHARING.astern);
-    else if (member.route.isDock && member.u >= member.route.length - 1.2) lieAtBerth(member, dt);
+    else if (!member.route.isLoop && member.u >= member.route.length - 1.2) lieAtEnd(member, dt);
     else if (member.holdFor > 0) member.holdFor -= dt;
     else if (member.backFor > 0) goAstern(member, dt);
     else {
       watchForStandOff(member, dt);
       refreshPlan(member, dt);
       adjustPace(member, dt, isLeaving);
-      travel(member, dt, isLeaving);
+      travel(member, dt);
     }
   }
 

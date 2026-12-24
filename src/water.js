@@ -682,7 +682,7 @@ WeirPool.createWater = (renderer, sky) => {
             whiteWater = min(rough.r * 1.12, 1.0);
             chop = rough.g;
             flow = rough.ba;
-            if (mapUv.x < 1.0 && mapUv.y < 1.0) {
+            if (mapUv.x < 1.0 && mapUv.y < 1.0 && p.y > clearanceArea.y) {
               shoreline = 1.0 - smoothstep(0.0, 1.3, abs(texture2D(clearanceMap, (p - clearanceArea.xy) / clearanceArea.zw).r - 0.3));
             }
             vec2 wakeUv = (p - wakeArea.xy) / wakeArea.zw;
@@ -953,6 +953,7 @@ WeirPool.createWater = (renderer, sky) => {
 
   const calmMaterial = createWaterMaterial(false);
   const tidal = createTidalSurface();
+  tidal.add(createFlatSurface(world.beyondWater, LEVELS.tidal, tidal.material));
   const group = new THREE.Group();
   group.add(
     tidal,

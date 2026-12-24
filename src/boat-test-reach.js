@@ -79,7 +79,7 @@ WeirPool.testReachPlants = () => {
  */
 WeirPool.createBoatTestReach = () => {
   const { LEVELS, TEST_REACH } = WeirPool.world;
-  const { boxAt, rodBetween, gangwayParts, mergeParts, lerp } = WeirPool.util;
+  const { boxAt, gangwayParts, mergeParts, lerp } = WeirPool.util;
   const kit = WeirPool.createBuildingKit({ name: "test-reach", seed: 71 });
   const {
     group,
@@ -97,17 +97,11 @@ WeirPool.createBoatTestReach = () => {
     addParapet,
     addGabledRange,
     addSlopedRoof,
+    addBrace,
     addMeshes,
   } = kit;
 
-  const DECK_HEIGHT = 0.6;
-  const FLOAT_COLORS = {
-    boards: 0xa8a297,
-    gap: 0x5f5a52,
-    edge: 0x7a7468,
-    float: 0x3f423f,
-    cleat: 0x4a5355,
-  };
+  const { DECK_HEIGHT, pontoonParts, pileParts } = WeirPool.pontoons;
   const GANGWAY_STYLES = {
     white: { railColor: 0xeceee9, deckColor: 0x8b8f8c, isLatticed: true },
     timber: { railColor: 0x8d8674, deckColor: 0x79705f, isLatticed: false },
@@ -122,105 +116,6 @@ WeirPool.createBoatTestReach = () => {
     boards: 0x7a5a4a,
   };
   const STONEY_BRICK = 0x7d584a;
-
-  /** Build a floating pontoon: planked deck, edge boards, dark floats and cleats along both sides. */
-  function pontoonParts({ line: [[ax, az], [bx, bz]], halfWidth }) {
-    const length = Math.hypot(bx - ax, bz - az);
-    const [dx, dz] = [(bx - ax) / length, (bz - az) / length];
-    const angle = Math.atan2(dx, dz);
-    const box = (w, h, d, across, y, along, color) => ({
-      geometry: boxAt(
-        w,
-        h,
-        d,
-        ax + dx * along - dz * across,
-        y,
-        az + dz * along + dx * across,
-        angle,
-      ),
-      color,
-    });
-    const parts = [
-      box(
-        halfWidth * 2 - 0.12,
-        0.06,
-        length - 0.12,
-        0,
-        DECK_HEIGHT - 0.05,
-        length / 2,
-        FLOAT_COLORS.gap,
-      ),
-    ];
-    const planks = Math.round(length / 0.3);
-    for (let plank = 0; plank < planks; plank++)
-      parts.push(
-        box(
-          halfWidth * 2 - 0.14,
-          0.04,
-          length / planks - 0.03,
-          0,
-          DECK_HEIGHT - 0.01,
-          ((plank + 0.5) * length) / planks,
-          FLOAT_COLORS.boards,
-        ),
-      );
-    for (const side of [-1, 1])
-      parts.push(
-        box(
-          0.07,
-          0.22,
-          length,
-          side * (halfWidth - 0.035),
-          DECK_HEIGHT - 0.1,
-          length / 2,
-          FLOAT_COLORS.edge,
-        ),
-      );
-    for (const along of [0.035, length - 0.035])
-      parts.push(box(halfWidth * 2, 0.22, 0.07, 0, DECK_HEIGHT - 0.1, along, FLOAT_COLORS.edge));
-    const floats = Math.max(2, Math.round(length / 2.6));
-    for (let float = 0; float < floats; float++)
-      parts.push(
-        box(
-          halfWidth * 2 - 0.2,
-          0.6,
-          length / floats - 0.35,
-          0,
-          0.12,
-          ((float + 0.5) * length) / floats,
-          FLOAT_COLORS.float,
-        ),
-      );
-    for (const side of [-1, 1])
-      for (let along = 0.8; along < length; along += 2.8)
-        parts.push(
-          box(
-            0.07,
-            0.09,
-            0.3,
-            side * (halfWidth - 0.16),
-            DECK_HEIGHT + 0.05,
-            along,
-            FLOAT_COLORS.cleat,
-          ),
-        );
-    return parts;
-  }
-
-  /** Build a steel mooring pile, weedy at the waterline, with the collar that holds its pontoon. */
-  function pileParts({ x, z, height }) {
-    const radius = TEST_REACH.pileRadius;
-    return [
-      { geometry: rodBetween([x, -2, z], [x, height, z], radius, 10), color: 0x77756c },
-      { geometry: rodBetween([x, -0.5, z], [x, 0.45, z], radius + 0.006, 10), color: 0x3b3d2c },
-      {
-        geometry: new THREE.TorusGeometry(radius + 0.07, 0.04, 6, 14)
-          .rotateX(Math.PI / 2)
-          .translate(x, DECK_HEIGHT, z),
-        color: FLOAT_COLORS.cleat,
-      },
-    ];
-  }
 
   /** Build the little yellow tender tied up at the landing, open and with a small outboard. */
   function tenderParts() {
@@ -267,7 +162,10 @@ WeirPool.createBoatTestReach = () => {
         ...GANGWAY_STYLES[style],
       }),
     ]);
-    parts.push(...TEST_REACH.piles.flatMap(pileParts), ...tenderParts());
+    parts.push(
+      ...TEST_REACH.piles.flatMap((pile) => pileParts(pile, TEST_REACH.pileRadius)),
+      ...tenderParts(),
+    );
     const moorings = new THREE.Mesh(
       mergeParts(parts),
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }),
@@ -290,27 +188,6 @@ WeirPool.createBoatTestReach = () => {
     );
     lamps.name = "test-reach-lamps";
     group.add(moorings, lamps);
-  }
-
-  /** Fix a straight timber between two [along, height] points on a wall, at any slope. */
-  function addBrace(wall, [s0, y0], [s1, y1], color, thickness = 0.13) {
-    const length = Math.hypot(s1 - s0, y1 - y0);
-    const [across, up] = [
-      ((y0 - y1) / length) * (thickness / 2),
-      ((s1 - s0) / length) * (thickness / 2),
-    ];
-    clad(
-      wall,
-      [
-        [s0 - across, y0 - up],
-        [s1 - across, y1 - up],
-        [s1 + across, y1 + up],
-        [s0 + across, y0 + up],
-      ],
-      surfaces.plain,
-      color,
-      0.05,
-    );
   }
 
   /** The boathouse stands end-on to the river; u runs downstream along the river wall and v inland. */

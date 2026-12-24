@@ -33,6 +33,7 @@ WeirPool.createPlaces = (start) => {
     LAUNCH,
     createPlace("barge-lock", "Barge lock", 51.432476, -0.325673, 125.5),
     createPlace("jh", "JH (Boat handling)", 51.433603, -0.327979, 251),
+    createPlace("mallard-place", "Mallard Place", 51.43661, -0.328688, 297),
   ];
 
   /** Find a named place by id. */

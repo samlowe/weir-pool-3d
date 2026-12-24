@@ -392,6 +392,74 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
     }
   }
 
+  /** Clip a box hedge over a range across and inland. */
+  function addHedge(frame, [u0, u1], [v0, v1], height, color) {
+    const rect = [u0, u1, v0, v1];
+    for (const wall of Object.values(wallsOf(frame, rect)))
+      clad(
+        wall,
+        [
+          [0, 0],
+          [wall.length, 0],
+          [wall.length, height],
+          [0, height],
+        ],
+        surfaces.foliage,
+        color,
+      );
+    addDeck(
+      frame,
+      [
+        [u0, v0],
+        [u1, v0],
+        [u1, v1],
+        [u0, v1],
+      ],
+      height,
+      color,
+      surfaces.foliage,
+    );
+  }
+
+  /** Clip a round bush at a world position. */
+  function addTopiary([x, y, z], radius, color) {
+    const { position } = new THREE.IcosahedronGeometry(radius, 2).attributes;
+    for (let i = 0; i < position.count; i += 3) {
+      const corners = [0, 1, 2].map((k) => [
+        x + position.getX(i + k),
+        y + radius * 0.75 + position.getY(i + k) * 0.95,
+        z + position.getZ(i + k),
+      ]);
+      addPanel(
+        surfaces.foliage,
+        corners,
+        corners.map(([cx, cy, cz]) => [cx + cz * 0.6, cy + cz * 0.3]),
+        color,
+      );
+    }
+  }
+
+  /** Fix a straight timber between two [along, height] points on a wall, at any slope. */
+  function addBrace(wall, [s0, y0], [s1, y1], color, thickness = 0.13) {
+    const length = Math.hypot(s1 - s0, y1 - y0);
+    const [across, up] = [
+      ((y0 - y1) / length) * (thickness / 2),
+      ((s1 - s0) / length) * (thickness / 2),
+    ];
+    clad(
+      wall,
+      [
+        [s0 - across, y0 - up],
+        [s1 - across, y1 - up],
+        [s1 + across, y1 + up],
+        [s0 + across, y0 + up],
+      ],
+      surfaces.plain,
+      color,
+      0.05,
+    );
+  }
+
   /** Paint pale brick courses that take their colour from the wall they cover. */
   const createBrickTexture = () =>
     canvasTexture(
@@ -647,6 +715,9 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
     addParapet,
     addGabledRange,
     addSlopedRoof,
+    addHedge,
+    addTopiary,
+    addBrace,
     addMeshes,
   };
 };

@@ -85,6 +85,7 @@
   const footbridgePeople = WeirPool.createFootbridgePeople(structures.footbridge);
   const slipway = WeirPool.createSlipway();
   const lockPeople = WeirPool.createLockPeople();
+  const pontoonWatcher = WeirPool.createPontoonWatcher();
   const { boat } = dynamics;
   lifeboat.root.rotation.order = "YXZ";
   scene.add(
@@ -94,6 +95,7 @@
     structures.group,
     footbridgePeople.group,
     lockPeople.group,
+    pontoonWatcher.mesh,
     traffic.group,
     wildlife.group,
     slipway.group,
@@ -106,6 +108,7 @@
     WeirPool.createManorRoadFlats(),
     WeirPool.createTwickenhamRoad(),
     WeirPool.createBoatTestReach(),
+    WeirPool.createMallardPlace(),
     WeirPool.createLockIslands(),
     WeirPool.createLandscape(),
     WeirPool.createObelisk(),
@@ -361,78 +364,7 @@
     still.animate({ opacity: [1, 0] }, 700).finished.finally(() => still.remove());
   }
 
-  const chart = createChart();
-
-  /** Prepare the minimap: water, the locks open to it, weir and pontoons, drawn once. */
-  function createChart() {
-    const map = element("map");
-    const area = { minX: -610, minZ: -490, width: 756, depth: 600 };
-    const scale = map.width / area.width;
-    const background = document.createElement("canvas");
-    background.width = map.width;
-    background.height = map.height;
-    const context = background.getContext("2d");
-    const trace = (points) => {
-      context.beginPath();
-      for (const [x, z] of points) context.lineTo((x - area.minX) * scale, (z - area.minZ) * scale);
-    };
-    for (const [polygon, color] of [
-      [WeirPool.world.tidalWater, "#4f86a3"],
-      [WeirPool.world.upperWater, "#33617c"],
-      ...WeirPool.world.tidalChambers.map(({ outline }) => [outline, "#4f86a3"]),
-    ]) {
-      context.fillStyle = color;
-      trace(polygon);
-      context.fill();
-    }
-    context.lineWidth = 3;
-    context.strokeStyle = "#ffffff";
-    trace(WeirPool.world.weir);
-    context.stroke();
-    context.lineWidth = 2;
-    context.strokeStyle = "#16303f";
-    for (const pier of WeirPool.world.piers) {
-      trace(pier);
-      context.stroke();
-    }
-    return { area, scale, background, context: map.getContext("2d") };
-  }
-
-  /** Mark the other craft on the minimap with small, quiet dots. */
-  function drawCraft({ area, scale, context }) {
-    context.fillStyle = "rgba(240, 236, 214, 0.75)";
-    context.beginPath();
-    for (const { isPresent, x, z, halfLength } of traffic.craft) {
-      if (!isPresent) continue;
-      const [across, down] = [(x - area.minX) * scale, (z - area.minZ) * scale];
-      const radius = halfLength > 10 ? 4.5 : 3;
-      context.moveTo(across + radius, down);
-      context.arc(across, down, radius, 0, Math.PI * 2);
-    }
-    context.fill();
-  }
-
-  /** Draw the boat's place on the minimap. */
-  function drawChart() {
-    const { area, scale, background, context } = chart;
-    context.clearRect(0, 0, background.width, background.height);
-    context.drawImage(background, 0, 0);
-    drawCraft(chart);
-    context.save();
-    context.translate((boat.x - area.minX) * scale, (boat.z - area.minZ) * scale);
-    context.rotate(Math.PI - boat.heading);
-    context.fillStyle = "#ff4a12";
-    context.strokeStyle = "#fff";
-    context.lineWidth = 2;
-    context.beginPath();
-    context.moveTo(0, -12);
-    context.lineTo(8, 9);
-    context.lineTo(-8, 9);
-    context.closePath();
-    context.fill();
-    context.stroke();
-    context.restore();
-  }
+  const chart = WeirPool.createChart(element("map"));
 
   /** Run the boat physics in fixed steps. */
   function simulate(dt) {
@@ -473,6 +405,7 @@
     slipway.update(time, dt, boat, launch);
     footbridgePeople.update({ time, dt, boat });
     lockPeople.update({ time, dt, boat });
+    pontoonWatcher.update({ time, dt, boat });
     lifeboat.crew[0].person.visible = !cameras.hidesHelm();
     cameras.update(boat, Math.max(dt, 0.0001), launch);
     traffic.update({
@@ -488,7 +421,7 @@
     water.update({ scene, camera, boat, time, hidden: [spray.group] });
     renderer.render(scene, camera);
     audio.update(boat, camera, isPaused, launch);
-    drawChart();
+    chart.draw(boat, traffic.craft);
     refreshView();
     refreshStatus(dt);
     element("speed").textContent = Math.round(dynamics.knots());

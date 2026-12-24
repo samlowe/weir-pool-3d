@@ -178,7 +178,7 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
   /** Describe where animals can swim: clear of land, moorings, the slipway and the weir's rough water. */
   function createHabitat() {
     const WEIR_ROOM = 50;
-    const DOWNSTREAM_END = -474;
+    const DOWNSTREAM_END = world.DOWNSTREAM_LIMIT + 6;
     const { SLIPWAY, turbulenceField, weir, locks } = world;
     const LOCK_AREA = { minX: -390, maxX: -210, minZ: -272, maxZ: -100 };
 

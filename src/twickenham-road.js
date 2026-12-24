@@ -88,7 +88,6 @@ WeirPool.createTwickenhamRoad = () => {
     COLOR,
     surfaces,
     pick,
-    addPanel,
     createFrame,
     createWall,
     wallsOf,
@@ -101,6 +100,8 @@ WeirPool.createTwickenhamRoad = () => {
     addParapet,
     addGabledRange,
     addSlopedRoof,
+    addHedge,
+    addTopiary,
     addMeshes,
   } = WeirPool.createBuildingKit({ name: "twickenham-road", seed: 47 });
 
@@ -592,53 +593,6 @@ WeirPool.createTwickenhamRoad = () => {
     ])
       addTopiary(garden.at(u, 0, v), radius, color);
     addHedge(BANK_HOUSE, [10.6, 12], [6, 21], 1.9, COLOR.yew);
-  }
-
-  /** Clip a box hedge over a range across and inland. */
-  function addHedge(frame, [u0, u1], [v0, v1], height, color) {
-    const rect = [u0, u1, v0, v1];
-    for (const wall of Object.values(wallsOf(frame, rect)))
-      clad(
-        wall,
-        [
-          [0, 0],
-          [wall.length, 0],
-          [wall.length, height],
-          [0, height],
-        ],
-        surfaces.foliage,
-        color,
-      );
-    addDeck(
-      frame,
-      [
-        [u0, v0],
-        [u1, v0],
-        [u1, v1],
-        [u0, v1],
-      ],
-      height,
-      color,
-      surfaces.foliage,
-    );
-  }
-
-  /** Clip a round bush at a world position. */
-  function addTopiary([x, y, z], radius, color) {
-    const { position } = new THREE.IcosahedronGeometry(radius, 2).attributes;
-    for (let i = 0; i < position.count; i += 3) {
-      const corners = [0, 1, 2].map((k) => [
-        x + position.getX(i + k),
-        y + radius * 0.75 + position.getY(i + k) * 0.95,
-        z + position.getZ(i + k),
-      ]);
-      addPanel(
-        surfaces.foliage,
-        corners,
-        corners.map(([cx, cy, cz]) => [cx + cz * 0.6, cy + cz * 0.3]),
-        color,
-      );
-    }
   }
 
   /**

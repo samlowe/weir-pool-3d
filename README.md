@@ -54,12 +54,15 @@ boat handling pontoons in the chase view. If an option is given in both, the one
 To start somewhere else, stopped and with you at the helm, add either of these after the `#`:
 
 - `place=footbridge`: a place from the Go to menu (`start`, `footbridge`, `ferry-road`, `lifeboat-station`,
-  `launch`, `barge-lock`, `jh`)
+  `launch`, `barge-lock`, `jh`, `mallard-place`)
 - `lat=51.4301&lon=-0.3220`: any coordinates on the tidal river, or in either lock that is open to it
 
 `&heading=290` sets the compass bearing the boat faces. A position on land, on the weir or in a pontoon moves to the nearest
 clear water within 50 metres. If there is none, the boat makes its usual start. `skip` is ignored when starting at a place,
 and `heading` when launching.
+
+The river can be driven from the weir down to a little past Mallard Place. The map in the corner is a window onto that
+stretch: it moves with the boat, and stops at the edges.
 
 ## Other river users
 
@@ -87,7 +90,11 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/manor-road-flats.js`: Duncombe, Bowater and Feversham Houses, with their lawn and river edge
 - `src/twickenham-road.js`: the buildings and river edge downstream of the lifeboat slipway
 - `src/boat-test-reach.js`: the pair of pontoons used for boat handling tests, and the moorings, boathouse and flats around them
-- `src/building-kit.js`: walls, windows, roofs and materials shared by the detailed buildings
+- `src/mallard-place.js`: the terraces, flats, lawns, river wall and pontoon at Mallard Place
+- `src/pontoon-watcher.js`: the white-haired man standing on that pontoon
+- `src/strawberry-vale.js`: the houses and gardens next door, mostly invented
+- `src/building-kit.js`: walls, windows, roofs, hedges and materials shared by the detailed buildings
+- `src/pontoons.js`: decks, floats and piles shared by the detailed pontoons
 - `src/lock-islands.js`, `src/lock-keepers.js`: the man-made island and its locks, gates and gardens, the boat rollers, and the lock-keeper's building
 - `src/lock-chambers.js`: the inside of the launch and barge locks: walls, coping, ladders and chains
 - `src/lock-contact.js`: room for the lifeboat inside those two locks, and bumps against their walls and gates
@@ -95,6 +102,7 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/yarmouth-belle.js`, `src/rowing-boats.js`, `src/paddleboarders.js`: models of the other craft and the people in them
 - `src/river-routes.js`, `src/river-traffic.js`: where the other craft go, how they give way, and how they ride the lifeboat's wash
 - `src/wildlife-models.js`, `src/wildlife.js`: the swans, ducks and seal, and how they behave
+- `src/chart.js`: the map in the corner
 - `src/places.js`: the places in the Go to menu, and starting positions from the address
 - `src/dynamics.js`, `src/hulls.js`, `src/craft-contact.js`: handling, and collisions with banks and other craft
 - `src/autopilot.js`, `src/way-out.js`: following the route, giving way, and finding a way out of tight places

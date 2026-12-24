@@ -4,7 +4,12 @@ Only needed when refreshing the map. Download the extract, then run:
 
     curl -o map.osm "https://api.openstreetmap.org/api/0.6/map?bbox=-0.3270,51.4270,-0.3130,51.4330"
     curl -o downstream.osm "https://api.openstreetmap.org/api/0.6/map?bbox=-0.3310,51.4295,-0.3258,51.4356"
-    python3 tools/build_map_data.py map.osm downstream.osm src/map-data.js
+    curl -o mallard.osm "https://api.openstreetmap.org/api/0.6/map?bbox=-0.3345,51.4330,-0.3225,51.4415"
+    python3 tools/build_map_data.py map.osm downstream.osm mallard.osm src/map-data.js
+
+The last extract covers the reach past Mallard Place, which is written separately, as downstream. The rest comes only from
+the first two, so its lists keep their contents and order: planting and buildings are drawn from seeded random numbers, and
+an entry added in the middle would reshuffle everything after it.
 
 Output coordinates are metres from ORIGIN: x is east and z is south.
 """
@@ -17,8 +22,12 @@ import xml.etree.ElementTree as ET
 ORIGIN_LAT, ORIGIN_LON = 51.43, -0.32
 METRES_PER_LAT = 111200
 METRES_PER_LON = 111320 * math.cos(math.radians(ORIGIN_LAT))
-BOUNDS = {"minX": -760, "maxX": 420, "minZ": -620, "maxZ": 420}
+CORE_BOUNDS = {"minX": -760, "maxX": 420, "minZ": -620, "maxZ": 420}
+BOUNDS = {**CORE_BOUNDS, "minZ": -860}
+DOWNSTREAM_BOUNDS = {**BOUNDS, "maxZ": CORE_BOUNDS["minZ"]}
+BEYOND_BOUNDS = {"minX": -1000, "maxX": 420, "minZ": -1480, "maxZ": BOUNDS["minZ"]}
 BUILDING_RIVER_LIMIT = 150
+BEYOND_DETAIL = 4
 
 TIDAL_WATER = "506027492"
 UPPER_WATER = "605903183"
@@ -32,6 +41,10 @@ WHARF_GANGWAY = "44648175"
 BOATHOUSE_GANGWAY = "143827696"
 ISLAND_GANGWAY = "128728099"
 LIFEBOAT_STATION = "848908390"
+MALLARD_PONTOON = "143827711"
+MALLARD_GANGWAY = "143827708"
+MALLARD_POOL = "859656673"
+MALLARD_BUILDINGS = ("813719201", "813726273", "813726274")
 LANDMARKS = {
     "813719183": "wharf",
     "813714831": "boathouse",
@@ -92,13 +105,13 @@ def clip(points, axis, limit, keep_below):
     return clipped
 
 
-def clip_to_bounds(points):
-    """Clip a polygon to the modelled area."""
+def clip_to_bounds(points, bounds):
+    """Clip a polygon to a rectangle of the map."""
     for axis, limit, keep_below in (
-        (0, BOUNDS["minX"], False),
-        (0, BOUNDS["maxX"], True),
-        (1, BOUNDS["minZ"], False),
-        (1, BOUNDS["maxZ"], True),
+        (0, bounds["minX"], False),
+        (0, bounds["maxX"], True),
+        (1, bounds["minZ"], False),
+        (1, bounds["maxZ"], True),
     ):
         points = clip(points, axis, limit, keep_below)
         if not points:
@@ -132,6 +145,87 @@ def densify(points, spacing=10):
     return result
 
 
+def simplify(points, tolerance):
+    """Drop points of a line that lie within a tolerance of the line without them (Douglas-Peucker)."""
+    if len(points) < 3:
+        return points
+    (ax, az), (bx, bz) = points[0], points[-1]
+    length = math.dist(points[0], points[-1]) or 1e-9
+    offsets = [abs((x - ax) * (bz - az) - (z - az) * (bx - ax)) / length for x, z in points]
+    furthest = max(range(len(points)), key=offsets.__getitem__)
+    if offsets[furthest] <= tolerance:
+        return [points[0], points[-1]]
+    return simplify(points[: furthest + 1], tolerance)[:-1] + simplify(points[furthest:], tolerance)
+
+
+def is_within(points, bounds):
+    """Tell whether any point lies inside a rectangle of the map."""
+    return any(bounds["minX"] < x < bounds["maxX"] and bounds["minZ"] < z < bounds["maxZ"] for x, z in points)
+
+
+def describe_path(points, tags):
+    """Describe a path or road by its centre line."""
+    return {"road": tags["highway"] not in ("footway", "path", "steps", "cycleway"), "points": flat(points)}
+
+
+def simplify_ring(points, tolerance):
+    """Simplify a ring, keeping the corners where it was cut at its north and south ends."""
+    ends = [min(z for _, z in points), max(z for _, z in points)]
+    start = next(i for i, (_, z) in enumerate(points) if z == ends[1] and points[i - 1][1] != ends[1])
+    ring = points[start:] + points[:start]
+    cuts = [i for i, (_, z) in enumerate(ring) if z in ends] + [len(ring)]
+    result = []
+    for first, last in zip(cuts, cuts[1:]):
+        result += simplify((ring + ring[:1])[first : last + 1], tolerance)[:-1]
+    return result
+
+
+def describe_downstream(ways, used):
+    """
+    Describe the reach past Mallard Place, and the river beyond the modelled area that closes the view.
+
+    Args:
+        ways: Ways of the extract of that reach, from read_ways.
+        used: Ids of the paths and buildings that the rest of the map already has.
+
+    Returns:
+        The downstream entry of the map data, with the same kinds of lists as the rest.
+    """
+    river = open_ring(ways[TIDAL_WATER][0])
+    water = clip_to_bounds(river, DOWNSTREAM_BOUNDS)
+    data = {
+        "water": flat(water),
+        "beyond": flat(simplify_ring(clip_to_bounds(river, BEYOND_BOUNDS), BEYOND_DETAIL)),
+        "mallardPontoon": flat(ways[MALLARD_PONTOON][0]),
+        "mallardGangway": flat(ways[MALLARD_GANGWAY][0]),
+        "mallardPool": flat(open_ring(ways[MALLARD_POOL][0])),
+        "piers": [],
+        "woods": [],
+        "paths": [],
+        "buildings": [],
+    }
+    for way_id, (points, tags) in ways.items():
+        if way_id in used or way_id in (MALLARD_PONTOON, MALLARD_GANGWAY):
+            continue
+        if tags.get("man_made") == "pier" and is_within(points, DOWNSTREAM_BOUNDS):
+            data["piers"].append(flat(points))
+        elif tags.get("natural") == "wood":
+            clipped = clip_to_bounds(open_ring(points), DOWNSTREAM_BOUNDS)
+            if len(clipped) > 2:
+                data["woods"].append(flat(clipped))
+        elif "highway" in tags and "bridge" not in tags:
+            if is_within(points, DOWNSTREAM_BOUNDS) and not is_within(points, CORE_BOUNDS):
+                data["paths"].append(describe_path(points, tags))
+        elif "building" in tags and len(points) > 3 and all(is_within([point], DOWNSTREAM_BOUNDS) for point in points):
+            ring = open_ring(points)
+            if distance_to_river(ring, densify(water)) < BUILDING_RIVER_LIMIT:
+                building = {"points": flat(ring)}
+                if way_id in MALLARD_BUILDINGS:
+                    building["landmark"] = "mallardPlace"
+                data["buildings"].append(building)
+    return data
+
+
 def read_ways(sources):
     """Read every way from the OSM files, keeping the first copy of any that appear twice."""
     ways = {}
@@ -146,11 +240,12 @@ def read_ways(sources):
 
 
 def main(sources, destination):
-    """Read the OSM files at sources and write the JavaScript data file at destination."""
-    ways = read_ways(sources)
+    """Read the OSM files at sources, the last covering the downstream reach, and write the JavaScript data file at destination."""
+    ways = read_ways(sources[:-1])
+    used = set()
 
     def polygon(way_id):
-        return clip_to_bounds(open_ring(ways[way_id][0]))
+        return clip_to_bounds(open_ring(ways[way_id][0]), CORE_BOUNDS)
 
     river = densify(polygon(TIDAL_WATER)) + densify(polygon(UPPER_WATER))
     data = {
@@ -184,15 +279,17 @@ def main(sources, destination):
         elif tags.get("waterway") == "lock_gate":
             data["lockGates"].append(flat(points))
         elif tags.get("natural") == "wood":
-            clipped = clip_to_bounds(open_ring(points))
+            clipped = clip_to_bounds(open_ring(points), CORE_BOUNDS)
             if len(clipped) > 2:
                 data["woods"].append(flat(clipped))
         elif "highway" in tags and "bridge" not in tags:
-            if any(BOUNDS["minX"] < x < BOUNDS["maxX"] and BOUNDS["minZ"] < z < BOUNDS["maxZ"] for x, z in points):
-                data["paths"].append({"road": tags["highway"] not in ("footway", "path", "steps", "cycleway"), "points": flat(points)})
+            if is_within(points, CORE_BOUNDS):
+                used.add(way_id)
+                data["paths"].append(describe_path(points, tags))
         elif "building" in tags and len(points) > 3:
             ring = open_ring(points)
             if distance_to_river(ring, river) < BUILDING_RIVER_LIMIT:
+                used.add(way_id)
                 building = {"points": flat(ring)}
                 if "building:levels" in tags:
                     building["levels"] = float(tags["building:levels"])
@@ -201,6 +298,7 @@ def main(sources, destination):
                 if way_id in LANDMARKS:
                     building["landmark"] = LANDMARKS[way_id]
                 data["buildings"].append(building)
+    data["downstream"] = describe_downstream(read_ways(sources[-1:]), used)
 
     with open(destination, "w", encoding="utf-8") as output:
         output.write("// Generated by tools/build_map_data.py. Map data (c) OpenStreetMap contributors, ODbL.\n")

@@ -32,16 +32,26 @@ WeirPool.createRiverRoutes = () => {
     [-559, -500],
     [-567, -550],
     [-570, -612],
+    [-572, -640],
+    [-580, -690],
+    [-592, -740],
+    [-610, -785],
+    [-630, -825],
+    [-652, -865],
+    [-672, -905],
+    [-694, -950],
+    [-712, -985],
   ];
   const BANK_PROBE_STEP = 0.5;
   /** Route points, about a metre apart, from one measurement of the banks to the next; each covers those around it. */
   const REACH_INTERVAL = 3;
   const HULL_BANK_MARGIN = 0.8;
   const BANK_MARGIN = 1.2;
-  const DOWNSTREAM_END_Z = -590;
+  /** Where visiting craft come and go: well past the furthest that the lifeboat can follow them. */
+  const DOWNSTREAM_END_Z = -965;
   const ROWING = {
-    eight: { offset: 12, upstreamZ: -215, downstreamZ: -585 },
-    scull: { offset: 19.5, upstreamZ: -255, downstreamZ: -565 },
+    eight: { offset: 12, upstreamZ: -215, downstreamZ: -785 },
+    scull: { offset: 19.5, upstreamZ: -255, downstreamZ: -705 },
   };
   const PADDLING = { upstreamZ: -320, nearInset: 1.8, farInset: 6 };
   const BELLE_TURN = { z: -275, radius: 21, lane: 10, swing: 45 };
@@ -247,7 +257,7 @@ WeirPool.createRiverRoutes = () => {
   /**
    * Prepare a route for a kind of craft.
    * @param {Array<number[]>} upstream Map points as [x, z]: for laps or a turn, from the downstream end,
-   *   through the turn upstream, back to the downstream end, where the craft can leave the scene.
+   *   through the turn upstream, back to the downstream end, where visiting craft leave the scene.
    * @param {Array<number[]>} turnBack Points of the downstream turn that closes the route into laps; empty
    *   for a single visit.
    * @param {object} kind Handling of the craft, from createRiverTraffic.
@@ -287,20 +297,11 @@ WeirPool.createRiverRoutes = () => {
           speeds[i],
           Math.sqrt(speeds[wrap(i + 1)] ** 2 + kind.acceleration * 2 * step),
         );
-    const [endX, endZ] = upstream[upstream.length - 1];
-    const exit = points.reduce(
-      (best, [x, z], i) =>
-        Math.hypot(x - endX, z - endZ) < Math.hypot(points[best][0] - endX, points[best][1] - endZ)
-          ? i
-          : best,
-      0,
-    );
     return {
       isLoop,
       step,
       count,
       length: count * step,
-      exit: exit * step,
       x: Float32Array.from(points, (p) => p[0]),
       z: Float32Array.from(points, (p) => p[1]),
       heading: Float32Array.from(headings),
@@ -314,7 +315,7 @@ WeirPool.createRiverRoutes = () => {
   function rowing(name, kind) {
     const { offset, upstreamZ, downstreamZ } = ROWING[name];
     const top = distanceDownstream(upstreamZ);
-    const bottom = distanceDownstream(Math.max(downstreamZ, DOWNSTREAM_END_Z));
+    const bottom = distanceDownstream(downstreamZ);
     return createRoute(
       [
         ...lane(bottom, top, () => -offset),

@@ -82,6 +82,23 @@ WeirPool.world = (() => {
   const upperWater = toPoints(MAP_DATA.upperWater);
   const lockGates = MAP_DATA.lockGates.map(toPoints);
   const isSamePlace = ([ax, az], [bx, bz]) => Math.hypot(ax - bx, az - bz) < 0.1;
+
+  /** Where Mallard Place's timber river wall starts, at its upstream boundary, and ends. */
+  const MALLARD_WALL_ENDS = [
+    [-608.8, -632],
+    [-647.4, -780.5],
+  ];
+  /**
+   * The tidal river's lower reaches: past Mallard Place to the edge of the modelled area, then on round the bend, where it is
+   * only seen from afar. They join edge to edge, and are kept apart from tidalWater so that what is laid out along its banks stays put.
+   */
+  const downstreamWater = withCorner(toPoints(MAP_DATA.downstream.water), MALLARD_WALL_ENDS[0]);
+  const beyondWater = toPoints(MAP_DATA.downstream.beyond);
+  const DOWNSTREAM_SEAM = Math.max(...downstreamWater.map(([, z]) => z));
+  /** The z beyond which the lifeboat may not go, short of the way into the Thames Young Mariners' lake. */
+  const DOWNSTREAM_LIMIT = -820;
+  const lowerBanks = [downstreamWater, beyondWater].flatMap(listBanks);
+  const MALLARD_PLACE = createMallardMoorings();
   /** The gates between the tidal river and the launch and barge locks, which stand open. */
   const tidalGates = lockGates.filter(
     ([first, , last]) =>
@@ -132,6 +149,8 @@ WeirPool.world = (() => {
     .map(toPoints)
     .filter((pier) => !isTestReachPier(pier))
     .map((pier) => (isLockIslandPontoon(pier) ? LOCK_ISLAND_PONTOON.centre : pier));
+  /** The small private pontoons downstream of Mallard Place. */
+  const downstreamPiers = MAP_DATA.downstream.piers.map(toPoints);
 
   /** The lifeboat station's slipway. Its toe carries on so many metres down the same slope under water, for the trailer. */
   const SLIPWAY = {
@@ -358,6 +377,55 @@ WeirPool.world = (() => {
       at: (along, out = 0) => [ax + dx * along - dz * out, az + dz * along + dx * out],
     };
   }
+
+  /** Add a corner to an outline on its nearest edge. */
+  function withCorner(outline, corner) {
+    const distances = outline.map(
+      (start, i) =>
+        closestOnPolyline(...corner, [start, outline[(i + 1) % outline.length]]).distance,
+    );
+    const edge = distances.indexOf(Math.min(...distances));
+    return [...outline.slice(0, edge + 1), corner, ...outline.slice(edge + 1)];
+  }
+
+  /** List a reach's edges as pairs of corners, leaving out the level cuts across the river at its ends. */
+  function listBanks(reach) {
+    return reach
+      .map((start, i) => [start, reach[(i + 1) % reach.length]])
+      .filter(([[, startZ], [, endZ]]) => startZ !== endZ || startZ > bounds.minZ + 1);
+  }
+
+  /**
+   * Describe Mallard Place's river wall and moorings.
+   * @returns {{wall: number[][], pontoon: number[][], halfWidth: number, gangway: number[][], piles: object[],
+   *   pileRadius: number}} The line of the wall; the pontoon's centre line, running upstream; the gangway from the pontoon to the
+   *   bank; and the tall piles on the pontoon's landward side, each with x, z, height and the way along the pontoon.
+   */
+  function createMallardMoorings() {
+    const { mallardPontoon, mallardGangway } = MAP_DATA.downstream;
+    const pontoon = toPoints(mallardPontoon);
+    const [pileGap, firstPile, pileOffset] = [19.2, 4, 1.16];
+    return {
+      wall: outlineBetween(downstreamWater, ...MALLARD_WALL_ENDS),
+      pontoon,
+      halfWidth: 0.95,
+      gangway: toPoints(mallardGangway),
+      piles: walkPolyline(pontoon, pileGap, firstPile).map(({ x, z, angle }) => ({
+        x: x - Math.cos(angle) * pileOffset,
+        z: z + Math.sin(angle) * pileOffset,
+        angle,
+        height: 5,
+      })),
+      pileRadius: 0.16,
+    };
+  }
+
+  /** Test whether a point lies on Mallard Place's river wall. */
+  const isMallardWall = (x, z) => closestOnPolyline(x, z, MALLARD_PLACE.wall).distance < 0.05;
+
+  /** Test whether a point lies on the walled ends of the gardens downstream of Mallard Place. */
+  const isGardenWall = (x, z) =>
+    z < MALLARD_WALL_ENDS[1][1] && z > bounds.minZ && x < MALLARD_WALL_ENDS[1][0] + 0.05;
 
   /** Test whether a point lies on the walled river edge behind the boat test reach. */
   function isTestReachWall(x, z) {
@@ -926,11 +994,18 @@ WeirPool.world = (() => {
   function createClearanceField() {
     const { canvas, context } = mapCanvas(1);
     context.fillStyle = "#fff";
-    tracePath(context, tidalWater, 1);
-    context.fill();
+    for (const reach of [tidalWater, downstreamWater]) {
+      tracePath(context, reach, 1);
+      context.fill();
+    }
     context.strokeStyle = "#000";
     context.lineWidth = 2.4;
-    for (const pier of piers) {
+    for (const pier of [
+      ...piers,
+      ...downstreamPiers,
+      MALLARD_PLACE.pontoon,
+      MALLARD_PLACE.gangway,
+    ]) {
       tracePath(context, pier, 1);
       context.stroke();
     }
@@ -1003,8 +1078,20 @@ WeirPool.world = (() => {
   const isOnMap = (x, z) =>
     x > bounds.minX && x < bounds.maxX && z > bounds.minZ && z < bounds.maxZ;
 
+  /** Metres of water around a point past the downstream edge of the modelled area; negative on land. */
+  function clearanceBeyond(x, z) {
+    let nearest = Infinity;
+    for (const [[ax, az], [bx, bz]] of lowerBanks) {
+      const [dx, dz] = [bx - ax, bz - az];
+      const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+      nearest = Math.min(nearest, (x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2);
+    }
+    return Math.sqrt(nearest) * (pointInPolygon(x, z, beyondWater) ? 1 : -1);
+  }
+
   /** Metres of open tidal water around a point; negative on land or inside an obstacle. */
   function clearance(x, z) {
+    if (z < bounds.minZ) return clearanceBeyond(x, z);
     const u = clamp(x - bounds.minX - 0.5, 0, field.columns - 1.001);
     const v = clamp(z - bounds.minZ - 0.5, 0, field.rows - 1.001);
     const c = Math.floor(u);
@@ -1050,11 +1137,12 @@ WeirPool.world = (() => {
     const reach = 5 + strength * (7 + 17 * streaks);
     const foam = strength * Math.exp(-((distance / reach) ** 1.5)) * 1.25;
     const near = Math.exp(-distance / 34);
+    const pastBend = smoothstep(DOWNSTREAM_SEAM, DOWNSTREAM_SEAM - 80, z);
     return {
       foam: clamp(foam, 0, 1),
       chop: 1 + near * 3.6 * (0.45 + strength * 0.55),
-      flowX: lerp(-0.42, -dirZ * 2.6 * (0.4 + strength), near),
-      flowZ: lerp(-0.2, dirX * 2.6 * (0.4 + strength), near),
+      flowX: lerp(lerp(-0.42, -0.17, pastBend), -dirZ * 2.6 * (0.4 + strength), near),
+      flowZ: lerp(lerp(-0.2, -0.43, pastBend), dirX * 2.6 * (0.4 + strength), near),
     };
   }
 
@@ -1101,6 +1189,13 @@ WeirPool.world = (() => {
     width,
     depth,
     tidalWater,
+    downstreamWater,
+    beyondWater,
+    DOWNSTREAM_SEAM,
+    DOWNSTREAM_LIMIT,
+    MALLARD_PLACE,
+    isMallardWall,
+    isGardenWall,
     upperWater,
     locks,
     lockPools,
@@ -1118,6 +1213,7 @@ WeirPool.world = (() => {
     weirLength,
     weirStrength,
     piers,
+    downstreamPiers,
     mooredBoats,
     field,
     turbulenceField,
