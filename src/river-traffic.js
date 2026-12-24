@@ -41,6 +41,13 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
   const CAUTION_EASE = 0.45;
   const LYING_STILL_SPEED = 1;
   const BIG_VESSEL_AWARENESS = 70;
+  /**
+   * Waiting for the passenger boat to cross to or from the lock, in metres: how far off the crossing she is when others start
+   * to wait, how near it they have to be to look, the spacing of the places checked along it, and the water left beside it,
+   * how much clear way is little
+   * enough to keep still for instead of moving over, and the seconds she may be held up before they stop waiting.
+   */
+  const CROSSING = { notice: 110, nearby: 60, spacing: 5, margin: 3, hold: 15, patience: 6 };
   const HURRY = 1.25;
   const CANDIDATE_OFFSETS = [0, 4, -4, 8, -8, 13, -13, 19, -19, 26, -26];
 
@@ -64,7 +71,7 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
   /** Seconds before the first visit, and between the end of one visit and the next, as [least, most]. */
   const VISITS = {
     paddleboarders: { first: [20, 120], gap: [360, 720] },
-    belle: { first: [10, 40], gap: [540, 960] },
+    belle: { first: [1, 4], gap: [540, 960] },
   };
 
   const COACH_STATION = { lag: 14, shift: -7.5 };
@@ -234,6 +241,7 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
       backFor: 0,
       holdFor: 0,
       dwell: 0,
+      keepOut: [],
       pose: { time: 0, dt: 0, speed: 0, effort: 0, wobble: 0, isKneeling: false },
       ...extra,
     };
@@ -315,7 +323,7 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     for (const member of paddlingVisit.members) member.route = paddlingRoutes[isLockSide ? 1 : 0];
     launchGroup(paddlingVisit.members, 0);
   });
-  let isReverseDue = null;
+  let isReverseDue = false;
   let startWaited = 0;
   let hasBelleCalled = false;
   const belleVisit = createVisit(VISITS.belle, [belle], startBelleVisit);
@@ -399,6 +407,57 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
   const isObstacleTo = (other, member) =>
     other !== member && other.isPresent && other.leader !== member;
 
+  /** List the poses of the passenger boat on her way to the stretch of a route where she crosses the way of other craft, and along it. */
+  function crossingPoses(route) {
+    const [start, to] = route.crossing;
+    const from = Math.max(0, start - CROSSING.notice);
+    const count = Math.ceil((to - from) / CROSSING.spacing);
+    return Array.from({ length: count + 1 }, (_, i) => {
+      const u = lerp(from, to, i / count);
+      return {
+        u,
+        x: sample(route, route.x, u),
+        z: sample(route, route.z, u),
+        heading: sampleHeading(route, u),
+      };
+    });
+  }
+
+  /**
+   * List the places that a craft should stay out of until the passenger boat has crossed to or from the lock.
+   * @returns {object[]} Her poses still to come; none if she is not about to cross or is held up, or if the craft was already in her way
+   *   when she came near and had better carry on out of it.
+   */
+  function crossingAhead(member) {
+    if (member === belle || !belle?.isPresent || !belle.route.crossing) return [];
+    const { route, u } = belle;
+    if (belle.stillFor > CROSSING.patience || belle.backFor > 0) return [];
+    if (u < route.crossing[0] - CROSSING.notice || u > route.crossing[1]) return [];
+    route.crossingPoses ??= crossingPoses(route);
+    const ahead = route.crossingPoses.filter((pose) => pose.u > u);
+    const approach = ahead.filter((pose) => pose.u < route.crossing[0]);
+    const poses = ahead.filter((pose) => pose.u >= route.crossing[0]);
+    const nearby = CROSSING.nearby + member.halfLength + belle.halfLength;
+    const isNearby = poses.some(({ x, z }) => Math.hypot(x - member.x, z - member.z) < nearby);
+    const isInHerWay = (places) =>
+      places.some((pose) => gapBetween(member, member, pose, belle) < TOUCHING_MARGIN);
+    const isWaiting = member.keepOut.length > 0;
+    if (!isNearby || isInHerWay(approach) || (!isWaiting && isInHerWay(poses))) return [];
+    return poses;
+  }
+
+  /** Find how far a craft could travel, keeping its shift, before coming to the places that it should stay out of. */
+  function runToCrossing(member) {
+    if (!member.keepOut.length) return Infinity;
+    for (let distance = 0; distance <= member.kind.lookAhead; distance += PATH_SAMPLE) {
+      const u = member.u + distance;
+      probeRoute(member, u, withinBanks(member.route, u, member.shift));
+      if (member.keepOut.some((pose) => gapBetween(probe, member, pose, belle) < CROSSING.margin))
+        return distance;
+    }
+    return Infinity;
+  }
+
   /**
    * Find how far a craft could travel, moving over to a given shift, before coming too close to another hull.
    * Lower-ranked craft are expected to keep clear, so are only avoided when close.
@@ -462,6 +521,7 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
    * side when the lifeboat or a big vessel is about.
    */
   function plan(member) {
+    member.keepOut = crossingAhead(member);
     const distance = Math.hypot(lifeboat.x - member.x, lifeboat.z - member.z);
     const isLifeboatComing =
       distance < CAUTION_DISTANCE + member.halfLength &&
@@ -494,8 +554,9 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
       const previousRun = clearRun(member, member.wantedShift);
       if (previousRun >= bestRun) bestShift = member.wantedShift;
     }
-    member.wantedShift = bestShift;
-    member.blockedAt = bestRun;
+    const crossingRun = runToCrossing(member);
+    member.wantedShift = crossingRun < CROSSING.hold ? member.shift : bestShift;
+    member.blockedAt = Math.min(bestRun, crossingRun);
     member.ease = rowersEase(member, distance);
   }
 
@@ -784,7 +845,7 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
   /** Notice a craft that has been still for a long time, and have it back off. */
   function watchForStandOff(member, dt) {
     const { kind } = member;
-    if (isLockTaken(member)) {
+    if (isLockTaken(member) || member.keepOut.length) {
       member.stillFor = 0;
       return;
     }

@@ -375,7 +375,8 @@ WeirPool.createRiverRoutes = () => {
    * @param {boolean} isInbound True to come up the reach into the lock, false to come out and go back down.
    * @param {object} kind Her handling, from createRiverTraffic.
    * @returns {object} A route on which she cannot step aside near the lock, and slows right down there. Inbound, waitAt
-   *   is how far along it she waits if the lifeboat is in the lock.
+   *   is how far along it she waits if the lifeboat is in the lock. Its crossing is the stretch, as distances along it, between
+   *   her lane and the lock gates, where she cuts across the way of other craft.
    */
   function lock(isInbound, kind) {
     const {
@@ -427,6 +428,10 @@ WeirPool.createRiverRoutes = () => {
         route.speed[i],
         Math.sqrt(route.speed[i + 1] ** 2 + kind.acceleration * 2 * route.step),
       );
+    const laneLength = distanceDownstream(DOWNSTREAM_END_Z) - join;
+    route.crossing = isInbound
+      ? [laneLength, route.length - route.step - berth]
+      : [berth, route.length - laneLength];
     route.isDock = isInbound;
     route.waitAt = isInbound ? route.length - route.step - berth - waiting : Infinity;
     return route;

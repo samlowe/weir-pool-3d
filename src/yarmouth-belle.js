@@ -1,8 +1,10 @@
 /* The passenger boat Yarmouth Belle, 25 m by 6 m. Local axes: +Z forward, +X port, +Y up, waterline at Y = 0. */
 
 /**
- * Create the Yarmouth Belle with her helmsman and passengers. Her funnel and paddle wheels are dummies, as on the real boat.
- * @returns {{root: THREE.Group, animate: Function}} The model, and animate({ time, dt, speed }), which flies the bow flag.
+ * Create the Yarmouth Belle with her helmsman and passengers. Her funnel is a dummy, as on the real boat, and her
+ * paddle wheels are for show: they turn with her way through the water but do not drive her.
+ * @returns {{root: THREE.Group, animate: Function}} The model, and animate({ time, dt, speed }), which flies the bow flag
+ *   and turns the paddle wheels.
  */
 WeirPool.createYarmouthBelle = () => {
   const { canvasTexture, mergeParts, boxAt, rodBetween, seededRandom, lerp, smoothstep, clamp } =
@@ -15,7 +17,7 @@ WeirPool.createYarmouthBelle = () => {
     blue: 0x0b3fb0,
     red: 0xa3141c,
     bootTop: 0x8e1418,
-    slotRed: 0x8a1119,
+    slotRed: 0x540a10,
     deck: 0x8b8a83,
     varnish: 0xb25f28,
     honey: 0xcf8f3a,
@@ -42,6 +44,8 @@ WeirPool.createYarmouthBelle = () => {
     outer: 2.94,
     wheelRadius: 1.13,
     hubRise: 0.27,
+    arms: 14,
+    response: 1.6,
   };
   const RAIL_AFT = 2.8;
   const RAIL_FORE = 10.7;
@@ -457,7 +461,7 @@ WeirPool.createYarmouthBelle = () => {
     return { front: pick(0), edges: pick(1) };
   }
 
-  /** Build a paddle box: a white drum with a slotted, lettered face, standing on the sponson. */
+  /** Build a paddle box: a white drum, dark red inside, with a slotted, lettered face, standing on the sponson. */
   function addPaddleBox(side) {
     const { z, baseY, radius, outer } = PADDLE;
     const { front, edges } = paddleFace();
@@ -465,19 +469,18 @@ WeirPool.createYarmouthBelle = () => {
       geometry.rotateY((side * Math.PI) / 2).translate(side * x, baseY, z);
     add(place(front, outer - 0.07), COLORS.white, "arch");
     add(place(edges, outer - 0.07), COLORS.red);
-    add(place(new THREE.CircleGeometry(radius - 0.05, 24, 0, Math.PI), 2.6), COLORS.slotRed);
-    add(
+    add(place(new THREE.CircleGeometry(radius - 0.05, 24, 0, Math.PI), 2.27), COLORS.slotRed);
+    const drum = (drumRadius, from, to) =>
       surface(20, 1, (u, v) => {
         const angle = (side > 0 ? u : 1 - u) * Math.PI;
-        const x = side * lerp(outer - 0.03, 1.98, v);
         return [
-          x,
-          baseY + Math.sin(angle) * (radius - 0.03),
-          z - Math.cos(angle) * (radius - 0.03),
+          side * lerp(from, to, v),
+          baseY + Math.sin(angle) * drumRadius,
+          z - Math.cos(angle) * drumRadius,
         ];
-      }),
-      COLORS.white,
-    );
+      });
+    add(drum(radius - 0.03, outer - 0.03, 1.98), COLORS.white);
+    add(drum(radius - 0.06, outer - 0.08, 2.27), COLORS.slotRed);
     add(boxAt(0.1, 0.2, radius * 2 + 0.2, side * (outer - 0.01), baseY + 0.1, z), COLORS.white);
     add(
       rodBetween(
@@ -495,55 +498,45 @@ WeirPool.createYarmouthBelle = () => {
       );
   }
 
-  /** Hang the lower half of a dummy wheel under a paddle box; the drum hides the rest. */
-  function addPaddleWheel(side) {
-    const { z, baseY, wheelRadius } = PADDLE;
+  /**
+   * Build a whole paddle wheel, centred on its axle. The floats show under the paddle box and through its slots.
+   * @param {number} side 1 for port or -1 for starboard.
+   * @returns {Array<{geometry: THREE.BufferGeometry, color: number}>} Parts ready to merge.
+   */
+  function paddleWheelParts(side) {
+    const { arms, wheelRadius } = PADDLE;
     const rimAt = (x, angle, radius) => [
       side * x,
-      baseY - Math.sin(angle) * radius,
-      z + Math.cos(angle) * radius,
+      -Math.sin(angle) * radius,
+      Math.cos(angle) * radius,
     ];
-    const arms = 9;
+    const armAngles = Array.from({ length: arms }, (_, i) => (i / arms) * Math.PI * 2);
+    const geometries = [rodBetween([side * 2.28, 0, 0], [side * 2.82, 0, 0], 0.1, 8)];
     for (const [x, lean] of [
       [2.36, 0.16],
       [2.76, -0.16],
     ]) {
-      for (let i = 0; i < arms; i++) {
-        const angle = lerp(0.12, Math.PI - 0.12, i / (arms - 1));
-        add(
-          rodBetween(
-            rimAt(x, angle, 0.1),
-            rimAt(x, clamp(angle + lean, 0.02, 3.12), wheelRadius),
-            0.028,
-            4,
-          ),
-          COLORS.red,
+      for (const angle of armAngles)
+        geometries.push(
+          rodBetween(rimAt(x, angle, 0.08), rimAt(x, angle + lean, wheelRadius), 0.028, 4),
         );
-      }
-      for (const radius of [0.62, wheelRadius - 0.04]) {
-        const segments = 10;
-        for (let i = 0; i < segments; i++)
-          add(
-            rodBetween(
-              rimAt(x, (i / segments) * Math.PI, radius),
-              rimAt(x, ((i + 1) / segments) * Math.PI, radius),
-              0.026,
-              4,
-            ),
-            COLORS.red,
-          );
-      }
+      for (const radius of [0.62, wheelRadius - 0.04])
+        geometries.push(
+          new THREE.TorusGeometry(radius, 0.026, 4, 24)
+            .rotateY(Math.PI / 2)
+            .translate(side * x, 0, 0),
+        );
     }
-    for (let i = 0; i < arms; i++) {
-      const angle = lerp(0.12, Math.PI - 0.12, i / (arms - 1));
-      const [, y, boardZ] = rimAt(0, angle, wheelRadius - 0.12);
-      add(
+    for (const angle of armAngles)
+      geometries.push(
         new THREE.BoxGeometry(0.46, 0.2, 0.03)
           .rotateX(angle + Math.PI / 2)
-          .translate(side * 2.56, y, boardZ),
-        COLORS.red,
+          .translate(...rimAt(2.56, angle, wheelRadius - 0.12)),
       );
-    }
+    return geometries.map((geometry) => {
+      mapToAtlas(geometry);
+      return { geometry, color: COLORS.red };
+    });
   }
 
   /** Frame the sponson that carries a paddle box, in blue timber standing off the hull. */
@@ -1165,6 +1158,17 @@ WeirPool.createYarmouthBelle = () => {
     return cloth;
   }
 
+  /** Hang both paddle wheels on their shared axle line, as one mesh that turns about it. */
+  function addPaddleWheels() {
+    const wheels = addMesh(
+      "paddle-wheels",
+      mergeParts(SIDES.flatMap(paddleWheelParts)),
+      paintMaterial,
+    );
+    wheels.position.set(0, PADDLE.baseY, PADDLE.z);
+    return wheels;
+  }
+
   const root = new THREE.Group();
   root.name = "yarmouth-belle";
   const atlas = canvasTexture(ATLAS_SIZE, ATLAS_SIZE, drawAtlas);
@@ -1192,7 +1196,6 @@ WeirPool.createYarmouthBelle = () => {
   for (const side of SIDES) {
     addSponson(side);
     addPaddleBox(side);
-    addPaddleWheel(side);
     addSaloonSide(side);
   }
   addSternShelter();
@@ -1207,15 +1210,25 @@ WeirPool.createYarmouthBelle = () => {
   addPeople();
   addMesh("body", mergeParts(parts), paintMaterial);
   addMesh("glass", mergeParts(panes), glassMaterial, false);
+  const paddleWheels = addPaddleWheels();
   const flag = addFlag();
   let flutter = 0;
+  let paddleSpeed = 0;
+
+  /** Turn the paddle wheels to suit her speed, gathering and losing way smoothly. A negative speed turns them astern. */
+  function turnPaddleWheels(dt, speed) {
+    paddleSpeed = THREE.MathUtils.damp(paddleSpeed, speed, PADDLE.response, dt);
+    const turn = (paddleSpeed / PADDLE.wheelRadius) * dt;
+    paddleWheels.rotation.x = (paddleWheels.rotation.x + turn) % (Math.PI * 2);
+  }
 
   /**
-   * Fly the flag; everything else on the boat is fixed.
+   * Fly the flag and turn the paddle wheels; everything else on the boat is fixed.
    * @param {{time: number, dt: number, speed: number}} motion Seconds since the start and since the last frame, and
-   *   metres per second through the water.
+   *   metres per second through the water, negative when going astern.
    */
   function animate({ dt, speed }) {
+    turnPaddleWheels(dt, speed);
     flutter += dt * (4 + Math.abs(speed) * 1.6);
     const { position } = flag.geometry.attributes;
     for (let i = 0; i < position.count; i++) {
