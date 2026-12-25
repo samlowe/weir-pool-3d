@@ -18,6 +18,7 @@ Sizes are rough and relative.
 | 12 | Rescue mission | Large | Parked |
 | 13 | Time trial | Medium | Parked |
 | 14 | Boat handling exercises | Medium | Parked |
+| 15 | Extend downstream to Ham House | Very large | Planned: [tiled world](tiled-world.md) |
 
 ## 1. Place the boat at a location
 
