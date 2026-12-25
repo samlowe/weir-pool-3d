@@ -11,7 +11,7 @@ WeirPool.eelPieMoorings = (() => {
   /** Half the width of a mapped pontoon, and metres between a boat and what it lies against. */
   const [PONTOON_HALF, FENDER] = [0.9, 0.4];
   const [WHITE, NAVY, CHARCOAL, CREAM] = [0xf0efe9, 0x223058, 0x33363a, 0xe8dfc4];
-  const [RED, DARK_RED, GREEN, WORKBOAT_BLUE] = [0xb03a32, 0x6d2a2c, 0x2f6248, 0x2f6fb0];
+  const [DARK_RED, GREEN, WORKBOAT_BLUE] = [0x6d2a2c, 0x2f6248, 0x2f6fb0];
   const COVER_BLUE = 0x2f8fd0;
 
   /** Pontoons that boats lie at, as [x, z] points. All are mapped but the last, which is made up, with its gangway. */
@@ -147,22 +147,24 @@ WeirPool.eelPieMoorings = (() => {
     roof,
   }));
 
-  /** Workboats with their sterns to the yard's pontoon. */
+  /** Workboats with their sterns to the yard's pontoon: metres along it, length, colours of hull and cabin, style, and their strakes. */
   const yardWorkboats = [
-    [11, 9.6, NAVY, WHITE],
-    [15.4, 8.6, CHARCOAL, 0xb9b4a6],
-    [19.8, 9.2, RED, WHITE],
-  ].map(([along, length, color, roof]) => ({
+    [11, 9.6, NAVY, WHITE, "cruising", 0xd8d4c6],
+    [15.4, 8.6, 0x2c3a3a, 0xaaa99f, "decked", 0x9a4a35],
+    [19.8, 9.2, 0xb93426, WHITE, "towing", 0x3a2a28],
+  ].map(([along, length, color, roof, style, trim]) => ({
     ...noseOut("yard", 1, along, length),
-    kind: "workboat",
+    kind: "yardboat",
     color,
     roof,
+    style,
+    trim,
   }));
 
-  /** Boats against the edge of the island, each by the line that it lies along, metres along that, length, kind and colours. */
+  /** Boats against the edge of the island, each by the line that it lies along, metres along that and out from it, length, and kind. */
   const [HUT_WALL, HAM_EAST] = [
     [
-      [-409.3, -1744.3],
+      [-415.6, -1741.4],
       [-401.5, -1748.1],
     ],
     [
@@ -171,12 +173,12 @@ WeirPool.eelPieMoorings = (() => {
     ],
   ];
   const besideIsland = [
-    [HUT_WALL, -1, 0, 4.2, "dinghy", WORKBOAT_BLUE, 0xd8d3c4],
-    [HUT_WALL, -1, 4.7, 3.8, "dinghy", WORKBOAT_BLUE, 0xd8d3c4],
-    [HAM_EAST, -1, 2, 12.4, "cabin", 0x59655f, CHARCOAL],
-    [HAM_EAST, -1, 16.4, 14.6, "barge", DARK_RED, 0x6d6a5f],
-  ].map(([line, side, along, length, kind, color, roof]) => ({
-    ...besideLine(line, along, side * (FENDER + BEAMS[kind] / 2), length),
+    [HUT_WALL, 0.6, 0, 11.6, "railed", 0x2c58a8, 0x7d8890],
+    [HUT_WALL, 1.4, BEAMS.railed + 0.3, 5.6, "clinker", 0xf1eee2, 0x9a5a30],
+    [HAM_EAST, 2, 0, 12.4, "cabin", 0x59655f, CHARCOAL],
+    [HAM_EAST, 16.4, 0, 14.6, "barge", DARK_RED, 0x6d6a5f],
+  ].map(([line, along, out, length, kind, color, roof]) => ({
+    ...besideLine(line, along, -(FENDER + out + BEAMS[kind] / 2), length),
     kind,
     color,
     roof,
@@ -399,6 +401,8 @@ WeirPool.eelPieMoorings = (() => {
     inflatable: { x: -87.4, z: -1865.7, angle: Math.PI / 2 - 0.12, length: 3.3 },
     buoy: { x: -106, z: -1854, radius: 0.6 },
   };
+  /** The mooring buoy off the slipway, by the boats at the quay before the yellow summerhouse. */
+  const SLIP_BUOY = { x: -404.6, z: -1754.2, radius: 0.42 };
   /** The flat workboat at the Embankment's wall before the Barmy Arms, with its bow upstream. */
   const BARMY_PUNT = { x: -402.5, z: -1788.2, angle: Math.atan2(-0.899, 0.438), length: 5 };
   /** Outline what stands along a line, by half its width. */
@@ -425,11 +429,14 @@ WeirPool.eelPieMoorings = (() => {
     outlineOf(RUSTY_HULL, 1.7),
     outlineOf({ x: HAM_BLOCK[0], z: HAM_BLOCK[1], angle: 0, length: 0.5 }, 0.8),
   ];
+  const outlineOfBuoy = (buoy) =>
+    outlineOf({ ...buoy, angle: 0, length: buoy.radius * 2 }, buoy.radius);
   const pubOutlines = [
     outlineOf(BARMY_PUNT, 0.85),
     outlineOf(SWAN_SHORE.tender, 0.7),
     outlineOf(SWAN_SHORE.inflatable, 0.8),
-    outlineOf({ ...SWAN_SHORE.buoy, angle: 0, length: 1.2 }, 0.6),
+    outlineOfBuoy(SWAN_SHORE.buoy),
+    outlineOfBuoy(SLIP_BUOY),
   ];
 
   /** The water that each boat takes up, as [x, z] corners. */
@@ -470,6 +477,7 @@ WeirPool.eelPieMoorings = (() => {
     SLIPWAY,
     YARD_POSTS,
     SWAN_SHORE,
+    SLIP_BUOY,
     BARMY_PUNT,
     HAM_WALLS,
     HAM_DECK,

@@ -618,6 +618,28 @@ WeirPool.eelPieEmbankment = (() => {
     ];
   }
 
+  /** Float the round mooring buoy off the slipway: orange, with a pale top, and a ring to tie to. */
+  function slipBuoyParts() {
+    const { x, z, radius } = eelPieMoorings.SLIP_BUOY;
+    const ring = radius + 0.2;
+    return [
+      { geometry: new THREE.SphereGeometry(radius, 16, 10).translate(x, 0.14, z), color: 0xe8642c },
+      {
+        geometry: new THREE.SphereGeometry(
+          radius + 0.008,
+          16,
+          4,
+          0,
+          Math.PI * 2,
+          0,
+          0.75,
+        ).translate(x, 0.14, z),
+        color: 0xe6e0d2,
+      },
+      { geometry: rodBetween([x, ring, z], [x, ring + 0.16, z], 0.05, 6), color: 0x4a4e52 },
+    ];
+  }
+
   /** Moor the low flat workboat before the Barmy Arms: grey sides, a red edge, a deck and an outboard tipped up at its stern. */
   function puntParts() {
     const { x, z, angle, length } = eelPieMoorings.BARMY_PUNT;
@@ -674,6 +696,7 @@ WeirPool.eelPieEmbankment = (() => {
     ...embankmentParts(),
     ...clubPontoonParts(),
     ...swanShoreParts(),
+    ...slipBuoyParts(),
     ...puntParts(),
     ...parkedCarParts(),
   ];

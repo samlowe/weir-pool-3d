@@ -21,6 +21,10 @@ WeirPool.addEelPieSwan = (kit) => {
   const [POT_RED, POT_BUFF, LONDON_BRICK, RED_BRICK] = [0xb5573a, 0xd0b283, 0x94754f, 0x95604b];
   const [PINK, PURPLE, PARASOL, WET_TIMBER] = [0xd9508c, 0x7d4fa8, 0x1f6e58, 0x3b352d];
   const HOUSE_TILE = 0xa86a50;
+  const { lerp, seededRandom } = WeirPool.util;
+  /** Colours of the worn patches in the gravel shore, and of the loose stones on it. */
+  const GRAVEL_PATCHES = [0x84795f, 0x74694f, 0x8b8068, 0x6f6650];
+  const STONES = [0xa39a88, 0x8a8272, 0xb8ae9c, 0x6d675b, 0x9a7f63];
 
   /** Heap flowers along a wall, pink and purple by turns, a little out from it. */
   function addFlowers(wall, [from, to], height, { every = 0.75, out = 0.1, size = 0.34 } = {}) {
@@ -197,7 +201,7 @@ WeirPool.addEelPieSwan = (kit) => {
     addDeck(frame, floorOf(0, opening), 0.06, 0x7d6d5b, surfaces.timber);
     addDeck(frame, floorOf(opening, width), 0.06, 0x9a948a);
     for (let s = opening; s < width - 0.1; s += 0.62) {
-      const hang = 0.35 + 0.45 * Math.abs(Math.sin(s * 5.3) * Math.cos(s * 2.1));
+      const hang = 0.5 + 0.95 * Math.abs(Math.sin(s * 5.3) * Math.cos(s * 2.1));
       const leaves = [
         [s, -hang],
         [s + 0.62, -hang * 0.7],
@@ -299,6 +303,7 @@ WeirPool.addEelPieSwan = (kit) => {
         facingUp.map(([x, , z]) => [x, z]),
         color,
       );
+      return facingUp;
     };
     const [DRY, DAMP, WET] = [0x968a70, 0x7d725c, 0x635d4d];
     const [wallLeft, wallRight] = [
@@ -319,16 +324,88 @@ WeirPool.addEelPieSwan = (kit) => {
       [-103.8, 0.6, -1866.5],
       [-104, 0.02, -1862.6],
     ];
-    slope([wallLeft, wallRight, edgeRight, edgeLeft], DAMP);
+    const strand = [slope([wallLeft, wallRight, edgeRight, edgeLeft], DAMP)];
     slope([edgeLeft, edgeRight, [-88.8, -0.7, -1861.4], [-100, -0.7, -1861.4]], WET);
-    slope([wallRight, cornerRight, middleRight, tipRight], DAMP);
-    slope([middleRight, farRight, [-67.6, -0.3, -1865.2], tipRight], DAMP);
-    slope([wallRight, tipRight, edgeRight], DAMP);
+    strand.push(
+      slope([wallRight, cornerRight, middleRight, tipRight], DAMP),
+      slope([middleRight, farRight, [-67.6, -0.3, -1865.2], tipRight], DAMP),
+      slope([wallRight, tipRight, edgeRight], DAMP),
+    );
     slope([edgeRight, tipRight, [-79.5, -0.7, -1862.8], [-88.8, -0.7, -1861.4]], WET);
     slope([tipRight, [-67.6, -0.3, -1865.2], [-79.5, -0.7, -1862.8]], WET);
     slope([[-103.9, 1.25, -1873.8], [-99.7, 1.25, -1873.1], wallLeft, slipLeft], DRY);
     slope([slipLeft, wallLeft, edgeLeft, slipEdge], DAMP);
     slope([slipEdge, edgeLeft, [-100, -0.7, -1861.4], [-105, -0.7, -1860.2]], WET);
+    const random = seededRandom(1784);
+    for (const corners of strand)
+      for (const triangle of corners
+        .slice(2)
+        .map((_, i) => [corners[0], corners[i + 1], corners[i + 2]]))
+        strewGravel(triangle, random);
+  }
+
+  /** Strew worn patches of paler and darker gravel, and loose stones, over a triangle of the shore given by its [x, height, z] corners. */
+  function strewGravel([a, b, c], random) {
+    const [ux, uy, uz] = b.map((value, i) => value - a[i]);
+    const [vx, vy, vz] = c.map((value, i) => value - a[i]);
+    const twice = ux * vz - uz * vx;
+    const heightAt = (x, z) => {
+      const [dx, dz] = [x - a[0], z - a[2]];
+      return a[1] + ((dx * vz - dz * vx) * uy + (dz * ux - dx * uz) * vy) / twice;
+    };
+    const somewhere = () => {
+      const [along, across] = [Math.sqrt(random()), random()];
+      const point = (axis) => lerp(a[axis], lerp(b[axis], c[axis], across), along);
+      return [point(0), point(2)];
+    };
+    const ringAt = ([x, z], radius, lift, stretch) =>
+      Array.from({ length: 6 }, (_, i) => {
+        const turn = (-i / 6) * Math.PI * 2;
+        const reach = radius * lerp(0.65, 1.15, random());
+        const [px, pz] = [x + Math.cos(turn) * reach * stretch, z + Math.sin(turn) * reach];
+        return [px, heightAt(px, pz) + lift, pz];
+      });
+    const lay = (corners, color) =>
+      addPanel(
+        surfaces.plain,
+        corners,
+        corners.map(([x, , z]) => [x, z]),
+        color,
+      );
+    const pick = (colors) => colors[Math.floor(random() * colors.length)];
+    const area = Math.abs(twice) / 2;
+    for (let i = 0; i < area * 0.55; i++) {
+      const radius = lerp(0.15, 0.6, random() ** 2);
+      lay(ringAt(somewhere(), radius, 0.02 + (i % 4) * 0.006, 2.1), pick(GRAVEL_PATCHES));
+    }
+    for (let i = 0; i < area * 4; i++) {
+      const [place, radius] = [somewhere(), lerp(0.035, 0.15, random() ** 3)];
+      const [ring, color] = [ringAt(place, radius, -0.02, 1.2), pick(STONES)];
+      const top = [place[0], heightAt(...place) + radius * 0.75, place[1]];
+      ring.forEach((corner, k) => lay([corner, ring[(k + 1) % ring.length], top], color));
+    }
+  }
+
+  /** Grow ivy over parts of a wall, by the metres along it that each part spans and its heights there. */
+  function growIvy(wall, parts) {
+    const LEAF = 0.55;
+    for (const [from, to, low, high] of parts) {
+      const count = Math.max(2, Math.round((to - from) / LEAF));
+      const topAt = (i) => {
+        const inside = Math.min(1, 0.45 + Math.min(i, count - i) * 0.4);
+        return lerp(low, high, inside * (0.86 + 0.14 * Math.sin(i * 1.7 + from)));
+      };
+      for (let i = 0; i < count; i++) {
+        const [s0, s1] = [i, i + 1].map((step) => lerp(from, to, step / count));
+        const leaves = [
+          [s0, low],
+          [s1, low],
+          [s1, topAt(i + 1)],
+          [s0, topAt(i)],
+        ];
+        clad(wall, leaves, surfaces.foliage, i % 3 ? 0x47602f : 0x5b7436, 0.08 + (i % 3) * 0.03);
+      }
+    }
   }
 
   /** Build a tall white house of sashes in rows, under a low hipped roof. */
@@ -383,6 +460,13 @@ WeirPool.addEelPieSwan = (kit) => {
       addMass(garden, [from, to, 0, 0.3], [0, 1.4], surfaces.brick, 0x94694f);
       addMass(garden, [from - 0.05, to + 0.05, -0.05, 0.35], [1.4, 1.48], surfaces.brick, 0x80563f);
     }
+    growIvy(createWall(garden, [0, 0], [17.8, 0]), [
+      [0, 1.7, 0, 1.6],
+      [3.4, 5, 0.75, 1.55],
+      [6.8, 9.1, 0, 1.3],
+      [10.3, 12.4, 0.2, 1.6],
+      [14.4, 17.8, 0, 1.6],
+    ]);
   }
 
   addPub();

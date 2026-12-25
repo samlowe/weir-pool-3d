@@ -98,11 +98,11 @@ WeirPool.eelPieGreenery = (() => {
     ["oak", -506, -1588.6, 21, 18.5],
   ];
 
-  /** The trees about the White Swan: one that hides the bank past it, and the bushy ones before the house next door. */
+  /** The trees about the White Swan: one that hides the bank past it, and the bushy one behind the wall next door. */
   const SWAN_TREES = [
     ["oak", -60.6, -1874.5, 14, 12.5],
     ["ash", -55, -1868, 11, 9],
-    ["oak", -87.6, -1880.6, 3.6, 4.4, GROUND, fresh],
+    ["oak", -87, -1886.4, 4.6, 5, GROUND, deep],
   ];
 
   /** Find a height between two, most often near the lower, so that a few stand out from the rest. */
@@ -336,40 +336,68 @@ WeirPool.eelPieGreenery = (() => {
     ];
   }
 
-  /** The grass bank past the White Swan's terrace, running downstream with the land on its left, and the garden wall behind it. */
+  /** The foot of the bank past the White Swan's terrace, running downstream with the land on its left, and the garden wall behind it. */
   const SWAN_BANK = [
-    [-87.6, -1871.6],
-    [-69.4, -1869],
+    [-89.2, -1871.3],
+    [-78.5, -1869.8],
+    [-68.4, -1868.2],
   ];
   const SWAN_WALL = [
     [-88.8, -1882.6],
     [-73, -1880.2],
   ];
+  /** Strips up that bank from the gravel to the road, by metres out from its foot (aside) and the height that each lies at (foot). */
+  const SWAN_STRIPS = [
+    { aside: [0.3, 1.3], foot: [0.4, 0.5], every: 0.5, height: [0.25, 0.6] },
+    { aside: [-0.6, 0.3], foot: [0.6, 0.75], every: 0.24, height: [0.4, 1] },
+    { aside: [-1.5, -0.6], foot: [1.1, 1.4], every: 0.21, height: [0.5, 1.15] },
+    { aside: [-2.4, -1.5], foot: [1.8, 2.1], every: 0.21, height: [0.5, 1.1] },
+    { aside: [-3.6, -2.4], foot: [2.35, 2.6], every: 0.21, height: [0.4, 0.95] },
+  ];
+  /** Bushes that stand out from the brambles there, clear of the view to the brick wall, and those behind the wall. */
+  const SWAN_BUSHES = [
+    ["shrub", -75.2, -1871.8, 1.9, 2.8, 1.7, fresh],
+    ["shrub", -71.8, -1871.2, 2.3, 3.2, 1.7, olive],
+    ["shrub", -69.6, -1869.6, 1.7, 2.6, 1.1, bramble],
+    ["shrub", -84.4, -1885.6, 2.7, 3.6, GROUND, deep],
+    ["shrub", -81.2, -1884.8, 2.2, 3, GROUND, fresh],
+    ["shrub", -76.4, -1884, 2.8, 3.4, GROUND, olive],
+  ];
 
-  /** Set ivy at the foot of the White Swan's terrace, climbers along the wall next door, and rough grass and bushes on the bank past it. */
+  /** Find how much taller or shorter than most the grass at a place there is, so that it stands in tussocks and lies trodden between. */
+  const patchiness = ({ x, z }) => 0.9 + 0.3 * Math.sin(x * 1.3 + z) + 0.25 * Math.sin(x * 2.9);
+
+  /**
+   * Overgrow the bank past the White Swan with long grass and brambles, with ivy at the foot of its terrace, bushes past the brick wall
+   * next door, and only weeds before that wall.
+   */
   function swanBank() {
     const random = util.seededRandom(1690);
     return [
+      ...SWAN_BUSHES.map(grow),
       ...shrubsAlong(SWAN_WALL, random, {
-        every: 0.75,
-        aside: [0.1, 0.9],
-        foot: [GROUND - 0.1, GROUND + 0.5],
-        height: [0.7, 1.9],
+        every: 1.5,
+        aside: [0.1, 0.5],
+        foot: [GROUND - 0.1, GROUND],
+        height: [0.3, 0.75],
+        spread: 1.8,
         tints: [ivy, deep, fresh, bramble],
       }),
-      ...shrubsAlong(SWAN_BANK, random, {
-        every: 0.9,
-        aside: [-2.6, -0.2],
-        foot: [1.8, 2.5],
-        height: [0.5, 1.7],
-        tints: [bramble, fresh, olive],
-      }),
-      ...grassAlong(SWAN_BANK, random, {
-        every: 0.16,
-        aside: [-5, 0.3],
-        foot: [2.1, 2.6],
-        height: [0.35, 0.8],
-      }),
+      ...SWAN_STRIPS.flatMap((strip) => grassAlong(SWAN_BANK, random, strip)).map((tuft) => ({
+        ...tuft,
+        height: tuft.height * patchiness(tuft),
+      })),
+      ...SWAN_STRIPS.slice(1, 4).flatMap(({ aside, foot }) =>
+        shrubsAlong(SWAN_BANK, random, {
+          every: 0.9,
+          aside,
+          foot,
+          height: [0.6, 1.45],
+          spread: 1.9,
+          tints: [ivy, deep, fresh, ivy, bramble],
+          wild: 1,
+        }),
+      ),
       ...shrubsAlong(
         [
           [-89.2, -1867.6],
