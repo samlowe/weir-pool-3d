@@ -107,25 +107,6 @@ WeirPool.reachDesigns.radnor = (() => {
     [-768, -999],
   ];
 
-  /** Where src/cameras.js has a camera beside this reach, as [x, z], which plants are kept away from. */
-  const VIEWPOINTS = [
-    [-632, -900],
-    [-719, -985],
-    [-762, -971],
-    [-799, -1018],
-    [-777, -1100],
-    [-688, -1035],
-    [-704, -1090],
-    [-783, -1140],
-    [-714, -1190],
-    [-801, -1240],
-    [-699, -1290],
-    [-756, -1345],
-    [-650, -1390],
-    [-720, -1420],
-    [-688, -1475],
-  ];
-
   /** The white houses past the school, by the tint of their roof tiles. */
   const [RED_ROOFED, GREEN_ROOFED] = [
     { isRendered: true, roofTint: [1.75, 0.95, 0.7] },
@@ -203,6 +184,9 @@ WeirPool.reachDesigns.radnor = (() => {
   /** Tell whether the river's edge past the reach is walled: the Twickenham side. */
   const isStubWalledAt = (i) => i < DATA.stub.cuts[1].edge;
 
+  /** Number the pieces that what is built is drawn in: about the lake's entrance, about Swan Island, and from Radnor Gardens on. */
+  const pieceAt = (x, z) => [-960, -1100].filter((end) => z < end).length;
+
   /** Tell whether a point is among the gardens and houses near the river on the Middlesex side. */
   const isBuiltUp = (x, z) => x > -930 && isInMiddlesex(x, z);
 
@@ -253,6 +237,59 @@ WeirPool.reachDesigns.radnor = (() => {
     ...MADE_UP_HOUSES.map((house) => ({ ...house, points: outlineHouse(house), levels: 2 })),
   ];
 
+  /** The dark river wall before the school, from its upstream end, as in the reach's map data. */
+  const SCHOOL_WALL = [
+    [-786.5, -1294.7],
+    [-783.5, -1301.4],
+    [-781.4, -1301.2],
+    [-755.8, -1349.6],
+    [-745.5, -1367.6],
+  ];
+  const isSchoolWall = (x, z) => distanceToPolyline(x, z, SCHOOL_WALL) < 0.05;
+
+  /** Build the school's river wall. */
+  const buildSchoolWall = () =>
+    marinersEntrance.buildWalls(
+      SCHOOL_WALL.slice(1).map((point, i) => [SCHOOL_WALL[i], point, GROUND]),
+      0x8f8a7b,
+    );
+
+  /**
+   * Set plants along a line at random.
+   * @param {number[][]} line Its points, as [x, z].
+   * @param {() => number} random Random numbers from 0 to 1.
+   * @param {object} row What to plant: the species, metres from one to the next (every), and the least and most metres to the right of
+   *   the line (aside), height above the river that they stand at (foot), and size (height).
+   * @returns {object[]} The plants.
+   */
+  function plantRow(line, random, { species, every, aside, foot, height }) {
+    return line.slice(1).flatMap(([bx, bz], i) => {
+      const [ax, az] = line[i];
+      const length = Math.hypot(bx - ax, bz - az);
+      const [rightX, rightZ] = [(az - bz) / length, (bx - ax) / length];
+      return Array.from({ length: Math.round(length / every) }, () => {
+        const [along, out] = [random(), lerp(...aside, random())];
+        return {
+          species,
+          x: lerp(ax, bx, along) + rightX * out,
+          z: lerp(az, bz, along) + rightZ * out,
+          y: lerp(...foot, random()),
+          height: lerp(...height, random()),
+        };
+      });
+    });
+  }
+
+  /** List the bushes, grasses and reeds that hang thickly down the school's river wall, whose river side is on its right. */
+  const schoolWallPlants = (random) =>
+    [
+      { species: "shrub", every: 0.7, aside: [-0.9, 0], foot: [2, 2.5], height: [1, 1.9] },
+      { species: "shrub", every: 0.32, aside: [0.1, 0.35], foot: [1.1, 1.8], height: [1, 1.5] },
+      { species: "shrub", every: 0.6, aside: [0.1, 0.25], foot: [0.65, 1.1], height: [0.7, 1.1] },
+      { species: "reeds", every: 3.2, aside: [-0.7, 0], foot: [2.4, 2.6], height: [1.1, 1.7] },
+      { species: "reeds", every: 2.6, aside: [0.3, 0.55], foot: [1, 1.7], height: [0.8, 1.3] },
+    ].flatMap((row) => plantRow(SCHOOL_WALL, random, row));
+
   /** Banks that bushes hang over in photographs: the gardens across from the back of Swan Island and up from there, and the school's. */
   const OVERGROWN_BANKS = [
     [
@@ -270,13 +307,7 @@ WeirPool.reachDesigns.radnor = (() => {
       [-723.2, -924.2],
       [-713.5, -899.3],
     ],
-    [
-      [-786.5, -1294.7],
-      [-783.5, -1301.4],
-      [-781.4, -1301.2],
-      [-755.8, -1349.6],
-      [-745.5, -1367.6],
-    ],
+    SCHOOL_WALL,
   ];
 
   /** Hang bushes over the water along the overgrown banks. */
@@ -347,6 +378,12 @@ WeirPool.reachDesigns.radnor = (() => {
     });
     return [...trees, ...hedge, ...overhangingBushes(random), ...marinersEntrance.listPlants()];
   }
+
+  /** List the growth that spills over the school's river wall and the south wall of the Young Mariners' entrance. */
+  const listOvergrowth = () => [
+    ...schoolWallPlants(util.seededRandom(1735)),
+    ...marinersEntrance.listOvergrowth(),
+  ];
 
   /** Turn a line round if need be so that it ends at the bank, and find where the gangway along it to there starts. */
   function describePier(points) {
@@ -492,9 +529,10 @@ WeirPool.reachDesigns.radnor = (() => {
 
   return {
     seed: 1717,
+    pieceAt,
     isWalledAt,
     isIslandWalledAt,
-    isWallBuiltAt: marinersEntrance.isWall,
+    isWallBuiltAt: (x, z) => marinersEntrance.isWall(x, z) || isSchoolWall(x, z),
     isIslandWallBuiltAt: WeirPool.swanIslandYard.isSlipEdge,
     fitIsland: WeirPool.swanIslandYard.fitIsland,
     isLakeWalledAt: marinersEntrance.isLakeWalled,
@@ -502,7 +540,6 @@ WeirPool.reachDesigns.radnor = (() => {
     fitLake: marinersEntrance.fitLake,
     isStubWalledAt,
     isBuiltUp,
-    viewpoints: VIEWPOINTS,
     groundCuts: [...marinersEntrance.groundCuts, WeirPool.swanIslandYard.slip],
     keepClear: [
       ...marinersEntrance.groundCuts,
@@ -518,6 +555,7 @@ WeirPool.reachDesigns.radnor = (() => {
     describeCover,
     describeBuildings,
     listPlants,
+    listOvergrowth,
     moorBoats: () => [
       ...WeirPool.cruisers.moor([
         ...WeirPool.radnorMoorings.cruisers,
@@ -527,6 +565,7 @@ WeirPool.reachDesigns.radnor = (() => {
     ],
     buildLandmarks: () => [
       WeirPool.radnorLandmarks.build(),
+      buildSchoolWall(),
       marinersEntrance.build(),
       WeirPool.swanIslandYard.build(),
     ],

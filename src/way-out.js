@@ -1,7 +1,8 @@
 /* Finds a way for the lifeboat round pontoons and banks, from wherever it lies to its usual course. */
 
 /**
- * Search the water around two points for a comfortable way between them, on a grid of metre squares.
+ * Search the water around two points for a comfortable way between them, on a grid of metre squares. A long way is searched
+ * for in bigger squares, which keeps it quick, and stays further out from the banks, so that it can be taken at speed.
  * @param {{x: number, z: number}} from Where the lifeboat lies.
  * @param {{x: number, z: number}} to Where it should come out, in open water.
  * @param {(x: number, z: number) => number} roomAt Metres of open water around a point.
@@ -11,15 +12,24 @@
 WeirPool.findWayOut = (from, to, roomAt, spacing) => {
   const { lerp } = WeirPool.util;
   const LEAST_ROOM = 1.25;
-  const EASY_ROOM = 6;
+  const LEAST_ROOM_KEPT = 3;
+  const LONG_WAY = 150;
+  const isLong = Math.hypot(to.x - from.x, to.z - from.z) > LONG_WAY;
+  const SQUARE = isLong ? 2 : 1;
+  const EASY_ROOM = isLong ? 18 : 6;
   const MAX_SQUARES = 60000;
   const STEPS = [-1, 0, 1].flatMap((dx) =>
-    [-1, 0, 1].filter((dz) => dx || dz).map((dz) => ({ dx, dz, length: Math.hypot(dx, dz) })),
+    [-1, 0, 1]
+      .filter((dz) => dx || dz)
+      .map((dz) => ({ dx, dz, length: Math.hypot(dx, dz) * SQUARE })),
   );
 
   const keyOf = (column, row) => (column + 5000) * 10000 + row + 5000;
-  const goal = { column: Math.round(to.x - from.x), row: Math.round(to.z - from.z) };
-  const remaining = (column, row) => Math.hypot(goal.column - column, goal.row - row);
+  const goal = {
+    column: Math.round((to.x - from.x) / SQUARE),
+    row: Math.round((to.z - from.z) / SQUARE),
+  };
+  const remaining = (column, row) => Math.hypot(goal.column - column, goal.row - row) * SQUARE;
   const squares = new Map();
   const heap = [];
 
@@ -57,7 +67,7 @@ WeirPool.findWayOut = (from, to, roomAt, spacing) => {
   function trace(square) {
     const points = [];
     for (let at = square; at; at = at.before)
-      points.push({ x: from.x + at.column, z: from.z + at.row });
+      points.push({ x: from.x + at.column * SQUARE, z: from.z + at.row * SQUARE });
     return points.reverse();
   }
 
@@ -68,7 +78,7 @@ WeirPool.findWayOut = (from, to, roomAt, spacing) => {
         const [before, here, after] = [points[i - 1], points[i], points[i + 1]];
         const x = lerp(here.x, (before.x + after.x) / 2, 0.6);
         const z = lerp(here.z, (before.z + after.z) / 2, 0.6);
-        if (roomAt(x, z) >= Math.min(EASY_ROOM / 2, roomAt(here.x, here.z))) points[i] = { x, z };
+        if (roomAt(x, z) >= Math.min(LEAST_ROOM_KEPT, roomAt(here.x, here.z))) points[i] = { x, z };
       }
     return points;
   }
@@ -103,7 +113,7 @@ WeirPool.findWayOut = (from, to, roomAt, spacing) => {
       const key = keyOf(column, row);
       const known = squares.get(key);
       if (known?.isDone) continue;
-      const room = known?.room ?? roomAt(from.x + column, from.z + row);
+      const room = known?.room ?? roomAt(from.x + column * SQUARE, from.z + row * SQUARE);
       if (room < LEAST_ROOM) continue;
       const crowding = 1 + 2.5 * Math.max(0, 1 - room / EASY_ROOM);
       const cost = here.cost + length * crowding;

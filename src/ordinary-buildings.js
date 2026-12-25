@@ -2,7 +2,7 @@
 WeirPool.createOrdinaryBuildings = (() => {
   const { world, util } = WeirPool;
   const { LEVELS } = world;
-  const { boxAt, canvasTexture, mergeParts, toPoints } = util;
+  const { boxAt, canvasTexture, framedBox, frameBetween, mergeParts, toPoints } = util;
   const CHIMNEY = 0x7d6252;
   /** Kinds of wall: colours of the wall, mortar and window frames, and whether modern. The first two are for houses, the rest for blocks. */
   const FACADES = [
@@ -158,21 +158,6 @@ WeirPool.createOrdinaryBuildings = (() => {
     };
   }
 
-  /** Describe a wall between two points: its length, its angle, and at() to turn metres across, up and along it into a world position. */
-  function frameBetween([ax, az], [bx, bz]) {
-    const length = Math.hypot(bx - ax, bz - az);
-    const [dx, dz] = [(bx - ax) / length, (bz - az) / length];
-    return {
-      length,
-      angle: Math.atan2(dx, dz),
-      at: (across, y, along) => [ax + dx * along - dz * across, y, az + dz * along + dx * across],
-    };
-  }
-
-  /** Create a box positioned in a wall's frame. */
-  const framedBox = (frame, w, h, d, across, y, along) =>
-    boxAt(w, h, d, ...frame.at(across, y, along), frame.angle);
-
   /** Add slab balconies with glass and steel fronts to a long wall, on every storey above the ground. */
   function addBalconies(parts, [x, z], [nx, nz], storeys) {
     const frame = frameBetween([x, z], [nx, nz]);
@@ -252,8 +237,9 @@ WeirPool.createOrdinaryBuildings = (() => {
   /**
    * Extrude mapped footprints into houses with hipped roofs and flat-roofed riverside blocks.
    * @param {object[]} buildings From the map data: each with flat points, levels if known, hasBalconies if it is false for a
-   *   large one by the river, isOld if a large one has the walls and windows of a house,
-   *   isRendered if whether it has pale walls is known, and roofTint, the red, green and blue that its roof tiles are multiplied by. Those marked as a landmark or a station are left out, as they are built one by one.
+   *   large one by the river, isOld if a large one has the walls and windows of a house, isRendered if whether it has pale walls is
+   *   known, and roofTint, the red, green and blue that its roof tiles are multiplied by. Those marked as a landmark or a station are
+   *   left out, as they are built one by one.
    * @param {() => number} chance Random numbers from 0 to 1, for their looks.
    * @param {object} [materials] What an earlier call returned, to share its textures instead of painting more.
    * @returns {{group: THREE.Group, materials: object}} The buildings, and what they are made of.

@@ -64,20 +64,22 @@ WeirPool.marinersEntrance = (() => {
   const SOUTH_SLOPE = 2.2;
 
   const COLOR = {
-    deckEdge: 0xa59c88,
+    deckEdge: 0xa1967e,
+    deckTop: 0xa59c88,
     paving: 0x8f8b80,
-    girder: 0x34393c,
+    girder: 0x4b4d4a,
     rail: 0x3d4a54,
-    abutment: 0xb5afa0,
+    abutment: 0xaca48f,
     brick: 0xbba98a,
     column: 0x5c5a53,
     shade: 0x3a3833,
     ledge: 0x4a463d,
-    moss: 0x74704a,
-    bank: 0x5f6038,
+    moss: 0x8f8658,
+    bank: 0x57592f,
     grass: 0x64803a,
     path: 0xb9ac90,
     timber: 0x4a3b2c,
+    twig: 0x6f5a49,
     steel: 0x7d8586,
   };
   /** The color of the water that leaks through the gates. */
@@ -232,6 +234,7 @@ WeirPool.marinersEntrance = (() => {
         [deck - SLAB, deck],
         COLOR.deckEdge,
       ),
+      block([RIVER_NORTH, RIVER_SOUTH, LAKE_SOUTH, LAKE_NORTH], [deck, deck + 0.01], COLOR.deckTop),
     ];
     for (const share of [0.015, 0.25, 0.5, 0.75, 0.985])
       parts.push(
@@ -452,7 +455,7 @@ WeirPool.marinersEntrance = (() => {
     }
     const [, , , inner, nose, tip, outer] = SOUTH;
     parts.push(
-      block([inner, nose, tip, outer], [GROUND - 0.3, GROUND + 0.35], COLOR.abutment),
+      block([inner, nose, tip, outer], [GROUND - 0.3, GROUND + 0.35], COLOR.moss),
       beam(
         moved(inner, [0.35, 0.94], 0.5),
         moved(outer, [0.35, 0.94], 0.5),
@@ -503,7 +506,83 @@ WeirPool.marinersEntrance = (() => {
     return parts;
   }
 
-  /** Paint stained concrete, pale and streaked at the top, green by the water and dark below it, with a joint at one side. */
+  /** Scatter soft blots over a canvas, each of a colour picked by chance from some given as red, green and blue. */
+  function paintBlots(context, chance, { count, tones, size: [least, most], strength, within }) {
+    const [left, top, width, height] = within;
+    for (let i = 0; i < count; i++) {
+      const [x, y] = [left + chance() * width, top + chance() ** 1.6 * height];
+      const radius = lerp(least, most, chance() ** 2);
+      const tone = tones[Math.floor(chance() * tones.length)];
+      const blot = context.createRadialGradient(x, y, 0, x, y, radius);
+      blot.addColorStop(0, `rgba(${tone},${strength * (0.4 + chance() * 0.6)})`);
+      blot.addColorStop(1, `rgba(${tone},0)`);
+      context.fillStyle = blot;
+      context.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    }
+  }
+
+  /** Run stains down a canvas from its top, dark ones and a few of white lime. */
+  function paintRuns(context, chance, count, longest) {
+    for (let i = 0; i < count; i++) {
+      const [x, wide] = [chance() * context.canvas.width, 3 + chance() * 16];
+      const long = longest * (0.25 + chance() * 0.75);
+      const tone = chance() < 0.72 ? "38,34,24" : "226,222,206";
+      const run = context.createLinearGradient(0, 0, 0, long);
+      run.addColorStop(0, `rgba(${tone},${0.12 + chance() * 0.2})`);
+      run.addColorStop(1, `rgba(${tone},0)`);
+      context.fillStyle = run;
+      context.fillRect(x, 0, wide, long);
+    }
+  }
+
+  /** Paint weathered concrete, pale enough to be tinted: mossy if it lies flat, or else streaked. One repeat covers 4 m. */
+  const createWeatheredTexture = (chance, isMossy) =>
+    canvasTexture(
+      512,
+      512,
+      (context, w, h) => {
+        context.fillStyle = "#d8d3c4";
+        context.fillRect(0, 0, w, h);
+        const within = [0, 0, w, h];
+        paintBlots(context, chance, {
+          count: 170,
+          tones: ["96,88,68", "232,228,214", "120,112,90"],
+          size: [10, 70],
+          strength: 0.4,
+          within,
+        });
+        if (isMossy)
+          paintBlots(context, chance, {
+            count: 520,
+            tones: ["88,96,34", "138,112,34", "66,74,30", "104,78,38"],
+            size: [4, 34],
+            strength: 0.85,
+            within: [0, 0, w, h * 1.4],
+          });
+        else paintRuns(context, chance, 15, h);
+        for (let i = 0; i < 5200; i++) {
+          context.fillStyle = `rgba(${chance() < 0.6 ? "48,44,32" : "240,236,222"},${chance() * 0.3})`;
+          context.fillRect(chance() * w, chance() * h, 1 + chance() * 3, 1 + chance() * 3);
+        }
+      },
+      { repeat: true },
+    );
+
+  /** Lay a texture over a solid in metres, from whichever side each of its faces looks. */
+  function projectTexture({ geometry, color }, metres) {
+    const flat = geometry.index ? geometry.toNonIndexed() : geometry;
+    const { position, normal } = flat.attributes;
+    const uvs = Array.from({ length: position.count }, (_, i) => {
+      const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)];
+      const [nx, ny, nz] = [normal.getX(i), normal.getY(i), normal.getZ(i)];
+      if (Math.abs(ny) > 0.7) return [x / metres, z / metres];
+      return [(Math.abs(nx) > Math.abs(nz) ? z : x) / metres, y / metres];
+    });
+    flat.setAttribute("uv", new THREE.Float32BufferAttribute(uvs.flat(), 2));
+    return { geometry: flat, color };
+  }
+
+  /** Paint stained concrete, mossy at the top and streaked below that, green by the water and dark under it, with a joint at one side. */
   function createConcreteTexture(chance) {
     return canvasTexture(
       512,
@@ -520,6 +599,21 @@ WeirPool.marinersEntrance = (() => {
           shade.addColorStop(stop, color);
         context.fillStyle = shade;
         context.fillRect(0, 0, w, h);
+        paintRuns(context, chance, 26, h * 0.5);
+        paintBlots(context, chance, {
+          count: 240,
+          tones: ["104,108,52", "128,116,62", "86,90,48"],
+          size: [4, 22],
+          strength: 0.75,
+          within: [0, 0, w, h * 0.34],
+        });
+        paintBlots(context, chance, {
+          count: 120,
+          tones: ["70,84,38", "46,52,30"],
+          size: [8, 40],
+          strength: 0.5,
+          within: [0, h * 0.42, w, h * 0.4],
+        });
         for (let i = 0; i < 46; i++) {
           const [x, wide] = [chance() * w, 12 + chance() * 46];
           const stain = context.createLinearGradient(x, 0, x + wide, 0);
@@ -543,20 +637,15 @@ WeirPool.marinersEntrance = (() => {
     );
   }
 
-  /** Build the channel's walls, which stand lower beside the bay and along the south. */
-  function createWalls(random) {
-    const north = NORTH.map((point) => [point, GROUND]);
-    north.splice(
-      northRiver.after + 1,
-      0,
-      [northRiver.at, GROUND],
-      [BAY[0], GROUND],
-      [BAY[1], HEIGHTS.ledge],
-    );
-    const stretches = [
-      ...north.slice(1).map(([point, top], i) => [north[i][0], point, top]),
-      ...SOUTH.slice(1).map((point, i) => [SOUTH[i], point, i < 3 ? HEIGHTS.southWall : GROUND]),
-    ];
+  let concrete;
+  /**
+   * Build walls of stained concrete up from under the river.
+   * @param {Array<[number[], number[], number]>} stretches Each by its two ends, as [x, z], and the height of its top.
+   * @param {number} [color] What to darken or tint the concrete by.
+   * @returns {THREE.Mesh} The walls, which are seen from both sides.
+   */
+  function buildWalls(stretches, color = 0xffffff) {
+    concrete ??= createConcreteTexture(seededRandom(5796));
     const [positions, uvs, indices] = [[], [], []];
     let along = 0;
     for (const [a, b, top] of stretches) {
@@ -573,15 +662,35 @@ WeirPool.marinersEntrance = (() => {
     geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
-    return new THREE.Mesh(
+    const mesh = new THREE.Mesh(
       geometry,
       new THREE.MeshStandardMaterial({
-        map: createConcreteTexture(random),
+        map: concrete,
+        color,
         roughness: 0.95,
         side: THREE.DoubleSide,
         envMapIntensity: 0.5,
       }),
     );
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  /** Build the channel's walls, which stand lower beside the bay and along the south. */
+  function createWalls() {
+    const north = NORTH.map((point) => [point, GROUND]);
+    north.splice(
+      northRiver.after + 1,
+      0,
+      [northRiver.at, GROUND],
+      [BAY[0], GROUND],
+      [BAY[1], HEIGHTS.ledge],
+    );
+    const stretches = [
+      ...north.slice(1).map(([point, top], i) => [north[i][0], point, top]),
+      ...SOUTH.slice(1).map((point, i) => [SOUTH[i], point, i < 3 ? HEIGHTS.southWall : GROUND]),
+    ];
+    return buildWalls(stretches);
   }
 
   /** Stretch fine wire mesh between the rails at both sides of the deck. */
@@ -621,6 +730,30 @@ WeirPool.marinersEntrance = (() => {
     );
   }
 
+  /** Place something at random over the south bank, by how many to the metre, and the least and most metres back from the wall's face. */
+  const scatterOnBank = (random, density, [nearest, furthest]) =>
+    SOUTH_BANKS.flatMap((line) => {
+      const crest = topOfBank(line, 1);
+      return line.slice(1).flatMap((point, i) => {
+        const metres = Math.hypot(point[0] - line[i][0], point[1] - line[i][1]);
+        const count = Math.round(metres * density);
+        return Array.from({ length: count }, (_, k) => {
+          const [share, back] = [(k + random()) / count, lerp(nearest, furthest, random())];
+          const [x, z] = between(
+            between(line[i], point, share),
+            between(crest[i], crest[i + 1], share),
+            back,
+          );
+          return {
+            x,
+            z,
+            back,
+            slope: lerp(HEIGHTS.southWall, GROUND, util.clamp(back / 2.2, 0, 1)),
+          };
+        });
+      });
+    });
+
   /** List the brambles and bushes that overgrow the south bank. */
   function listPlants() {
     const random = seededRandom(579);
@@ -643,6 +776,72 @@ WeirPool.marinersEntrance = (() => {
   }
 
   /**
+   * List the brambles that overgrow the south bank as well, spilling over the wall and down its face. They reach no further out than
+   * half a metre or so, well short of a boat in the channel.
+   */
+  function listOvergrowth() {
+    const random = seededRandom(580);
+    const shrubs = (density, reach, describe) =>
+      scatterOnBank(random, density, reach).map(({ x, z, slope }) => ({
+        species: "shrub",
+        x,
+        z,
+        ...describe(slope),
+      }));
+    return [
+      ...shrubs(1.6, [0.9, 4.4], (slope) => ({ y: slope - 0.3, height: 0.8 + random() * 1.1 })),
+      ...shrubs(1.5, [0.35, 0.9], (slope) => ({ y: slope - 0.4, height: 0.6 + random() * 0.6 })),
+      ...shrubs(2.6, [0.05, 0.3], () => ({
+        y: 0.75 + random() * 0.7,
+        height: 0.55 + random() * 0.35,
+      })),
+    ];
+  }
+
+  /** Grow a shrub that has hardly any leaves yet: stems from one root that fork into twigs, leaning a way given as [x, z]. */
+  function bareShrubParts([x, y, z], height, [leanX, leanZ], random) {
+    const parts = [];
+    const grow = (from, direction, length, radius, forks) => {
+      const to = from.clone().addScaledVector(direction, length);
+      parts.push({
+        geometry: rodBetween(from.toArray(), to.toArray(), radius, 3, radius * 0.55),
+        color: COLOR.twig,
+      });
+      if (!forks) return;
+      for (let i = 0; i < 3; i++) {
+        const turned = direction.clone();
+        turned.x += (random() - 0.5) * 1.3;
+        turned.y += random() * 0.35;
+        turned.z += (random() - 0.5) * 1.3;
+        const start = from.clone().lerp(to, 0.45 + random() * 0.55);
+        grow(start, turned.normalize(), length * (0.5 + random() * 0.3), radius * 0.55, forks - 1);
+      }
+    };
+    for (let stem = 0; stem < 4; stem++) {
+      const direction = new THREE.Vector3(
+        leanX + (random() - 0.5) * 1.1,
+        1,
+        leanZ + (random() - 0.5) * 1.1,
+      ).normalize();
+      grow(new THREE.Vector3(x, y, z), direction, height * 0.45, height * 0.011, 2);
+    }
+    return parts;
+  }
+
+  /** Grow bare shrubs among the brambles, and against the north wall by the bridge. */
+  function bareShrubs(random) {
+    const south = scatterOnBank(random, 1.1, [0.5, 2.4]).flatMap(({ x, z, slope }) =>
+      bareShrubParts([x, slope - 0.1, z], 1.7 + random() * 1.3, [-0.12, -0.28], random),
+    );
+    const byBridge = moved(northRiver.at, towards(northRiver.at, NORTH[northRiver.after]), 1.6);
+    const north = [0, 2.2, 4.4].flatMap((metres) => {
+      const [x, z] = moved(byBridge, towards(northRiver.at, NORTH[1]), metres);
+      return bareShrubParts([x, GROUND, z - 0.8], 1.9 + random() * 0.8, [0, 0], random);
+    });
+    return [...south, ...north];
+  }
+
+  /**
    * Build it all.
    * @returns {THREE.Group} The walls, the wire mesh along the deck, and everything else in one mesh.
    */
@@ -650,24 +849,43 @@ WeirPool.marinersEntrance = (() => {
     const random = seededRandom(5795);
     const group = new THREE.Group();
     group.name = "mariners-entrance";
-    const solids = new THREE.Mesh(
-      mergeParts([
-        ...deckParts(),
-        ...bayParts(random),
-        ...abutmentParts(random),
-        ...rampParts(),
-        ...southBankParts(),
-        ...wallFittingParts(),
-        ...gateParts(),
-      ]),
-      new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.88,
-        side: THREE.DoubleSide,
-      }),
-    );
-    solids.castShadow = true;
-    group.add(solids, createWalls(random), createWireMesh());
+    /** Merge parts into a mesh with shadows, with a texture if there is one. */
+    const addSolids = (parts, map = null) => {
+      const mesh = new THREE.Mesh(
+        mergeParts(parts),
+        new THREE.MeshStandardMaterial({
+          map,
+          vertexColors: true,
+          roughness: 0.9,
+          side: THREE.DoubleSide,
+        }),
+      );
+      mesh.castShadow = true;
+      group.add(mesh);
+    };
+    const solids = [
+      ...deckParts(),
+      ...bayParts(random),
+      ...abutmentParts(random),
+      ...rampParts(),
+      ...southBankParts(),
+      ...wallFittingParts(),
+      ...gateParts(),
+      ...bareShrubs(random),
+    ];
+    const isStreaked = ({ color }) =>
+      [COLOR.deckEdge, COLOR.girder, COLOR.abutment, COLOR.brick, COLOR.column].includes(color);
+    const isMossy = ({ color }) => color === COLOR.moss;
+    addSolids(solids.filter((part) => !isStreaked(part) && !isMossy(part)));
+    for (const [isPart, isFlat] of [
+      [isStreaked, false],
+      [isMossy, true],
+    ])
+      addSolids(
+        solids.filter(isPart).map((part) => projectTexture(part, 4)),
+        createWeatheredTexture(random, isFlat),
+      );
+    group.add(createWalls(), createWireMesh());
     for (const mesh of group.children) mesh.receiveShadow = true;
     return group;
   }
@@ -681,6 +899,8 @@ WeirPool.marinersEntrance = (() => {
     groundCuts,
     footprints,
     listPlants,
+    listOvergrowth,
+    buildWalls,
     build,
   };
 })();

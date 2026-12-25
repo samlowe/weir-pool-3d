@@ -11,6 +11,8 @@ WeirPool.createStructures = () => {
     canvasTexture,
     seededRandom,
     lerp,
+    frameBetween,
+    framedBox,
   } = util;
 
   const COLORS = {
@@ -43,24 +45,6 @@ WeirPool.createStructures = () => {
     group.add(mesh);
     return mesh;
   }
-
-  /** Return a function converting local (across, height, along) positions into world positions. */
-  function frameBetween([ax, az], [bx, bz]) {
-    const length = Math.hypot(bx - ax, bz - az);
-    const dx = (bx - ax) / length;
-    const dz = (bz - az) / length;
-    return {
-      length,
-      dirX: dx,
-      dirZ: dz,
-      angle: Math.atan2(dx, dz),
-      at: (across, y, along) => [ax + dx * along - dz * across, y, az + dz * along + dx * across],
-    };
-  }
-
-  /** Add a box positioned in a local frame. */
-  const framedBox = (frame, w, h, d, across, y, along) =>
-    boxAt(w, h, d, ...frame.at(across, y, along), frame.angle);
 
   /** Shift a polyline sideways, mitring its corners; positive is the downstream side of the weir. */
   function offsetPolyline(points, distance) {

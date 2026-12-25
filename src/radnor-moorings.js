@@ -48,7 +48,7 @@ WeirPool.radnorMoorings = (() => {
    * colours, then whatever else src/houseboats.js is to know.
    */
   const alongPontoon = [
-    [1, -0.6, 16.6, "barge", 0x2b2628, 0x3fb39a],
+    [1, -3.5, 19.6, "barge", 0x2b2628, 0x3fb39a],
     [-1, 0.4, 14, "barge", 0xd5dadc, 0x54453c],
     [-1, 15.4, 10, "cabin", 0xe9e7de, GREY],
     [-1, 26.6, 13.4, "cabin", 0x46525e, 0x5c5a50, { hasTerrace: true }],

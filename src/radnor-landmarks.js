@@ -16,8 +16,7 @@ WeirPool.radnorLandmarks = (() => {
   function build() {
     const kit = WeirPool.createBuildingKit({ name: "radnor-landmarks", seed: 1845 });
     const { COLOR, surfaces, createFrame, createWall, wallsOf, clad, addPanel, addDeck } = kit;
-    const { addMass, addBar, addOpening, addRailing, addParapet, addGabledRange, addBrace } = kit;
-    const SCHOOL_BRICK = 0xac6243;
+    const { addMass, addBar, addOpening, addGabledRange, addBrace } = kit;
     const DARK = 0x23272a;
     const [CREAM, PALE_GREEN, ROLLER_DOOR] = [0xe9e2bd, 0xb9d08c, 0x6f7c74];
     const [HOARDING_BLUE, SHED_ROOF_BLUE] = [0x2f5fae, 0x56bfe6];

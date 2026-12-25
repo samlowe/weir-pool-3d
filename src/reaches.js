@@ -34,8 +34,8 @@ WeirPool.reaches = (() => {
 
   /**
    * Add a reach to the river. Those past the weir's are added in order downstream, and each needs its map data from
-   * src/map-data/ to be loaded first. That is described in tools/build_reach_data.py, and is kept with the reach as its
-   * map, with points as [x, z] pairs.
+   * src/map-data/ to be loaded first: a reach without it is left out, so the river stops short of there. The data is
+   * described in tools/build_reach_data.py, and is kept with the reach as its map, with points as [x, z] pairs.
    * @param {object} reach What it consists of.
    * @param {string} reach.id A short name, unlike any other reach's.
    * @param {{minX: number, maxX: number, minZ: number, maxZ: number}} [reach.bounds] The rectangle it covers, in metres, if
@@ -54,7 +54,7 @@ WeirPool.reaches = (() => {
   WeirPool.defineReach = (reach) => {
     const data = WeirPool.REACH_DATA?.[reach.id];
     if (!data) {
-      listed.push(reach);
+      if (reach.bounds) listed.push(reach);
       return;
     }
     const map = readMap(data);

@@ -611,10 +611,7 @@ window.worldCheck = (() => {
       const [alphaBefore, alphaAfter] = [was[i + 3], is[i + 3]];
       let error = Math.abs(alphaBefore - alphaAfter);
       for (let k = 0; k < 3; k++)
-        error = Math.max(
-          error,
-          Math.abs(was[i + k] * alphaBefore - is[i + k] * alphaAfter) / 255,
-        );
+        error = Math.max(error, Math.abs(was[i + k] * alphaBefore - is[i + k] * alphaAfter) / 255);
       worst = Math.max(worst, error);
       if (error > GROUND.tolerance || was[i + 4] !== is[i + 4]) differing.push(`${x}, ${z}`);
     }
@@ -656,7 +653,11 @@ window.worldCheck = (() => {
       ...[...names].map((name) => {
         const [before, after] = [baseline.sections[name], sections[name]];
         if (!before || !after)
-          return { name, isMatch: false, detail: `Only in the ${before ? "baseline" : "new world"}` };
+          return {
+            name,
+            isMatch: false,
+            detail: `Only in the ${before ? "baseline" : "new world"}`,
+          };
         return { name, ...COMPARISONS[after.type](before, after) };
       }),
     ];

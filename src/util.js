@@ -219,6 +219,29 @@ WeirPool.util = (() => {
     return new THREE.BoxGeometry(width, height, depth).rotateY(angle).translate(x, y, z);
   }
 
+  /**
+   * Describe a line between two map points as axes to build along.
+   * @returns {{length: number, dirX: number, dirZ: number, angle: number, at: function(number, number, number): number[]}} Its length and
+   *   unit direction, the rotation about Y that turns +Z to face along it, and at(), which turns metres across, up and along it into
+   *   a world position.
+   */
+  function frameBetween([ax, az], [bx, bz]) {
+    const length = Math.hypot(bx - ax, bz - az);
+    const dx = (bx - ax) / length;
+    const dz = (bz - az) / length;
+    return {
+      length,
+      dirX: dx,
+      dirZ: dz,
+      angle: Math.atan2(dx, dz),
+      at: (across, y, along) => [ax + dx * along - dz * across, y, az + dz * along + dx * across],
+    };
+  }
+
+  /** Create a box centred on a position in the axes of a line from frameBetween. */
+  const framedBox = (frame, width, height, depth, across, y, along) =>
+    boxAt(width, height, depth, ...frame.at(across, y, along), frame.angle);
+
   /** Create a cylinder geometry running between two points. */
   function rodBetween(start, end, radius, sides = 6, endRadius = radius) {
     const from = new THREE.Vector3(...start);
@@ -311,6 +334,8 @@ WeirPool.util = (() => {
     mergeParts,
     lightBothSides,
     boxAt,
+    frameBetween,
+    framedBox,
     rodBetween,
     gangwayParts,
   };

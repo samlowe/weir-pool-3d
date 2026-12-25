@@ -133,8 +133,14 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/reaches.js`, `src/tiles.js`: the stretches that the river is described in, and the squares that its fields and ground are stored in
 - `src/clearance-field.js`, `src/tiled-field.js`, `src/reach-flow.js`, `src/water-field.js`: room to the nearest bank, the current in each reach, and both as textures for the water
 - `src/reach-scenery.js`, `src/ground.js`, `src/banks.js`, `src/planting.js`, `src/ordinary-buildings.js`: the land, river banks, plants and plain buildings
+- `src/layered-scenery.js`, `src/plant-batches.js`: merging of the scenery and plants past Mallard Place, so that they are quick to draw
 - `tools/world-check.html`, `tools/world-check.js`: a page that measures the world, to compare before and after a change
 - `images/`: favicons and the social preview image shown when the site is shared
+
+## Development
+
+Playing needs nothing installed. To format and lint changed files, run `npm install` once and then `npm run check`, or
+`npm run check -- <file>` for particular files. The tools' versions are fixed in `package.json`, so they always agree.
 
 ## Licence and credits
 

@@ -397,7 +397,8 @@ WeirPool.createLandscape = () => {
         }),
       ),
     ].filter(isPastReaches);
-    stubGroup.add(...planting.createPlants(plants, species, foliage, chance, undefined, 400));
+    const meshes = planting.createPlants(plants, species, foliage, chance, undefined, 400);
+    stubGroup.add(...WeirPool.plantBatches.gather(meshes, () => 0));
   }
 
   /**
@@ -455,7 +456,12 @@ WeirPool.createLandscape = () => {
   addGround(painting);
   const bankMaterials = riverBanks.createMaterials(random);
   group.add(...riverBanks.createMeshes(banks, bankMaterials));
-  stubGroup.add(...riverBanks.createMeshes(stubBanks, bankMaterials));
+  const stubMeshes = riverBanks.createMeshes(stubBanks, bankMaterials);
+  stubGroup.add(
+    ...(hasLowerReaches
+      ? WeirPool.layeredScenery.gather(stubMeshes, { name: "stub" })
+      : stubMeshes),
+  );
   const { foliage, species } = addVegetation();
   if (hasLowerReaches) addStubPlants(species, foliage);
   group.add(

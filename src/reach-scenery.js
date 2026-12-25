@@ -3,6 +3,7 @@
  * Whatever a map cannot tell about a reach comes from its design in WeirPool.reachDesigns, by the reach's id. A design has:
  *
  *   seed              For the reach's own random numbers.
+ *   pieceAt           Number of the piece of the reach that a point is in, given x and z. What is built is drawn in such pieces.
  *   isWalledAt        Whether the river's edge is walled, from the edge's number and a point on it, given as i, x and z.
  *   isWallBuiltAt     Whether a wall there is built by the design itself, given x and z.
  *   fitIsland         Fits an island's outline to whatever is built at its edge, so that its wall can stop there.
@@ -14,11 +15,11 @@
  *   isStubWalledAt    As isWalledAt, for the river seen past the end while this reach is the last.
  *   isBuiltUp         Whether a point is among gardens and houses, where trees are few.
  *   keepClear         Outlines that plants stay off, as [x, z] pairs.
- *   viewpoints        Where cameras stand on the bank, as [x, z], which plants are kept away from.
  *   groundCuts        Outlines to cut out of the painted ground, where something lower is built.
  *   describeCover     Lists shapes to paint over the grass, from src/ground.js, such as lawns and courts.
  *   describeBuildings Turns the map's list of buildings into the one to build.
  *   listPlants        Lists plants placed by hand.
+ *   listOvergrowth    Lists more of them, whose looks are drawn apart so that they leave those of all else as they are.
  *   moorBoats         Builds the boats that are moored, if the reach has a drawObstacles that draws them.
  *   buildLandmarks    Builds the buildings that describeBuildings marked as landmarks.
  *   listParts         Lists the parts of whatever else is built, to be merged.
@@ -33,7 +34,15 @@ WeirPool.reachDesigns = {};
  * @returns {object} The lakes and banks, and functions to trace the banks, describe the painting and build the scenery.
  */
 WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
-  const { world, util, tiles, banks: riverBanks, ground, planting } = WeirPool;
+  const {
+    world,
+    util,
+    banks: riverBanks,
+    ground,
+    planting,
+    plantBatches,
+    layeredScenery,
+  } = WeirPool;
   const { LEVELS, BANK_PROFILES } = world;
   const { toPoints, seededRandom, clamp, lerp, closestOnPolyline, pointInPolygon, mergeParts } =
     util;
@@ -150,7 +159,9 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
     /** Tell whether a plant would be in front of a camera on the bank. */
     const isInView = ({ species: kind, x, z }) => {
       const room = ["shrub", "reeds"].includes(kind) ? VIEW_ROOM.low : VIEW_ROOM.tree;
-      return design.viewpoints.some(([viewX, viewZ]) => Math.hypot(x - viewX, z - viewZ) < room);
+      return WeirPool.TRACKSIDE_SPOTS.some(
+        ([viewX, , viewZ]) => Math.hypot(x - viewX, z - viewZ) < room,
+      );
     };
     /** Tell whether a plant on the bank would be in or beside an area that has to be left bare. */
     const isKeptClear = ({ x, z }) =>
@@ -171,7 +182,12 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
         .filter((plant) => !isOnBuilding(plant) && !isKeptClear(plant)),
       ...design.listPlants(),
     ].filter((plant) => isWithin(plant) && !isInView(plant));
-    return planting.createPlants(plants, species, foliage, random, undefined, PLANT_CELL);
+    const plant = (list, chance) =>
+      planting.createPlants(list, species, foliage, chance, undefined, PLANT_CELL);
+    return [
+      ...plant(plants, random),
+      ...plant(design.listOvergrowth(), util.seededRandom(design.seed + 1)),
+    ];
   }
 
   /** Lay still water over the lakes. */
@@ -199,6 +215,23 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
     return mesh;
   }
 
+  /** Find which quarter of the reach a point is in. */
+  const quarterAt = (x, z) =>
+    (x < (bounds.minX + bounds.maxX) / 2 ? 0 : 1) + (z < (bounds.minZ + bounds.maxZ) / 2 ? 0 : 2);
+
+  /** Gather the painted tiles into one mesh. The plain land stays as it is, as it has to give way to them where they overlap. */
+  function gatherGround(meshes) {
+    const isPainted = ({ material }) => material.map;
+    const painted = meshes.filter(isPainted);
+    const [{ material }] = painted;
+    const gathered = layeredScenery.gather(painted, {
+      name: `${id}-ground`,
+      size: material.map.image.width,
+      settings: { alphaTest: material.alphaTest },
+    });
+    return [...gathered, ...meshes.filter((mesh) => !isPainted(mesh))];
+  }
+
   /**
    * Build the scenery, once the banks have been traced and joined to the neighbours'.
    * @param {object} shared What all reaches are made with.
@@ -214,16 +247,22 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
     group.name = `${id}-reach`;
     group.userData.bounds = bounds;
     group.userData.reach = id;
-    group.add(
-      ...ground.createGround({ bounds, waters, painting, isContinued: true }),
-      ...riverBanks.createMeshes(banks, bankMaterials),
-      ...createVegetation({ species, foliage }),
+    const land = ground.createGround({ bounds, waters, painting, isContinued: true });
+    const bankMeshes = riverBanks.createMeshes(banks, bankMaterials);
+    const plants = createVegetation({ species, foliage });
+    const built = [
+      ...bankMeshes,
       WeirPool.createOrdinaryBuildings(buildings, random).group,
       createStructures(),
       ...design.buildLandmarks(),
+      ...(lakes.length ? [createStillWater()] : []),
+      ...(isMoored ? design.moorBoats() : []),
+    ];
+    group.add(
+      ...gatherGround(land),
+      ...plantBatches.gather(plants, quarterAt),
+      ...layeredScenery.gather(built, { name: `${id}-scenery`, pieceAt: design.pieceAt }),
     );
-    if (lakes.length) group.add(createStillWater());
-    if (isMoored) group.add(...design.moorBoats());
     return group;
   }
 

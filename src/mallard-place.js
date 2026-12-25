@@ -53,7 +53,8 @@ WeirPool.mallardPlacePlants = () => {
 WeirPool.createMallardPlace = () => {
   const { world, util, pontoons } = WeirPool;
   const { MALLARD_PLACE, LEVELS } = world;
-  const { gangwayParts, mergeParts, boxAt, closestOnPolyline } = util;
+  const { mergeParts, boxAt, closestOnPolyline } = util;
+  const { pontoonAlong, gangwayToBank } = pontoons;
   const kit = WeirPool.createBuildingKit({ name: "mallard-place", seed: 71 });
   const {
     group,
@@ -454,22 +455,6 @@ WeirPool.createMallardPlace = () => {
       for (const y of [0.5, 0.95])
         addBar(line, [from, to], [y, y + 0.07], [-0.02, 0.02], FINISH.fence);
     }
-  }
-
-  /** Build a floating pontoon along a line that may bend. */
-  const pontoonAlong = (line, halfWidth) =>
-    line
-      .slice(1)
-      .flatMap((end, i) => pontoons.pontoonParts({ line: [line[i], end], halfWidth }, 0.5));
-
-  /** Slope a gangway from a pontoon's edge up to the top of the bank. */
-  function gangwayToBank([ax, az], [bx, bz], start) {
-    const t = start / Math.hypot(bx - ax, bz - az);
-    return gangwayParts(
-      [ax + (bx - ax) * t, pontoons.DECK_HEIGHT + 0.08, az + (bz - az) * t],
-      [bx, LEVELS.ground + 0.08, bz],
-      { width: 1.2, railColor: 0x8d9290 },
-    );
   }
 
   /** Build the long pontoon, its tall square piles and the gangway to the lawn. */

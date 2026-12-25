@@ -6,7 +6,7 @@ WeirPool.houseboats = (() => {
   const { boxAt, rodBetween, mergeParts } = WeirPool.util;
   const [GLASS, WHITE, TAR, STEEL, VARNISH] = [0x32414a, 0xf0efe9, 0x24262a, 0x9aa1a3, 0x7d5532];
   /** Beam in metres of each kind. */
-  const BEAMS = { cabin: 3.4, tall: 3.8, barge: 3.9, narrowboat: 2.1, workboat: 3.4, dinghy: 1.2 };
+  const BEAMS = { cabin: 3.4, tall: 3.8, barge: 4.3, narrowboat: 2.1, workboat: 3.4, dinghy: 1.2 };
 
   /** Build windows with white frames down both sides of a cabin. */
   function windowParts({ from, to, half, middle, height, count }) {
@@ -172,33 +172,149 @@ WeirPool.houseboats = (() => {
         .translate(0, low, 0);
   }
 
-  /** Build a steel barge with a rounded bow, low hatches, a wheelhouse and a stub mast. */
+  /**
+   * Shape the sides of an old barge: straight for most of its length, round at the bow and stern, and rising towards both.
+   * @param {number} half Half its beam.
+   * @param {number} length Its length.
+   * @returns {object} sheer() gives the height of its side at a place along it, band() builds a strip round both sides, and deck() lays
+   *   a floor between them.
+   */
+  function bargeHull(half, length) {
+    const [bowRound, sternRound, count] = [3.6, 2.6, 28];
+    const end = length / 2;
+    const stations = Array.from(
+      { length: count + 1 },
+      (_, i) => -Math.cos((i / count) * Math.PI) * end,
+    );
+    const sheer = (z) => 1.12 + (z > 0 ? 0.62 : 0.4) * Math.abs(z / end) ** 3;
+    /** Find half the width at a place along it, narrowing sooner at the ends below the side's top so that they rake. */
+    const halfAt = (z, y) => {
+      const past = Math.max(
+        (z - end + bowRound) / bowRound,
+        (sternRound - end - z) / sternRound,
+        0,
+      );
+      const rake = 1 + 0.13 * Math.max(0, 1 - y / sheer(z));
+      return half * Math.max(0, 1 - Math.min(1, past * rake) ** 2.5) ** 0.5;
+    };
+    const quads = (corners, color) => {
+      const geometry = new THREE.BufferGeometry();
+      const positions = corners.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]).flat();
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      geometry.computeVertexNormals();
+      return { geometry, color };
+    };
+    /** Build a strip round the hull between two lines, each given as metres out from its side and height at a place along it. */
+    const band = ([lowOut, lowAt], [highOut, highAt], color) => {
+      const point = (side, z, out, heightAt) => {
+        const y = heightAt(z);
+        const reach = halfAt(z, y);
+        const stretch = 1 + out / end;
+        return [side * Math.max(0, reach + (reach > 0 ? out : 0)), y, z * stretch];
+      };
+      return quads(
+        [-1, 1].flatMap((side) =>
+          stations.slice(1).map((z, i) => {
+            const corners = [
+              point(side, stations[i], lowOut, lowAt),
+              point(side, z, lowOut, lowAt),
+              point(side, z, highOut, highAt),
+              point(side, stations[i], highOut, highAt),
+            ];
+            return side < 0 ? corners : corners.reverse();
+          }),
+        ),
+        color,
+      );
+    };
+    const deck = (heightAt, color) =>
+      quads(
+        stations.slice(1).map((z, i) => {
+          const from = stations[i];
+          const [near, far] = [halfAt(from, heightAt(from)), halfAt(z, heightAt(z))];
+          return [
+            [-near, heightAt(from), from],
+            [-far, heightAt(z), z],
+            [far, heightAt(z), z],
+            [near, heightAt(from), from],
+          ];
+        }),
+        color,
+      );
+    return { sheer, band, deck };
+  }
+
+  /**
+   * Build an old barge: a long low iron hull with a rounded bow and stern, a sheer, a rubbing strake and low bulwarks, two holds under
+   * boarded hatches, and a small wheelhouse aft.
+   */
   function bargeParts({ length, color, roof }) {
     const half = BEAMS.barge / 2;
-    const [stern, shoulder, bow] = [-length / 2, length / 2 - 2.6, length / 2];
-    const slab = hullSlicer(half, length, 2.6);
-    const [hatchFrom, hatchTo, wheelhouse] = [stern + 4.4, shoulder - 0.6, stern + 2.5];
-    const [hatch, long] = [(hatchFrom + hatchTo) / 2, hatchTo - hatchFrom];
-    const rail = rodBetween([-half * 0.6, 1.6, bow - 1.2], [half * 0.6, 1.6, bow - 1.2], 0.04, 5);
-    return [
-      { geometry: slab(-0.5, 1.5, 1), color },
-      { geometry: slab(0.86, 0.16, 1.012), color: roof },
-      { geometry: boxAt(half * 1.5, 0.85, long, 0, 1.4, hatch), color: WHITE },
-      { geometry: boxAt(half * 1.56, 0.1, long + 0.1, 0, 1.86, hatch), color: roof },
-      ...windowParts({
-        from: hatchFrom,
-        to: hatchTo,
-        half: half * 0.75,
-        middle: 1.45,
-        height: 0.4,
-        count: 4,
-      }),
-      { geometry: boxAt(half * 1.35, 1.1, 2.6, 0, 1.5, wheelhouse), color: VARNISH },
-      { geometry: boxAt(half * 1.3, 0.75, 2.5, 0, 2.4, wheelhouse), color: GLASS },
-      { geometry: boxAt(half * 1.55, 0.1, 3, 0, 2.82, wheelhouse), color: WHITE },
-      { geometry: rodBetween([0, 1, shoulder], [0, 4.6, shoulder], 0.06, 6), color: VARNISH },
-      { geometry: rail, color: STEEL },
+    const { sheer, band, deck } = bargeHull(half, length);
+    const [stern, bow] = [-length / 2, length / 2];
+    const below = (drop) => (z) => sheer(z) - drop;
+    const floor = below(0.3);
+    const lighter = new THREE.Color(roof).lerp(new THREE.Color(WHITE), 0.22).getHex();
+    const darker = new THREE.Color(roof).lerp(new THREE.Color(TAR), 0.3).getHex();
+    const parts = [
+      band([0, () => -0.6], [0, () => 0.1], TAR),
+      band([0, () => 0.1], [0, sheer], color),
+      band([0, below(0.5)], [0.09, below(0.45)], TAR),
+      band([0.09, below(0.45)], [0.09, below(0.34)], 0x8d7f6a),
+      band([0.09, below(0.34)], [0, below(0.29)], TAR),
+      band([0, below(0.08)], [0.05, sheer], WHITE),
+      band([0.05, sheer], [-0.13, sheer], WHITE),
+      band([-0.13, sheer], [-0.13, floor], darker),
+      deck(floor, roof),
     ];
+    const box = (size, place, tint) =>
+      parts.push({ geometry: boxAt(...size, ...place), color: tint });
+    const [holdFrom, holdTo] = [stern + 5, bow - 3.9];
+    const hold = (holdTo - holdFrom - 0.9) / 2;
+    for (const from of [holdFrom, holdTo - hold]) {
+      const middle = from + hold / 2;
+      box([half * 1.3, 0.62, hold], [0, 1.1, middle], darker);
+      const boards = Math.round(hold / 0.95);
+      for (let i = 0; i < boards; i++) {
+        const z = from + ((i + 0.5) * hold) / boards;
+        for (const side of [-1, 1])
+          parts.push({
+            geometry: new THREE.BoxGeometry(half * 0.7, 0.07, hold / boards - 0.05)
+              .rotateZ(-side * 0.16)
+              .translate(side * half * 0.34, 1.5, z),
+            color: i % 2 ? lighter : roof,
+          });
+      }
+    }
+    const house = stern + 3.4;
+    box([half * 1.05, 1.25, 2.1], [0, 1.45, house], VARNISH);
+    box([half * 1, 0.62, 2.02], [0, 2.32, house], GLASS);
+    for (const x of [-0.5, 0, 0.5])
+      for (const z of [-1, 1]) box([0.09, 0.66, 0.09], [x * half, 2.32, house + z], VARNISH);
+    for (const side of [-1, 1]) box([0.06, 0.66, 0.1], [side * half * 0.5, 2.32, house], VARNISH);
+    box([half * 1.25, 0.09, 2.5], [0, 2.68, house], lighter);
+    box([1, 0.3, 0.8], [0, 1.12, stern + 1.5], darker);
+    for (const [z, x] of [
+      [bow - 1.7, 0.45],
+      [stern + 1.1, 0.75],
+    ])
+      for (const side of [-1, 1]) {
+        const height = floor(z);
+        parts.push({
+          geometry: rodBetween([side * x, height, z], [side * x, height + 0.45, z], 0.08, 6),
+          color: TAR,
+        });
+      }
+    box([0.8, 0.45, 0.5], [0, floor(bow - 2.7) + 0.2, bow - 2.7], STEEL);
+    const mast = holdTo + 0.35;
+    parts.push(
+      { geometry: rodBetween([0, 0.9, mast], [0, 4.2, mast], 0.07, 6), color: VARNISH },
+      {
+        geometry: rodBetween([0.6, 1.4, house + 1.5], [0.6, 2.2, house + 1.5], 0.07, 6),
+        color: TAR,
+      },
+    );
+    return parts;
   }
 
   /** Build a narrowboat with a long low cabin, whose roof carries a few boxes, and an open stern with a tiller. */

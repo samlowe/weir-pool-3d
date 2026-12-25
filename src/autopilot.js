@@ -74,6 +74,8 @@ WeirPool.createAutopilot = ({
   const DETOUR = { free: 1, slowing: 0.6, slowest: 6 };
   /** Speeds when setting off: at first, how much faster each second, and while threading a way out, for tight water and each metre more. */
   const START = { speed: 1.5, gain: 1.1, slow: 3.2, perRoom: 0.7 };
+  /** A way back to the route with more metres than this still to go is taken as fast as its bends and room allow. */
+  const LONG_WAY = 60;
   /**
    * Backing away to turn: angles off the course at which to begin and stop, how far off the ends of the boat to look,
    * and the open water wanted there, in metres.
@@ -361,7 +363,8 @@ WeirPool.createAutopilot = ({
     const room = roomAt(boat.x, boat.z);
     const threading = START.slow + Math.max(0, room - DIRECT.room) * START.perRoom;
     const nosing = START.speed + Math.max(0, roomOff(BACKING.reach) - 1) * 2;
-    return Math.min(building, threading, nosing, OFF_LINE.inBend);
+    const fastest = wayOut.length * spacing > LONG_WAY ? topSpeed : OFF_LINE.inBend;
+    return Math.min(building, threading, nosing, fastest);
   }
 
   /** Tell whether the boat has reached the route itself. */
