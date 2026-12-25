@@ -179,7 +179,7 @@ WeirPool.createSpray = (sky) => {
 
   /** Boil spray and drifting mist up from the foot of the weir. */
   function emitWeirSpray(dt) {
-    weirDebt += 1900 * dt;
+    weirDebt += 1900 * WeirPool.riverFlow.weirVigour() * dt;
     for (; weirDebt >= 1; weirDebt--) {
       const index = Math.floor(random() * weirSpots.length);
       const spot = weirSpots[index];

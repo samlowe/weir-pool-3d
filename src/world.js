@@ -1077,7 +1077,18 @@ WeirPool.world = (() => {
     ];
   }
 
-  /** Build a signed field: metres of open water around each cell, negative on land. */
+  /** Read a map canvas into a test of whether each cell is dry, or marked as an obstacle. */
+  function isDryIn(context) {
+    const { width: columns, height: rows } = context.canvas;
+    const pixels = context.getImageData(0, 0, columns, rows).data;
+    return (i) => pixels[i * 4] < 128;
+  }
+
+  /**
+   * Build a signed field: metres of open water around each cell, negative on land.
+   * @returns {{values: Float32Array, bankRoom: Float32Array, columns: number, rows: number}} The field; the metres from each cell of water
+   *   to the bank, looking past pontoons, boats and the weir; and the size of both in cells.
+   */
   function createClearanceField() {
     const { canvas, context } = mapCanvas(1);
     context.fillStyle = "#fff";
@@ -1085,6 +1096,7 @@ WeirPool.world = (() => {
       tracePath(context, reach, 1);
       context.fill();
     }
+    const toBank = distanceTo(isDryIn(context), canvas.width, canvas.height);
     context.strokeStyle = "#000";
     context.lineWidth = 2.4;
     for (const pier of [
@@ -1138,16 +1150,16 @@ WeirPool.world = (() => {
     context.stroke();
 
     const { width: columns, height: rows } = canvas;
-    const pixels = context.getImageData(0, 0, columns, rows).data;
-    const toLand = distanceTo((i) => pixels[i * 4] < 128, columns, rows);
-    const toWater = distanceTo((i) => pixels[i * 4] >= 128, columns, rows);
+    const isDry = isDryIn(context);
+    const toLand = distanceTo(isDry, columns, rows);
+    const toWater = distanceTo((i) => !isDry(i), columns, rows);
     const values = new Float32Array(columns * rows);
     for (let i = 0; i < values.length; i++)
       values[i] = Math.sqrt(toLand[i]) - Math.sqrt(toWater[i]);
-    return { values, columns, rows };
+    return { values, bankRoom: Float32Array.from(toBank, Math.sqrt), columns, rows };
   }
 
-  const field = createClearanceField();
+  const { bankRoom, ...field } = createClearanceField();
 
   /** Convert degrees of latitude and longitude to a map position. */
   function fromLatLon(lat, lon) {
@@ -1215,7 +1227,7 @@ WeirPool.world = (() => {
   /**
    * Describe the turbulence the weir causes at a point.
    * @returns {{foam: number, chop: number, flowX: number, flowZ: number}} White water amount,
-   *   wave height multiplier and surface current in metres per second.
+   *   wave height multiplier and the surface current of the weir's jets in metres per second, all at the usual flow.
    */
   function turbulence(x, z) {
     const { distance, along, dirX, dirZ } = closestOnPolyline(x, z, weir);
@@ -1224,12 +1236,11 @@ WeirPool.world = (() => {
     const reach = 5 + strength * (7 + 17 * streaks);
     const foam = strength * Math.exp(-((distance / reach) ** 1.5)) * 1.25;
     const near = Math.exp(-distance / 34);
-    const pastBend = smoothstep(DOWNSTREAM_SEAM, DOWNSTREAM_SEAM - 80, z);
     return {
       foam: clamp(foam, 0, 1),
       chop: 1 + near * 3.6 * (0.45 + strength * 0.55),
-      flowX: lerp(lerp(-0.42, -0.17, pastBend), -dirZ * 2.6 * (0.4 + strength), near),
-      flowZ: lerp(lerp(-0.2, -0.43, pastBend), dirX * 2.6 * (0.4 + strength), near),
+      flowX: -dirZ * 2.6 * (0.4 + strength) * near,
+      flowZ: dirX * 2.6 * (0.4 + strength) * near,
     };
   }
 
@@ -1304,6 +1315,7 @@ WeirPool.world = (() => {
     downstreamPiers,
     mooredBoats,
     field,
+    bankRoom,
     turbulenceField,
     createWaterMask,
     slipwayPosition,

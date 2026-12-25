@@ -17,7 +17,7 @@
  *   each frame, and the live state of every craft: name, x, z, heading, speed, size, hulls, wash and isPresent.
  */
 WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
-  const { world, util, lockContact } = WeirPool;
+  const { world, util, lockContact, riverFlow } = WeirPool;
   const { clamp, lerp, smoothstep, wrapAngle } = util;
   const { LIFEBOAT, gapBetween } = WeirPool.hulls;
   const routes = WeirPool.createRiverRoutes();
@@ -961,7 +961,7 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     lifeboat.x = boat.x;
     lifeboat.z = boat.z;
     lifeboat.heading = boat.heading;
-    lifeboat.speed = boat.speed;
+    lifeboat.speed = boat.headway;
     if (clock - trackedAt < TRACK_INTERVAL) return;
     trackedAt = clock;
     const pace = Math.abs(boat.speed);
@@ -1002,7 +1002,7 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     const wash = washAt(x, z);
     member.wash = THREE.MathUtils.damp(member.wash, wash, wash > member.wash ? 3 : 0.7, dt);
     const swing = (clock * Math.PI * 2) / kind.period + phase;
-    const chop = world.turbulence(x, z).chop;
+    const chop = riverFlow.chopAt(x, z);
     const { root } = model;
     root.position.set(
       x,
