@@ -1,6 +1,7 @@
 /* Parts for floating pontoons and the piles that hold them. */
 WeirPool.pontoons = (() => {
-  const { boxAt, rodBetween } = WeirPool.util;
+  const { boxAt, rodBetween, gangwayParts } = WeirPool.util;
+  const { ground: GROUND } = WeirPool.world.LEVELS;
 
   /** Height of a pontoon's deck above the tidal river, in metres; its planks stand 1 cm proud of this. */
   const DECK_HEIGHT = 0.6;
@@ -101,6 +102,26 @@ WeirPool.pontoons = (() => {
     return parts;
   }
 
+  /** Build a floating pontoon along a line that may bend, with wider planks, as suits one seen from further off. */
+  const pontoonAlong = (line, halfWidth) =>
+    line.slice(1).flatMap((end, i) => pontoonParts({ line: [line[i], end], halfWidth }, 0.5));
+
+  /**
+   * Slope a gangway from a pontoon up to the top of the bank.
+   * @param {number[]} from Where its line starts on the pontoon, as [x, z].
+   * @param {number[]} to Where it meets the bank.
+   * @param {number} [start] Metres along the line to where the gangway itself starts, at the pontoon's edge.
+   * @returns {Array<{geometry: THREE.BufferGeometry, color: number}>} Parts ready to merge.
+   */
+  function gangwayToBank([ax, az], [bx, bz], start = 0) {
+    const t = start / Math.hypot(bx - ax, bz - az);
+    return gangwayParts(
+      [ax + (bx - ax) * t, DECK_HEIGHT + 0.08, az + (bz - az) * t],
+      [bx, GROUND + 0.08, bz],
+      { width: 1.2, railColor: 0x8d9290 },
+    );
+  }
+
   /** Build a steel mooring pile, weedy at the waterline, with the collar that holds its pontoon. */
   function pileParts({ x, z, height }, radius) {
     return [
@@ -115,5 +136,5 @@ WeirPool.pontoons = (() => {
     ];
   }
 
-  return { DECK_HEIGHT, FLOAT_COLORS, pontoonParts, pileParts };
+  return { DECK_HEIGHT, FLOAT_COLORS, pontoonParts, pontoonAlong, gangwayToBank, pileParts };
 })();

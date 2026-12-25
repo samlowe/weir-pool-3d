@@ -104,9 +104,14 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/mallard-place.js`: the terraces, flats, lawns, river wall and pontoon at Mallard Place
 - `src/pontoon-watcher.js`: the white-haired man standing on that pontoon
 - `src/strawberry-vale.js`: the houses and gardens next door, mostly invented
+- `src/radnor.js`, `src/radnor-school.js`, `src/radnor-landmarks.js`: the reach past Mallard Place: its grounds and river walls, Radnor House School, and Radnor Gardens and the sheds
+- `src/swan-island-yard.js`, `src/radnor-moorings.js`: the boatyard on Swan Island, and the boats moored around it
+- `src/mariners-entrance.js`: the Thames Young Mariners' entrance: its walls, bridge and gates, and the lake behind
+- `src/houseboats.js`, `src/cruisers.js`: models of moored boats
 - `src/building-kit.js`: walls, windows, roofs, hedges and materials shared by the detailed buildings
 - `src/pontoons.js`: decks, floats and piles shared by the detailed pontoons
 - `src/lock-islands.js`, `src/lock-keepers.js`: the man-made island and its locks, gates and gardens, the boat rollers, and the lock-keeper's building
+- `src/lock-gates.js`: the lock gates, shared by Teddington and the Thames Young Mariners' entrance
 - `src/lock-chambers.js`: the inside of the launch and barge locks: walls, coping, ladders and chains
 - `src/lock-entrance.js`: the river entrance to the barge lock: its walls and timber posts, the island's nose, and the quay and walkway on the Ham bank
 - `src/lock-contact.js`: room for the lifeboat inside those two locks, and bumps against their walls, gates and the posts outside the barge lock
@@ -124,11 +129,16 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/touch.js`: the steering and throttle sliders for touch screens
 - `src/usage.js`: anonymous visit counts through [GoatCounter](https://www.goatcounter.com), sent only from the published site
 - `src/map-data.js`: generated from OpenStreetMap by `tools/build_map_data.py`
+- `src/map-data/`: one file for each reach further downstream, generated from OpenStreetMap by `tools/build_reach_data.py`. Only `radnor.js` is used so far
+- `src/reaches.js`, `src/tiles.js`: the stretches that the river is described in, and the squares that its fields and ground are stored in
+- `src/clearance-field.js`, `src/tiled-field.js`, `src/reach-flow.js`, `src/water-field.js`: room to the nearest bank, the current in each reach, and both as textures for the water
+- `src/reach-scenery.js`, `src/ground.js`, `src/banks.js`, `src/planting.js`, `src/ordinary-buildings.js`: the land, river banks, plants and plain buildings
+- `tools/world-check.html`, `tools/world-check.js`: a page that measures the world, to compare before and after a change
 - `images/`: favicons and the social preview image shown when the site is shared
 
 ## Licence and credits
 
-The code is under the [MIT licence](LICENSE). The map data in `src/map-data.js` is not: it keeps its own licence, below.
+The code is under the [MIT licence](LICENSE). The map data in `src/map-data.js` and `src/map-data/` is not: it keeps its own licence, below.
 
 Map data © OpenStreetMap contributors, available under the [Open Database Licence](https://www.openstreetmap.org/copyright).
 Blackbird song in `src/birdsong-recordings.js`: excerpts, filtered and re-encoded, from [Blackbird (isolated)](https://freesound.org/s/811988/) by richwise on Freesound, released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).

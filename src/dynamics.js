@@ -231,7 +231,7 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
         distance: world.clearance(x, z) + relief,
         away: () => world.clearanceDirection(x, z),
       },
-      { distance: z - world.DOWNSTREAM_LIMIT, away: () => ({ x: 0, z: 1 }) },
+      { distance: world.limitRoom(x, z), away: () => world.wayOffLimit },
       slipwayRoom(x, z, slipGive),
       testReachRoom(x, z),
     ].reduce((nearest, bank) => (bank.distance < nearest.distance ? bank : nearest));

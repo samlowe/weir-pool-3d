@@ -1,6 +1,6 @@
 /* Blackbirds singing from the trees along the river, played from short recorded phrases. */
 WeirPool.createBirdsong = (context, voices) => {
-  const { world, util } = WeirPool;
+  const { world, util, reaches } = WeirPool;
 
   const RECORDINGS = "src/birdsong-recordings.js";
   const EARSHOT = 110;
@@ -16,14 +16,16 @@ WeirPool.createBirdsong = (context, voices) => {
 
   /** Find the lock island's oaks, and places in the mapped woods close to the water. */
   function findPerches() {
-    const woods = MAP_DATA.woods.map(util.toPoints);
     const found = WeirPool.lockIslandPlants().filter(({ species }) => species === "oak");
-    const { minX, maxX, minZ, maxZ } = world.bounds;
-    for (let x = minX; x < maxX; x += PERCH.spacing) {
-      for (let z = minZ; z < maxZ; z += PERCH.spacing) {
-        const inland = -world.clearance(x, z);
-        if (inland < 2 || inland > PERCH.furthestInland) continue;
-        if (woods.some((wood) => util.pointInPolygon(x, z, wood))) found.push({ x, z });
+    for (const { bounds, map } of reaches.all()) {
+      const { minX, maxX, minZ, maxZ } = bounds;
+      const woods = map?.woods ?? MAP_DATA.woods.map(util.toPoints);
+      for (let x = minX; x < maxX; x += PERCH.spacing) {
+        for (let z = minZ; z < maxZ; z += PERCH.spacing) {
+          const inland = -world.clearance(x, z);
+          if (inland < 2 || inland > PERCH.furthestInland) continue;
+          if (woods.some((wood) => util.pointInPolygon(x, z, wood))) found.push({ x, z });
+        }
       }
     }
     return found.map(({ x, z }) => ({ x, y: world.LEVELS.ground + PERCH.height, z }));

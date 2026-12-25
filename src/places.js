@@ -34,6 +34,11 @@ WeirPool.createPlaces = (start) => {
     createPlace("barge-lock", "Barge lock", 51.432476, -0.325673, 125.5),
     createPlace("jh", "JH (Boat handling)", 51.433603, -0.327979, 251),
     createPlace("mallard-place", "Mallard Place", 51.43661, -0.328688, 297),
+    ...[
+      createPlace("young-mariners", "Thames Young Mariners", 51.438201, -0.329368, 114),
+      createPlace("swan-island", "Swan Island", 51.438498, -0.330259, 310),
+      createPlace("radnor-gardens", "Radnor Gardens", 51.440431, -0.330835, 295),
+    ].filter(({ x, z }) => world.isOnMap(x, z)),
   ];
 
   /** Find a named place by id. */

@@ -1,0 +1,409 @@
+/*
+ * The flat ground: what is painted on it, the painted tiles near the river, and the plain land everywhere else.
+ *
+ * A painting is a list of shapes, in the order they are painted, from grassPatches, area, line, eraseArea and eraseLine. All are
+ * given in metres on the map, so that the same painting can be done at any scale.
+ */
+WeirPool.ground = (() => {
+  const { world, tiles, util } = WeirPool;
+  const { LEVELS } = world;
+  const { canvasTexture, mergeParts } = util;
+
+  const GRASS = "#6d8442";
+  const GRASS_PATCHES = ["#7b9049", "#5e7738", "#8b9654", "#657c3d", "#97995c"];
+  const PATCH_OPACITY = 0.22;
+  /** What grass with its patches averages out to, for land too far off to paint. */
+  const MEADOW = "#6f8543";
+  const PIXELS_PER_METRE = 2;
+  /** Metres painted past each side of a tile, so that what blurs into its edges with distance is what its neighbour has there. */
+  const BORDER = 4;
+  /** Metres that each piece of ground overlaps its neighbours, or specks of sky show through the joins. */
+  const OVERLAP = 2;
+  /** Metres between the points of plain land that are given a colour, which must divide a tile. */
+  const PLAIN_STEP = 10;
+  /** How many samples of the painting to take across each step, to average for a point's colour. */
+  const SAMPLES = 4;
+  /** Metres that plain land goes on for past the world's edge, beyond where the haze hides it. */
+  const FAR = 1400;
+
+  /** Find the rectangle around some points, with a margin. */
+  function boxAround(points, margin = 0) {
+    const [xs, zs] = [0, 1].map((axis) => points.map((point) => point[axis]));
+    return {
+      minX: Math.min(...xs) - margin,
+      maxX: Math.max(...xs) + margin,
+      minZ: Math.min(...zs) - margin,
+      maxZ: Math.max(...zs) + margin,
+    };
+  }
+
+  /**
+   * Trace round rectangles that meet edge to edge, as those of the reaches do.
+   * @param {object[]} rectangles Each with minX, maxX, minZ and maxZ.
+   * @returns {Array<number[][]>} Loops of [x, z] corners, each running the same way round the rectangles.
+   */
+  function outlineOf(rectangles) {
+    const sortedSides = (...sides) =>
+      [...new Set(rectangles.flatMap((box) => sides.map((side) => box[side])))].sort(
+        (a, b) => a - b,
+      );
+    const [xs, zs] = [sortedSides("minX", "maxX"), sortedSides("minZ", "maxZ")];
+    const isCovered = (column, row) =>
+      rectangles.some(
+        ({ minX, maxX, minZ, maxZ }) =>
+          minX <= xs[column] && maxX >= xs[column + 1] && minZ <= zs[row] && maxZ >= zs[row + 1],
+      );
+    const edges = new Map();
+    for (let row = 0; row < zs.length - 1; row++)
+      for (let column = 0; column < xs.length - 1; column++) {
+        if (!isCovered(column, row)) continue;
+        const [west, east, north, south] = [column, column + 1, row, row + 1];
+        for (const [from, to, across, down] of [
+          [[west, north], [east, north], 0, -1],
+          [[east, north], [east, south], 1, 0],
+          [[east, south], [west, south], 0, 1],
+          [[west, south], [west, north], -1, 0],
+        ])
+          if (!isCovered(column + across, row + down)) edges.set(from.join(), to);
+      }
+    const loops = [];
+    while (edges.size) {
+      const loop = [];
+      let [corner] = edges.keys();
+      while (edges.has(corner)) {
+        const [column, row] = edges.get(corner);
+        edges.delete(corner);
+        loop.push([xs[column], zs[row]]);
+        corner = `${column},${row}`;
+      }
+      loops.push(loop);
+    }
+    return loops;
+  }
+
+  /** Trace outlines or a line as one path, moved and scaled from metres to pixels. */
+  function trace(context, outlines, { minX, minZ }, scale) {
+    context.beginPath();
+    for (const points of outlines)
+      points.forEach(([x, z], i) => {
+        const [left, top] = [(x - minX) * scale, (z - minZ) * scale];
+        if (i) context.lineTo(left, top);
+        else context.moveTo(left, top);
+      });
+  }
+
+  /** Paint a polygon of [x, z] pairs in a colour, apart from any holes in it, which must run the opposite way round to it. */
+  const area = (points, color, holes = []) => ({
+    box: boxAround(points),
+    paint: (context, origin, scale) => {
+      context.fillStyle = color;
+      trace(context, [points, ...holes], origin, scale);
+      context.fill();
+    },
+  });
+
+  /** Paint a line through [x, z] pairs in a colour, so many metres wide, with ends that are "round" or "butt". */
+  const line = (points, color, metres, ends = "round") => ({
+    box: boxAround(points, metres),
+    paint: (context, origin, scale) => {
+      context.strokeStyle = color;
+      context.lineWidth = metres * scale;
+      context.lineCap = ends;
+      context.lineJoin = "round";
+      trace(context, [points], origin, scale);
+      context.stroke();
+    },
+  });
+
+  /** Make a shape cut the ground away instead of colouring it. */
+  const erase = (shape) => ({ ...shape, isErased: true });
+  /** Cut away a polygon, such as a river, apart from any holes in it, such as islands. */
+  const eraseArea = (points, holes) => erase(area(points, "#000", holes));
+  /** Cut away a line so many metres wide. */
+  const eraseLine = (points, metres, ends) => erase(line(points, "#000", metres, ends));
+
+  /** Paint one patch of another green on the grass. */
+  function grassPatch({ x, z, radiusX, radiusZ, turn, color }) {
+    const reach = Math.max(radiusX, radiusZ);
+    return {
+      box: boxAround([[x, z]], reach),
+      paint: (context, { minX, minZ }, scale) => {
+        context.globalAlpha = PATCH_OPACITY;
+        context.fillStyle = color;
+        context.beginPath();
+        context.ellipse(
+          (x - minX) * scale,
+          (z - minZ) * scale,
+          radiusX * scale,
+          radiusZ * scale,
+          turn,
+          0,
+          7,
+        );
+        context.fill();
+        context.globalAlpha = 1;
+      },
+    };
+  }
+
+  /**
+   * Mottle a rectangle of grass with patches of other greens.
+   * @param {{minX: number, maxX: number, minZ: number, maxZ: number}} rectangle Where their middles lie.
+   * @param {number} count How many. The weir's reach has about one for each 470 square metres.
+   * @param {() => number} chance Random numbers from 0 to 1, of which each patch takes five.
+   * @returns {object[]} Shapes for a painting.
+   */
+  function grassPatches({ minX, maxX, minZ, maxZ }, count, chance) {
+    return Array.from({ length: count }, (_, i) =>
+      grassPatch({
+        x: minX + chance() * (maxX - minX),
+        z: minZ + chance() * (maxZ - minZ),
+        radiusX: (5 + chance() * 46) / 2,
+        radiusZ: (4 + chance() * 22) / 2,
+        turn: chance() * 3,
+        color: GRASS_PATCHES[i % GRASS_PATCHES.length],
+      }),
+    );
+  }
+
+  /** Paint grass over a whole canvas, then those shapes that touch it. */
+  function paint(context, painting, { minX, minZ }, scale) {
+    const { width, height } = context.canvas;
+    const [maxX, maxZ] = [minX + width / scale, minZ + height / scale];
+    context.fillStyle = GRASS;
+    context.fillRect(0, 0, width, height);
+    for (const { box, isErased, paint: paintShape } of painting) {
+      if (box.minX > maxX || box.maxX < minX || box.minZ > maxZ || box.maxZ < minZ) continue;
+      context.globalCompositeOperation = isErased ? "destination-out" : "source-over";
+      paintShape(context, { minX, minZ }, scale);
+    }
+  }
+
+  /** Light every kind of ground alike, so that it does not show where one ends and another starts. */
+  const createGroundMaterial = (options) =>
+    new THREE.MeshStandardMaterial({ roughness: 1, envMapIntensity: 0.4, ...options });
+
+  /** Build a flat rectangle at ground level. */
+  const flatRectangle = ({ minX, maxX, minZ, maxZ }) =>
+    new THREE.PlaneGeometry(maxX - minX, maxZ - minZ)
+      .rotateX(-Math.PI / 2)
+      .translate((minX + maxX) / 2, LEVELS.ground, (minZ + maxZ) / 2);
+
+  /** Create the material of land with no texture, which gives way to painted ground where they overlap. */
+  const createPlainMaterial = (options) =>
+    createGroundMaterial({
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+      ...options,
+    });
+
+  /** Create a mesh of ground. */
+  function createGroundMesh(geometry, material) {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  /** Find the part of a tile that lies within a rectangle. */
+  function partWithin(tile, bounds) {
+    const { minX, maxX, minZ, maxZ } = tiles.boundsOf(tile);
+    return {
+      minX: Math.max(minX, bounds.minX),
+      maxX: Math.min(maxX, bounds.maxX),
+      minZ: Math.max(minZ, bounds.minZ),
+      maxZ: Math.min(maxZ, bounds.maxZ),
+    };
+  }
+
+  /**
+   * Paint a whole reach on one canvas. Its tiles are cut from there, rather than each being painted by itself, because a browser may
+   * smooth the edge of a shape a little differently where it runs off the canvas.
+   */
+  function paintSheet({ minX, maxX, minZ, maxZ }, painting) {
+    const canvas = document.createElement("canvas");
+    canvas.width = (maxX - minX) * PIXELS_PER_METRE;
+    canvas.height = (maxZ - minZ) * PIXELS_PER_METRE;
+    paint(canvas.getContext("2d"), painting, { minX, minZ }, PIXELS_PER_METRE);
+    return canvas;
+  }
+
+  /** Free a canvas's memory at once, as some browsers are slow to do so and allow only so much. */
+  function releaseCanvas(canvas) {
+    canvas.width = canvas.height = 0;
+  }
+
+  /** Copy a sheet onto a smaller canvas, its corner at a position there, stretching its outermost pixels over any part it does not reach. */
+  function copyFromSheet(context, sheet, left, top) {
+    const { canvas } = context;
+    const [right, bottom] = [left + sheet.width, top + sheet.height];
+    const { width, height } = canvas;
+    context.imageSmoothingEnabled = false;
+    context.drawImage(sheet, left, top);
+    if (left > 0) context.drawImage(canvas, left, 0, 1, height, 0, 0, left, height);
+    if (right < width)
+      context.drawImage(canvas, right - 1, 0, 1, height, right, 0, width - right, height);
+    if (top > 0) context.drawImage(canvas, 0, top, width, 1, 0, 0, width, top);
+    if (bottom < height)
+      context.drawImage(canvas, 0, bottom - 1, width, 1, 0, bottom, width, height - bottom);
+  }
+
+  /**
+   * Cut one tile of ground out of a painted sheet, and build the part of it within a reach's bounds.
+   * @param {{column: number, row: number}} tile Which one.
+   * @param {object} bounds The rectangle that the reach covers.
+   * @param {HTMLCanvasElement} sheet The painted ground.
+   * @param {object} corner The rectangle that the sheet covers.
+   * @returns {THREE.Mesh} The tile.
+   */
+  function createTile(tile, bounds, sheet, corner) {
+    const square = tiles.boundsOf(tile);
+    const origin = { minX: square.minX - BORDER, minZ: square.minZ - BORDER };
+    const size = tiles.SIZE + BORDER * 2;
+    const pixels = size * PIXELS_PER_METRE;
+    const map = canvasTexture(pixels, pixels, (context) =>
+      copyFromSheet(
+        context,
+        sheet,
+        (corner.minX - origin.minX) * PIXELS_PER_METRE,
+        (corner.minZ - origin.minZ) * PIXELS_PER_METRE,
+      ),
+    );
+    map.premultiplyAlpha = false;
+    const { minX, maxX, minZ, maxZ } = partWithin(tile, bounds);
+    const geometry = flatRectangle({
+      minX: minX - OVERLAP,
+      maxX: maxX + OVERLAP,
+      minZ: minZ - OVERLAP,
+      maxZ: maxZ + OVERLAP,
+    });
+    const { position, uv } = geometry.attributes;
+    for (let i = 0; i < uv.count; i++)
+      uv.setXY(
+        i,
+        (position.getX(i) - origin.minX) / size,
+        1 - (position.getZ(i) - origin.minZ) / size,
+      );
+    return createGroundMesh(geometry, createGroundMaterial({ map, alphaTest: 0.5 }));
+  }
+
+  /**
+   * Paint a rectangle coarsely, to find roughly what colour the ground would be anywhere in it.
+   * @returns {(x: number, z: number) => THREE.Color} Gives the average colour of the ground about a point, as if there were no water.
+   */
+  function sampleColors({ minX, maxX, minZ, maxZ }, painting) {
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil((maxX - minX) / PLAIN_STEP + 1) * SAMPLES;
+    canvas.height = Math.ceil((maxZ - minZ) / PLAIN_STEP + 1) * SAMPLES;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    const origin = { minX: minX - PLAIN_STEP / 2, minZ: minZ - PLAIN_STEP / 2 };
+    const dryLand = painting.filter(({ isErased }) => !isErased);
+    paint(context, dryLand, origin, SAMPLES / PLAIN_STEP);
+    const { data, width } = context.getImageData(0, 0, canvas.width, canvas.height);
+    const sample = new THREE.Color();
+    return (x, z) => {
+      const column = Math.floor((x - origin.minX) / PLAIN_STEP) * SAMPLES;
+      const row = Math.floor((z - origin.minZ) / PLAIN_STEP) * SAMPLES;
+      const average = new THREE.Color(0, 0, 0);
+      for (let i = 0; i < SAMPLES * SAMPLES; i++) {
+        const pixel = (row + Math.floor(i / SAMPLES)) * width + column + (i % SAMPLES);
+        const [red, green, blue] = data.subarray(pixel * 4, pixel * 4 + 3);
+        average.add(sample.setRGB(red / 255, green / 255, blue / 255, THREE.SRGBColorSpace));
+      }
+      return average.multiplyScalar(1 / SAMPLES ** 2);
+    };
+  }
+
+  /** Lay flat squares with no texture, coloured roughly as they would have been painted. */
+  function createPlainSquares(squares, bounds, painting) {
+    const colorAt = sampleColors(bounds, painting);
+    /** Find how far to push a point out, to overlap the next square, from its number and that of the last. */
+    const overlapAt = (i, last) => (i === 0 ? -OVERLAP : i === last ? OVERLAP : 0);
+    const [positions, normals, colors, indices] = [[], [], [], []];
+    for (const square of squares) {
+      const { minX, maxX, minZ, maxZ } = partWithin(square, bounds);
+      const columns = Math.ceil((maxX - minX) / PLAIN_STEP);
+      const rows = Math.ceil((maxZ - minZ) / PLAIN_STEP);
+      const first = positions.length / 3;
+      for (let row = 0; row <= rows; row++)
+        for (let column = 0; column <= columns; column++) {
+          const x = Math.min(minX + column * PLAIN_STEP, maxX);
+          const z = Math.min(minZ + row * PLAIN_STEP, maxZ);
+          positions.push(x + overlapAt(column, columns), LEVELS.ground, z + overlapAt(row, rows));
+          normals.push(0, 1, 0);
+          colors.push(...colorAt(x, z).toArray());
+          if (row === rows || column === columns) continue;
+          const corner = first + row * (columns + 1) + column;
+          const below = corner + columns + 1;
+          indices.push(corner, below, corner + 1, below, below + 1, corner + 1);
+        }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setIndex(indices);
+    return createGroundMesh(geometry, createPlainMaterial({ vertexColors: true }));
+  }
+
+  /**
+   * Lay the ground of a reach: painted tiles near water, cut away over it, and plain land in the squares between.
+   * @param {object} reach What to lay.
+   * @param {{minX: number, maxX: number, minZ: number, maxZ: number}} reach.bounds The rectangle to cover.
+   * @param {Array<number[][]>} reach.waters Outlines of the water that tiles are needed near, as [x, z] pairs.
+   * @param {object[]} [reach.extraGround] Rectangles to paint although far from water.
+   * @param {object[]} reach.painting The shapes to paint, in order.
+   * @param {boolean} [reach.isContinued] Whether the painting takes in the reaches around, so that tiles which overlap at the edge
+   *   between two of them show the same thing.
+   * @returns {THREE.Mesh[]} A mesh for each painted tile, and one for the plain land if there is any.
+   */
+  function createGround({ bounds, waters, extraGround, painting, isContinued = false }) {
+    const needed = tiles.neededIn(bounds, { waters, extraGround });
+    const neededKeys = new Set(needed.map(tiles.key));
+    const painted = isContinued ? tiles.grow(bounds, BORDER) : bounds;
+    const sheet = paintSheet(painted, painting);
+    const plain = tiles.covering(bounds).filter((tile) => !neededKeys.has(tiles.key(tile)));
+    const meshes = needed.map((tile) => createTile(tile, bounds, sheet, painted));
+    releaseCanvas(sheet);
+    return [...meshes, ...(plain.length ? [createPlainSquares(plain, bounds, painting)] : [])];
+  }
+
+  /**
+   * Lay plain land around the world, out to where the haze hides it.
+   * @param {Array<number[][]>} holes Outlines, as [x, z] pairs, of what it goes round: the reaches and the river past them.
+   * @param {Array<number[][]>} [islands] Outlines of land within the holes.
+   * @returns {THREE.Mesh} One mesh of it all.
+   */
+  function createSurround(holes, islands = []) {
+    const toVectors = (outline) => outline.map(([x, z]) => new THREE.Vector2(x, -z));
+    const { minX, maxX, minZ, maxZ } = boxAround(holes.flat(), FAR);
+    const mainland = new THREE.Shape(
+      toVectors([
+        [minX, minZ],
+        [maxX, minZ],
+        [maxX, maxZ],
+        [minX, maxZ],
+      ]),
+    );
+    mainland.holes = holes.map((hole) => new THREE.Path(toVectors(hole)));
+    const parts = [mainland, ...islands.map((island) => new THREE.Shape(toVectors(island)))].map(
+      (shape) => ({
+        geometry: new THREE.ShapeGeometry(shape)
+          .rotateX(-Math.PI / 2)
+          .translate(0, LEVELS.ground, 0),
+      }),
+    );
+    return createGroundMesh(mergeParts(parts), createPlainMaterial({ color: MEADOW }));
+  }
+
+  return {
+    outlineOf,
+    grassPatches,
+    area,
+    line,
+    eraseArea,
+    eraseLine,
+    createGround,
+    createSurround,
+  };
+})();

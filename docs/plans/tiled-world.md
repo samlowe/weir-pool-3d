@@ -3,7 +3,7 @@
 Replace the single map rectangle with small tiles that exist only near the river, so that the river can be extended to Ham
 House, and later to Richmond Lock, without paying for the empty land in between.
 
-**Status:** planned, nothing built. Line numbers are as of commit `7e0c7a6`.
+**Status:** foundations in progress. Line numbers are as of commit `7e0c7a6`, before the river flow was merged.
 
 - [What is in scope](#what-is-in-scope)
 - [Why the rectangle has to go](#why-the-rectangle-has-to-go)
@@ -12,7 +12,7 @@ House, and later to Richmond Lock, without paying for the empty land in between.
 - [Phases](#phases)
 - [Checks](#checks)
 - [Risks](#risks)
-- [Decisions to make](#decisions-to-make)
+- [Decisions](#decisions)
 
 ## What is in scope
 
@@ -27,25 +27,27 @@ room for it, and [phase 8](#phase-8-measure-and-decide-on-streaming) decides whe
 
 ## Why the rectangle has to go
 
-Four things are sized by `MAP_DATA.bounds` (1180 × 1280 m), whether or not there is anything there:
+Six things are sized by `MAP_DATA.bounds` (1180 × 1280 m), whether or not there is anything there:
 
 | What | Where | Today |
 | --- | --- | --- |
 | Ground texture, 2 px/m | `createGroundTexture`, `src/landscape.js` | 32 MB on the GPU and a 24 MB canvas |
 | Clearance texture, 1 cell/m | `createClearanceTexture`, `src/water.js` | 12 MB on the GPU and 12 MB copy |
+| Current texture, 1 cell/m | `createStreamTexture`, `src/water.js` | 12 MB on the GPU and 12 MB copy |
+| Current pattern and distances to the bank, 1 cell/m | `src/river-flow.js`, `bankRoom` in `src/world.js` | 18 MB, and more while solving |
 | Clearance field, 1 cell/m | `createClearanceField`, `src/world.js` | 6 MB |
 | Tidal water mesh, 2.5 m grid | `createTidalSurface`, `src/water.js` | 8 MB on each side; 242,649 vertices, of which about 92% are never drawn |
 
-That is about 100 MB. The river bends, so a bigger rectangle is mostly land:
+That is about 140 MB. The river bends, so a bigger rectangle is mostly land:
 
 | Extent | One rectangle | Memory, one rectangle | Tiles | Memory, tiles |
 | --- | --- | --- | --- | --- |
-| Today | 1.5 km² | 100 MB | 35 | 60 MB |
-| To Ham House | 4.5 km² | 300 MB | 86 | 135 MB |
-| To Richmond Lock | 10 km² | 660 MB | 135 | 215 MB |
+| Today | 1.5 km² | 140 MB | 35 | 65 MB |
+| To Ham House | 4.5 km² | 425 MB | 86 | 155 MB |
+| To Richmond Lock | 10 km² | 930 MB | 135 | 245 MB |
 
 These are calculated, not measured. Tile counts come from OpenStreetMap's river outline with a 120 m margin, plus six tiles for
-Ham House's grounds. Each tile takes about 1.6 MB, or 1.1 MB if its canvas is released after upload.
+Ham House's grounds. Each tile takes about 1.8 MB, or 1.35 MB if its canvas is released after upload.
 
 The rectangle also reaches a hard limit: to Ham House the ground texture would be 5120 px deep, and some phones stop at 4096.
 
@@ -114,7 +116,7 @@ times today's cost to Ham House, and several times more on a phone. If that show
 
 ### Clearance on the GPU
 
-Three shaders sample `clearanceMap`: the water surface, the lifeboat's wake and the other hulls' wakes. The wake covers 320 m, so it
+Three shaders sample `clearanceMap`: the water surface, the lifeboat's wake and the other hulls' wakes. Two also sample `streamMap`. The wake covers 320 m, so it
 can cross several tiles at once, and a separate texture for each tile will not do.
 
 Use **one array texture with a layer for each tile, and a small index texture that maps grid squares to layers**. All three shaders
@@ -125,7 +127,7 @@ uniform highp sampler2DArray fieldTiles;
 uniform sampler2D tileIndex; // one texel per grid square: its layer, or 255 for none
 uniform vec4 tileGrid; // west, north, columns, rows
 
-/* Clearance and shallows at a map position; far inland where there is no tile. */
+/* Clearance, shallows and current at a map position; far inland where there is no tile. */
 vec4 fieldAt(vec2 p) {
   vec2 cell = (p - tileGrid.xy) / TILE_SIZE;
   vec2 tile = floor(cell);
@@ -147,9 +149,19 @@ needs trying on a phone. Details:
 
 ### Current
 
-The current is a fixed direction below the Mallard Place bend (`turbulence` in `src/world.js`), which is wrong once the river turns
-east at Eel Pie. The clearance texture has two unused channels, so store the current there, following each reach's centre line.
-Physics and the water shader must read the same values. Fade from today's values over the first 80 m of `radnor`.
+`src/river-flow.js` works out the current by solving for the water levels over the whole map, which takes about 400 ms here. The
+same flow passes every cut across the river, so **each reach can be solved by itself**:
+
+- `weir` is solved exactly as now: water joins at the weir and leaves by the downstream edge.
+- Every other reach takes in water along its upstream cut, shared out as it left the reach above, and lets it out along its
+  downstream cut. The edges may face any way, not only north.
+- Neighbouring reaches agree on the flow through their join, so the current is continuous there.
+
+The solver works on each reach's raster, then the result is cut into tiles with the clearance and the working arrays are dropped. The
+last reach's average outflow is used for the stub.
+
+On the GPU the current goes in the two spare channels of the clearance tiles: `fieldAt` gives clearance (R), shallows (G) and the
+current east and south (B, A). That removes a whole texture. The water's vertex shader, its fragment shader and the wake all read it.
 
 Leave the shader's `CURRENT` constant alone. It is multiplied by time to drift the ripples, so varying it from place to place would
 shear them more and more as time passes.
@@ -235,7 +247,7 @@ Rules that keep reaches independent, and make streaming possible later:
 | Minimap | `src/chart.js:22` | See below |
 | Traffic's vanishing point | `src/river-routes.js:51` | See below |
 | Trackside cameras | `src/cameras.js:14` | Add spots for each reach |
-| Current | `turbulence`, `src/world.js` | Follow the centre line |
+| Current | `src/river-flow.js`, and `streamMap` in `src/water.js` | Solve by reach; store in the clearance tiles |
 
 **Minimap.** The whole map is drawn once at 1.2 px/m. That would be about 20 MB to Ham House and 55 MB to Richmond. Draw a canvas
 three windows wide and high around the boat instead, and redraw it as the boat nears the edge.
@@ -265,7 +277,7 @@ Each phase leaves the site working and can go live by itself.
 Without this there is no way to show that phases 1 to 3 changed nothing.
 
 - Add `tools/world-check.html`, a page with no dependencies that builds the world and compares it with a saved baseline: every
-  clearance value, the position of every tree and moored boat, and the traffic routes.
+  clearance and current value, the position of every tree and moored boat, and the traffic routes.
 - Save screenshots from fixed cameras in each of the three conditions: the start, footbridge, lock, Mallard Place and the
   downstream limit.
 - Note memory, draw calls, triangles and load time on a desktop and on one real phone.
@@ -319,7 +331,7 @@ is the other way round for an island.
 First, because it is the smallest real test of everything: one island, a long bend, few landmarks.
 
 - Water, banks, trees, ordinary buildings, 16 piers, and Swan Island with its bridge.
-- The current following the river, and the join with `weir`.
+- The current solved through the new reach, and its join with `weir`.
 - Move the limit line, stub and traffic's vanishing point.
 - Ham Lake lies behind the trees. Paint it on the ground; it is not for boats.
 
@@ -396,11 +408,12 @@ The method is the same, with three new problems:
 | Eel Pie grows without end | Its three layers, and the budget |
 | Scenery memory outgrows what tiles save | Phase 8, before going past Ham House |
 
-## Decisions to make
+## Decisions
 
-1. **Require WebGL 2?** Recommended, with a clear message for browsers without it. Nearly all current browsers have it.
-2. **How should the automated checks run?** Recommended: the dependency-free page above. Playwright could run it and compare
-   screenshots, but would be a new development dependency.
-3. **How far should the first release go?** Recommended: put Radnor live by itself, before starting Eel Pie.
-4. **Which phone is the target?** The budget means little until one is chosen.
-5. **Photographs.** Eel Pie and Ham House both need reference pictures taken from the water.
+- **WebGL 2 is required**, with a clear message for browsers without it.
+- **Target:** the latest flagship phones. The budget in phase 8 is a guide, not a gate.
+- **Automated checks** use the dependency-free page described in phase 0.
+
+Still open:
+
+- **Photographs.** Eel Pie and Ham House both need reference pictures taken from the water.

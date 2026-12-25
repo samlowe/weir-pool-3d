@@ -1,6 +1,6 @@
 /* Switchable views: on-board, chasing, trackside, aerial, and a replay director that cuts between them. */
 WeirPool.createCameras = (camera, boatRoot, canvas) => {
-  const { world, util, lockContact, launchRig } = WeirPool;
+  const { world, util, reaches, lockContact, launchRig } = WeirPool;
   const { clamp, lerp, smoothstep } = util;
   const damp = THREE.MathUtils.damp;
 
@@ -31,7 +31,22 @@ WeirPool.createCameras = (camera, boatRoot, canvas) => {
     [-568, 1.4, -700],
     [-587, 3.9, -770],
     [-611, 1.4, -825],
-  ];
+    [-632, 3.9, -900],
+    [-719, 1.9, -985],
+    [-762, 3.9, -971],
+    [-799, 3.9, -1018],
+    [-777, 3.9, -1100],
+    [-688, 3.9, -1035],
+    [-704, 1.9, -1090],
+    [-783, 3.9, -1140],
+    [-714, 3.9, -1190],
+    [-801, 1.9, -1240],
+    [-699, 3.9, -1290],
+    [-756, 3.9, -1345],
+    [-650, 1.9, -1390],
+    [-720, 3.9, -1420],
+    [-688, 1.9, -1475],
+  ].filter(([x, , z]) => reaches.at(x, z));
   const SLIPWAY_EYE = [-405, 10, -133.6];
   const TRACTOR = [-393.8, 1.5, -142];
   const SLIPWAY_TILT = 0.115;

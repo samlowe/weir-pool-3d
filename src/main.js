@@ -58,6 +58,10 @@
     antialias: true,
     powerPreference: "high-performance",
   });
+  if (!renderer.capabilities.isWebGL2) {
+    explainMissingWebGL2();
+    return;
+  }
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -117,9 +121,11 @@
     WeirPool.createLockIslands,
     WeirPool.createLandscape,
     WeirPool.createObelisk,
+    ...(WeirPool.createRadnor ? [WeirPool.createRadnor] : []),
   ])
     addToScene([createScenery()]);
   reflectionStandIn.dispose();
+  const reachScenery = findReachScenery();
 
   const held = new Set();
   const touch = WeirPool.createTouchControls(takeHelm);
@@ -139,6 +145,15 @@
   let time = 0;
   let lastFrame = performance.now();
 
+  /** Say on the loading screen that the browser lacks WebGL 2, without which the water cannot be drawn. */
+  function explainMissingWebGL2() {
+    const loading = element("loading");
+    loading.querySelector(".spinner").hidden = true;
+    loading.querySelector(".message").textContent =
+      "This needs WebGL 2, which your browser or device doesn't offer. Try an up-to-date browser.";
+    WeirPool.usage.countEvent("failed-to-start", "3D scene failed to start");
+  }
+
   /**
    * Add objects to the scene and set the browser to compile their shaders at once, so that it does so while the rest of the
    * scene is being built and the first frame need not wait. Anything missed is compiled when first drawn, as usual.
@@ -152,6 +167,34 @@
       for (const object of objects) renderer.compile(object, camera, scene);
     }
     renderer.getContext().flush();
+  }
+
+  /**
+   * Find the groups of scenery that belong to one reach, which their makers mark with its id as userData.reach, and measure
+   * them as they stand.
+   * @returns {Array<{group: THREE.Object3D, extent: THREE.Sphere}>} The groups, each with a sphere around it.
+   */
+  function findReachScenery() {
+    const found = [];
+    scene.updateMatrixWorld();
+    scene.traverse((group) => {
+      if (!group.userData.reach) return;
+      const box = new THREE.Box3().setFromObject(group);
+      if (!box.isEmpty()) found.push({ group, extent: box.getBoundingSphere(new THREE.Sphere()) });
+    });
+    return found;
+  }
+
+  /**
+   * Leave out the scenery of any reach that the haze hides completely. The haze thickens with the distance ahead of the camera, not
+   * the distance from it, so that is what counts here, and nothing is left out while any of it could still be made out.
+   */
+  function hideHazyScenery() {
+    const ahead = camera.getWorldDirection(new THREE.Vector3());
+    for (const { group, extent } of reachScenery) {
+      const nearest = extent.center.clone().sub(camera.position).dot(ahead) - extent.radius;
+      group.visible = nearest < scene.fog.far;
+    }
   }
 
   /** Show on an icon button, and in its tooltip, whether what it controls is on. */
@@ -470,6 +513,7 @@
     pontoonWatcher.update({ time, dt, boat });
     lifeboat.crew[0].person.visible = !cameras.hidesHelm();
     cameras.update(boat, Math.max(dt, 0.0001), launch);
+    hideHazyScenery();
     traffic.update({
       time,
       dt,

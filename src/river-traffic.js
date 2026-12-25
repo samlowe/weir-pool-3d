@@ -24,6 +24,11 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
   const { MAX_SHIFT, SHIFT_SLOPE } = routes;
 
   const SPAWN_CLEARANCE = 150;
+  /**
+   * Coming and going part of the way down a visit's route, when the lifeboat is not near enough to follow, in metres: the
+   * spacing of the places to appear at, and how far off the lifeboat has to be.
+   */
+  const MIDWAY = { spacing: 120, clearance: 250 };
   const PLAN_INTERVAL = 0.2;
   const PREDICTION_SECONDS = 8;
   const PATH_SAMPLE = 3;
@@ -321,7 +326,7 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     const isLockSideFree = !belle || ((hasBelleCalled || !belleRoutes) && !belle.isPresent);
     const isLockSide = isLockSideFree && random() < 0.5;
     for (const member of paddlingVisit.members) member.route = paddlingRoutes[isLockSide ? 1 : 0];
-    launchGroup(paddlingVisit.members, 0);
+    launchVisit(paddlingVisit.members);
   });
   let isReverseDue = false;
   let startWaited = 0;
@@ -688,13 +693,16 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     member.model.root.visible = true;
   }
 
-  /** Launch a leader and its followers together, the leader so far along its route, if the lifeboat is far away and nobody can see them appear. */
-  function launchGroup(crew, u) {
+  /**
+   * Launch a leader and its followers together, the leader so far along its route, if the lifeboat is far away and nobody can see them appear.
+   * @returns {boolean} Whether they have been launched.
+   */
+  function launchGroup(crew, u, clearance = SPAWN_CLEARANCE) {
     const leadingLag = Math.max(...crew.map((member) => member.lag));
     const isHidden = crew.every((member) => {
       const { x, z } = probeRoute(member, u + leadingLag - member.lag, 0);
       return (
-        Math.hypot(x - lifeboat.x, z - lifeboat.z) > SPAWN_CLEARANCE &&
+        Math.hypot(x - lifeboat.x, z - lifeboat.z) > clearance &&
         (isFirstUpdate || !isSeen(x, z, member.halfLength + 1)) &&
         members.every(
           (other) =>
@@ -707,6 +715,20 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     for (const member of crew)
       launch(member, u + leadingLag - member.lag, sample(member.route, member.route.speed, u));
     return true;
+  }
+
+  /** Find the part of a visit's route to use while the lifeboat is not near its downstream end, once for each route. */
+  const usualStretch = (route) => (route.usualStretch ??= routes.usualStretch(route));
+
+  /**
+   * Launch craft on a visit from downstream, as near as nobody can see them appear, so that they do not take long to come.
+   * @returns {boolean} Whether they have been launched.
+   */
+  function launchVisit(crew) {
+    const { from } = usualStretch(crew[0].route);
+    for (let u = from; u > 0; u -= MIDWAY.spacing)
+      if (launchGroup(crew, u, MIDWAY.clearance)) return true;
+    return launchGroup(crew, 0);
   }
 
   const frustum = new THREE.Frustum();
@@ -743,7 +765,7 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
    */
   function startFromDownstream() {
     belle.route = belleRoutes.inbound;
-    return launchGroup([belle], 0);
+    return launchVisit([belle]);
   }
 
   /**
@@ -752,7 +774,7 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
    */
   function startBelleVisit(dt) {
     if (!belleRoutes) {
-      launchGroup([belle], 0);
+      launchVisit([belle]);
       return;
     }
     const isLockSideBusy = [paddler, partner].some(
@@ -774,6 +796,18 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     member.dwell += dt;
     const isInView = isSeen(member.x, member.z, member.halfLength + 1);
     if (member.dwell > UNSEEN_DWELL && !isInView) withdraw(member);
+  }
+
+  /**
+   * Tell whether a craft going home from a visit has been out of sight for a while, far from the lifeboat, on the last part of
+   * its route, and so can be taken away without going on to the end.
+   */
+  function hasGoneHome(member, dt) {
+    const { route, x, z, halfLength } = member;
+    if (route.isLoop || member.u < usualStretch(route).to) return false;
+    const isNear = Math.hypot(x - lifeboat.x, z - lifeboat.z) < MIDWAY.clearance;
+    member.dwell = isNear || isSeen(x, z, halfLength + 1) ? 0 : member.dwell + dt;
+    return member.dwell > UNSEEN_DWELL;
   }
 
   /** Back slowly along the route, to break a stand-off between craft or to leave the lock, first moving over where the water behind is narrower. */
@@ -937,7 +971,7 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
 
   /** Move a craft on by one step: lying at its route's end, holding still, backing off or travelling along the route. */
   function advance(member, dt, isLeaving) {
-    if (isLeaving && canSlipAway(member)) {
+    if ((isLeaving && canSlipAway(member)) || hasGoneHome(member, dt)) {
       withdraw(member);
       return;
     }

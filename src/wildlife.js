@@ -1,6 +1,6 @@
 /* Wildlife: swans and ducks that keep out of the lifeboat's way, and a seal that now and then comes up for a look. */
 WeirPool.createWildlife = ({ random = Math.random } = {}) => {
-  const { world, util, riverFlow } = WeirPool;
+  const { world, util, reaches, riverFlow } = WeirPool;
   const { clamp, lerp, smoothstep, wrapAngle } = util;
   const damp = THREE.MathUtils.damp;
   const { swimRoom, wayOffBank, chopAt, isClearWay } = createHabitat();
@@ -18,7 +18,10 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
     { kind: "duck", x: -350, z: -128, counts: [2, 2] },
     { kind: "duck", x: -258, z: -109, counts: [1, 3] },
     { kind: "duck", x: -512, z: -310, counts: [3, 1] },
-  ];
+    { kind: "swan", x: -742, z: -961, counts: [2, 2] },
+    { kind: "duck", x: -712, z: -1120, counts: [2, 2] },
+    { kind: "duck", x: -796, z: -1235, counts: [2, 1] },
+  ].filter(({ x, z }) => reaches.at(x, z));
 
   /**
    * How each kind of bird behaves. Speeds are in metres per second, sizes and distances in metres and times in seconds.
@@ -177,7 +180,8 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
   /** Describe where animals can swim: clear of land, moorings, the slipway and the weir's rough water. */
   function createHabitat() {
     const WEIR_ROOM = 50;
-    const DOWNSTREAM_END = world.DOWNSTREAM_LIMIT + 6;
+    /** Metres short of the lifeboat's limit downstream that animals keep. */
+    const LIMIT_MARGIN = 6;
     const { SLIPWAY, turbulenceField, weir, locks } = world;
     const LOCK_AREA = { minX: -390, maxX: -210, minZ: -272, maxZ: -100 };
 
@@ -203,7 +207,11 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
     /** Metres of water an animal has around a point; zero or less where it cannot swim. */
     function room(x, z) {
       if (isInLock(x, z)) return -1;
-      let metres = Math.min(world.clearance(x, z), z - DOWNSTREAM_END, world.lockPostRoom(x, z));
+      let metres = Math.min(
+        world.clearance(x, z),
+        world.limitRoom(x, z) - LIMIT_MARGIN,
+        world.lockPostRoom(x, z),
+      );
       if (x > -130) metres = Math.min(metres, weirDistance(x, z) - WEIR_ROOM);
       if (Math.hypot(x - SLIPWAY.bottom[0], z - SLIPWAY.bottom[1]) < 45)
         metres = Math.min(metres, slipwayDistance(x, z));

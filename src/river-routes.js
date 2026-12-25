@@ -9,12 +9,13 @@
 /**
  * Create the layout of the reach's routes. Each kind of craft is given as in createRiverTraffic: its size, speeds,
  * turn rate and bank margin decide how far to either side it may move and how fast it may go.
- * @returns {object} The limits MAX_SHIFT, in metres, and SHIFT_SLOPE, in metres across for each metre along, and
+ * @returns {object} The limits MAX_SHIFT, in metres, and SHIFT_SLOPE, in metres across for each metre along;
  *   functions that lay out routes: rowing(name, kind) for laps, paddling(side, kind) for a paddle along one bank,
- *   turning(kind) for a visit up the reach and back, and lock(isInbound, kind) for one that starts or ends in the lock.
+ *   turning(kind) for a visit up the reach and back, and lock(isInbound, kind) for one that starts or ends in the lock;
+ *   and usualStretch(route), which finds the part of a visit's route to use while the lifeboat is not near its downstream end.
  */
 WeirPool.createRiverRoutes = () => {
-  const { world, util } = WeirPool;
+  const { world, util, reaches } = WeirPool;
   const { clamp, lerp, smoothstep, wrapAngle } = util;
 
   /** Furthest that a craft may be from its route in metres, and the most it moves across for each metre along. */
@@ -42,13 +43,17 @@ WeirPool.createRiverRoutes = () => {
     [-694, -950],
     [-712, -985],
   ];
+  /** Where the course through the reaches further down, if there are any, takes over from the line above: at one of its points. */
+  const TAKEOVER_Z = -865;
+  /** Metres past the takeover from which it goes by those reaches' own courses. */
+  const TAKEOVER_RUN = 60;
   const BANK_PROBE_STEP = 0.5;
   /** Route points, about a metre apart, from one measurement of the banks to the next; each covers those around it. */
   const REACH_INTERVAL = 3;
   const HULL_BANK_MARGIN = 0.8;
   const BANK_MARGIN = 1.2;
-  /** Where visiting craft come and go: well past the furthest that the lifeboat can follow them. */
-  const DOWNSTREAM_END_Z = -965;
+  /** Where visiting craft come and go while nobody is near: well past the furthest that can be seen from about the locks. */
+  const USUAL_END_Z = -965;
   const ROWING = {
     eight: { offset: 12, upstreamZ: -215, downstreamZ: -785 },
     scull: { offset: 19.5, upstreamZ: -255, downstreamZ: -705 },
@@ -75,14 +80,43 @@ WeirPool.createRiverRoutes = () => {
   };
 
   const centre = createCentreLine();
+  /** Metres downstream at which visits' routes start and end. */
+  const downstreamEnd = reaches.all().some(({ map }) => map)
+    ? centre.length - 1
+    : distanceDownstream(USUAL_END_Z);
 
-  /** Sample the centre line every metre, with its unit normal towards the right bank looking downstream. */
+  /**
+   * Sample the centre line every metre, on through the reaches further down to where craft come and go. The part about the
+   * locks is sampled by itself, so that nothing added further down can move the courses there.
+   */
   function createCentreLine() {
+    const usual = sampleLine(CENTRE_LINE);
+    const lower = reaches.all().filter(({ map }) => map);
+    if (!lower.length) return usual;
+    const further = [
+      ...lower.flatMap(({ course }) => course),
+      ...lower[lower.length - 1].onward,
+    ].filter(([, z]) => z < TAKEOVER_Z - TAKEOVER_RUN);
+    const takeover = CENTRE_LINE.findIndex(([, z]) => z === TAKEOVER_Z);
+    const onward = sampleLine([...CENTRE_LINE.slice(takeover - 1, takeover + 2), ...further]);
+    return [
+      ...usual.filter(({ z }) => z > TAKEOVER_Z),
+      ...onward.slice(onward.findIndex(({ z }) => z <= TAKEOVER_Z)),
+    ];
+  }
+
+  /**
+   * Sample a smooth curve through some points every metre.
+   * @returns {Array<{x: number, z: number, normalX: number, normalZ: number}>} The samples, each with the unit normal towards the
+   *   right bank looking downstream.
+   */
+  function sampleLine(line) {
     const curve = new THREE.CatmullRomCurve3(
-      CENTRE_LINE.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+      line.map(([x, z]) => new THREE.Vector3(x, 0, z)),
       false,
       "centripetal",
     );
+    curve.arcLengthDivisions = Math.max(curve.arcLengthDivisions, line.length * 10);
     const length = Math.floor(curve.getLength());
     const points = curve.getSpacedPoints(length);
     return points.map(({ x, z }, i) => {
@@ -93,7 +127,7 @@ WeirPool.createRiverRoutes = () => {
     });
   }
 
-  /** Metres downstream along the centre line at which it reaches a map z. */
+  /** Metres downstream along the centre line at which it first reaches a map z. It runs steadily north as far as any z that is asked for. */
   function distanceDownstream(z) {
     const index = centre.findIndex((point) => point.z <= z);
     return index < 0 ? centre.length - 1 : index;
@@ -335,7 +369,7 @@ WeirPool.createRiverRoutes = () => {
     const upOffset = insetOffset(side < 0 ? PADDLING.nearInset : PADDLING.farInset);
     const downOffset = insetOffset(side < 0 ? PADDLING.farInset : PADDLING.nearInset);
     const top = distanceDownstream(PADDLING.upstreamZ);
-    const bottom = distanceDownstream(DOWNSTREAM_END_Z);
+    const bottom = downstreamEnd;
     return createRoute(
       [
         ...lane(bottom, top, upOffset),
@@ -351,7 +385,7 @@ WeirPool.createRiverRoutes = () => {
   function turning(kind) {
     const { z, radius, lane: offset, swing } = BELLE_TURN;
     const top = distanceDownstream(z);
-    const bottom = distanceDownstream(DOWNSTREAM_END_Z);
+    const bottom = downstreamEnd;
     const widen = (side) => (s) => side * lerp(radius, offset, smoothstep(top, top + swing, s));
     return createRoute(
       [
@@ -401,7 +435,7 @@ WeirPool.createRiverRoutes = () => {
     const lined = onAxis(-lineUp);
     const handle = Math.hypot(lined[0] - laneStart[0], lined[1] - laneStart[1]) / 3;
     const approach = [
-      ...lane(distanceDownstream(DOWNSTREAM_END_Z), join + 1, () => n).map(toMap),
+      ...lane(downstreamEnd, join + 1, () => n).map(toMap),
       ...curvePoints(
         laneStart,
         [
@@ -428,7 +462,7 @@ WeirPool.createRiverRoutes = () => {
         route.speed[i],
         Math.sqrt(route.speed[i + 1] ** 2 + kind.acceleration * 2 * route.step),
       );
-    const laneLength = distanceDownstream(DOWNSTREAM_END_Z) - join;
+    const laneLength = downstreamEnd - join;
     route.crossing = isInbound
       ? [laneLength, route.length - route.step - berth]
       : [berth, route.length - laneLength];
@@ -437,5 +471,17 @@ WeirPool.createRiverRoutes = () => {
     return route;
   }
 
-  return { MAX_SHIFT, SHIFT_SLOPE, rowing, paddling, turning, lock };
+  /**
+   * Find the part of a visit's route upstream of where craft usually come and go. The rest is only for when the lifeboat is about there.
+   * @returns {{from: number, to: number}} Where it starts and ends, in metres along the route.
+   */
+  function usualStretch({ count, length, step, z }) {
+    if (downstreamEnd < centre.length - 1) return { from: 0, to: length };
+    let [first, last] = [0, count - 1];
+    while (z[first] < USUAL_END_Z) first++;
+    while (z[last] < USUAL_END_Z) last--;
+    return { from: first * step, to: last < count - 1 ? last * step : length };
+  }
+
+  return { MAX_SHIFT, SHIFT_SLOPE, rowing, paddling, turning, lock, usualStretch };
 };
