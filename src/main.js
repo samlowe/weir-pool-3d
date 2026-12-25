@@ -1,5 +1,6 @@
 /* Sets the scene up, reads the controls and runs the frame loop. */
 (() => {
+  const { riverFlow } = WeirPool;
   const PHYSICS_STEP = 1 / 120;
   const MAX_FRAME = 0.1;
   const LONGEST_SKIP = 600;
@@ -13,6 +14,7 @@
     ArrowRight: "starboard",
     KeyD: "starboard",
   };
+  const SLIDER_KEYS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
   const VIEW_KEYS = [
     "Digit1",
     "Digit2",
@@ -253,6 +255,31 @@
     element("help").setAttribute("aria-expanded", String(!keys.hidden));
   }
 
+  /** Show or hide the slider for the river's flow. */
+  function toggleFlow() {
+    const panel = element("flow-panel");
+    panel.hidden = !panel.hidden;
+    element("flow").setAttribute("aria-expanded", String(!panel.hidden));
+  }
+
+  /** Set the river's flow in cumecs, and show it beside the slider. */
+  function setFlow(cumecs) {
+    riverFlow.setCumecs(cumecs);
+    const reading = `${Math.round(riverFlow.cumecs())} cumecs`;
+    element("cumecs").value = riverFlow.cumecs();
+    element("cumecs").setAttribute("aria-valuetext", reading);
+    element("flow-reading").textContent = reading;
+  }
+
+  /** Attach the slider for the river's flow. Like the menus, it lets go of the arrow keys after it has been dragged. */
+  function bindFlow() {
+    const slider = element("cumecs");
+    slider.max = riverFlow.FLOW.most;
+    slider.addEventListener("input", () => setFlow(slider.valueAsNumber));
+    slider.addEventListener("pointerup", () => slider.blur());
+    setFlow(places.readNumber(options, "flow") ?? riverFlow.FLOW.usual);
+  }
+
   /** Show the selected view in the menu. */
   function refreshView() {
     if (cameras.currentId() === shownView) return;
@@ -265,6 +292,7 @@
     KeyV: () => cameras.cycle(-1),
     KeyP: () => (isAutopilot ? takeHelm() : setAutopilot(true)),
     KeyR: resetBoat,
+    KeyF: toggleFlow,
     KeyM: () => showToggle("sound", audio.toggle(), "M"),
     KeyH: togglePanels,
     Slash: toggleHelp,
@@ -300,11 +328,13 @@
       sky.apply(conditions.find(id));
     });
     element("sky").value = startingCondition.id;
+    bindFlow();
     window.addEventListener("keydown", (event) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const isButton =
         event.target instanceof HTMLButtonElement || event.target instanceof HTMLSelectElement;
       if (isButton && ["Space", "Enter", "ArrowUp", "ArrowDown"].includes(event.code)) return;
+      if (event.target === element("cumecs") && SLIDER_KEYS.includes(event.code)) return;
       const view = cameras.VIEWS[VIEW_KEYS.indexOf(event.code)];
       if (DRIVE_KEYS[event.code]) hold(DRIVE_KEYS[event.code], true);
       else if (event.repeat) return;
@@ -326,6 +356,7 @@
       ["next", "KeyC"],
       ["autopilot", "KeyP"],
       ["sound", "KeyM"],
+      ["flow", "KeyF"],
       ["help", "Slash"],
       ["hide", "KeyH"],
       ["show", "KeyH"],
@@ -444,8 +475,8 @@
       dt,
       boat,
       camera,
-      isFairWeather: sky.isFairWeather(),
-      isSunny: sky.isSunny(),
+      isFairWeather: sky.isFairWeather() && !riverFlow.isStrong(),
+      isSunny: sky.isSunny() && !riverFlow.isStrong(),
     });
     wildlife.update({ time, dt, boat, camera, craft: traffic.craft });
     sky.update(camera, boat, time);

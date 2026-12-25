@@ -113,6 +113,8 @@ WeirPool.createAutopilot = ({
   /** Making straight for the route: the furthest to go and the open water wanted all the way, in metres. */
   const DIRECT = { reach: 40, room: 3.5 };
   const JOIN_AHEAD = 6;
+  /** Leaning into a current: the least speed in m/s to reckon with, so that a slow boat does not turn right across the river. */
+  const LEAN = { leastPace: 3.5 };
   /** Leaving the way out for the route: route points to try, the furthest to cross in metres, and metres that a radian of turning is worth. */
   const JOINING = { points: 40, reach: 50, turnCost: 12 };
 
@@ -260,7 +262,7 @@ WeirPool.createAutopilot = ({
    * @returns {{speed: number, score: number}} The fastest considerate speed, and the merit of the choice.
    */
   function tryAside(near, target) {
-    const pace = Math.max(FORESIGHT.leastPace, boat.speed * 0.75);
+    const pace = Math.max(FORESIGHT.leastPace, boat.headway * 0.75);
     const isImpatient = waitedFor > PATIENCE.squeeze;
     const leastGap = PASSING.leastGap * (isImpatient ? PATIENCE.share : 1);
     const stopShort = STOP_SHORT * (isImpatient ? PATIENCE.share : 1);
@@ -293,7 +295,7 @@ WeirPool.createAutopilot = ({
 
   /** Fastest speed that can still stop short of anyone in the way the boat is really heading, turning as it is now. */
   function speedOnPresentHeading(near) {
-    const pace = Math.max(1.5, boat.speed);
+    const pace = Math.max(1.5, boat.headway);
     const bend = clamp(boat.yawRate / pace, -0.25, 0.25);
     const gapNow = gapAhead(near, boat, boat.heading, 0);
     let { x, z, heading } = boat;
@@ -335,7 +337,7 @@ WeirPool.createAutopilot = ({
     const { slowest, tight, easy, easing, turning, inBend } = OFF_LINE;
     const speedIn = (room) =>
       room >= easy ? topSpeed : slowest + (Math.max(0, room - tight) / (easy - tight)) * topSpeed;
-    const overBow = roomOff(BOW_WATCH.reach + Math.max(0, boat.speed) * BOW_WATCH.seconds);
+    const overBow = roomOff(BOW_WATCH.reach + Math.max(0, boat.headway) * BOW_WATCH.seconds);
     let speed = Math.min(speedIn(roomAt(boat.x, boat.z)), speedIn(overBow + BOW_WATCH.allowance));
     for (let ahead = 1; ahead < 9; ahead++) {
       const { x, z } = besideCourse(ahead, aside);
@@ -403,7 +405,7 @@ WeirPool.createAutopilot = ({
 
   /** Tell whether going on for a moment, ahead (1) or astern (-1), would close on something in a lock. */
   function isLockTight(gear) {
-    const reach = gear * Math.max(0.2, boat.speed * gear) * LOCK_TURN.foresight;
+    const reach = gear * Math.max(0.2, boat.headway * gear) * LOCK_TURN.foresight;
     const next = locks.gapAt({
       x: boat.x + Math.sin(boat.heading) * reach,
       z: boat.z + Math.cos(boat.heading) * reach,
@@ -435,13 +437,13 @@ WeirPool.createAutopilot = ({
   function lockTurnControls() {
     const { gear, side, course } = lockTurn;
     const swing = course === null ? side : clamp(wrapAngle(course - boat.heading) * 2, -1, 1);
-    const shortfall = gear * LOCK_TURN.speed - boat.speed;
+    const shortfall = gear * LOCK_TURN.speed - boat.headway;
     return { throttle: clamp(gear * 0.3 + shortfall, -1, 1), steering: swing * gear };
   }
 
   /** Count how long the boat has been held up by others, and back off for a while if nobody is giving way. */
   function watchForStandOff() {
-    const isHeldUp = isGivingWay && limit < 0.6 && Math.abs(boat.speed) < 0.6;
+    const isHeldUp = isGivingWay && limit < 0.6 && Math.abs(boat.headway) < 0.6;
     waitedFor = isHeldUp ? waitedFor + PLAN_INTERVAL : Math.max(0, waitedFor - PLAN_INTERVAL * 0.5);
     backOffFor = Math.max(0, backOffFor - PLAN_INTERVAL);
     if (waitedFor > PATIENCE.backOff) [backOffFor, waitedFor] = [PATIENCE.backing, 0];
@@ -462,7 +464,7 @@ WeirPool.createAutopilot = ({
       Object.assign(lastProgress, { x: boat.x, z: boat.z });
       attempts = 0;
     }
-    const isHeld = Math.abs(boat.speed) < WEDGED.speed && limit > WEDGED.wanted;
+    const isHeld = Math.abs(boat.headway) < WEDGED.speed && limit > WEDGED.wanted;
     wedgedFor = isHeld ? wedgedFor + PLAN_INTERVAL : 0;
     if (wedgedFor < WEDGED.seconds) return;
     const wasBacking = isBacking || backAwayFor > 0;
@@ -494,16 +496,30 @@ WeirPool.createAutopilot = ({
   /** Ease the line steered towards the distance aside that was chosen. */
   function moveAside(dt) {
     if (aside === wantedAside) return;
-    const step = Math.max(SIDESTEP.crawl, Math.abs(boat.speed) * SIDESTEP.slope) * dt;
+    const step = Math.max(SIDESTEP.crawl, Math.abs(boat.headway) * SIDESTEP.slope) * dt;
     aside = withinBanks(0, aside + clamp(wantedAside - aside, -step, step));
   }
 
-  /** Work out the throttle that holds a speed: wide open well below it, and a touch astern well above. */
+  /** Speed in m/s at which the river carries the boat the way it faces. */
+  const currentAhead = () =>
+    boat.currentX * Math.sin(boat.heading) + boat.currentZ * Math.cos(boat.heading);
+
+  /** Work out the throttle that holds a speed over the ground: wide open well below it, and a touch astern well above. */
   function throttleFor(speed) {
     if (speed >= topSpeed) return 1;
-    const pace = speed / topSpeed;
-    const holding = pace * pace * 0.8 + pace * 0.42;
-    return clamp(holding + (speed - boat.speed) * 0.45, -0.6, 1);
+    const pace = (speed - currentAhead()) / topSpeed;
+    const holding = pace * Math.abs(pace) * 0.8 + pace * 0.42;
+    return clamp(holding + (speed - boat.headway) * 0.45, -0.6, 1);
+  }
+
+  /** Find the heading that makes good a course over the ground towards a point, leaning into any current from the side. */
+  function headingTowards({ x, z }) {
+    const range = Math.hypot(x - boat.x, z - boat.z) || 1e-6;
+    const pace = Math.max(LEAN.leastPace, Math.abs(boat.headway));
+    return Math.atan2(
+      ((x - boat.x) / range) * pace - boat.currentX,
+      ((z - boat.z) / range) * pace - boat.currentZ,
+    );
   }
 
   /** Steer while backing: stern first towards the course from narrow water, otherwise swinging the bow round to it. */
@@ -522,15 +538,15 @@ WeirPool.createAutopilot = ({
     advance();
     plan(dt);
     moveAside(dt);
-    const lookAhead = (wayOut.length ? 4 : 6) + Math.max(0, boat.speed) * 0.62;
+    const lookAhead = (wayOut.length ? 4 : 6) + Math.max(0, boat.headway) * 0.62;
     const target = besideCourse(pointsAhead(Math.round(lookAhead / spacing)), aside);
     const range = Math.hypot(target.x - boat.x, target.z - boat.z);
     const distance = isSettingOff ? Math.min(range, lookAhead + spacing) : range;
-    const error = wrapAngle(Math.atan2(target.x - boat.x, target.z - boat.z) - boat.heading);
+    const error = wrapAngle(headingTowards(target) - boat.heading);
     const wantedRate =
-      (2 * Math.max(3, boat.speed) * Math.sin(clamp(error, -1.5, 1.5))) / Math.max(5, distance);
+      (2 * Math.max(3, boat.headway) * Math.sin(clamp(error, -1.5, 1.5))) / Math.max(5, distance);
     const steering = clamp((wantedRate * 1.12) / turnRate, -1, 1);
-    const backwards = boat.speed > -BACKING.speed ? -1 : 0;
+    const backwards = boat.headway > -BACKING.speed ? -1 : 0;
     if (lockTurn.gear && limit > 0) return lockTurnControls();
     if (backOffFor) return { throttle: backwards, steering: -Math.sign(error) * 0.5 };
     if ((isBacking || backAwayFor) && limit > 0)
@@ -622,7 +638,7 @@ WeirPool.createAutopilot = ({
   function status() {
     if (isGivingWay) return limit < 0.6 ? "waiting" : "giving way";
     if (isSettingOff) return "setting off";
-    return limit < topSpeed || boat.speed < topSpeed * 0.7 ? "picking up speed" : "full speed";
+    return limit < topSpeed || boat.headway < topSpeed * 0.7 ? "picking up speed" : "full speed";
   }
 
   return { controls, follow, join, status, hasGivenUp: () => attempts > WEDGED.attempts };

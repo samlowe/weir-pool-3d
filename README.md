@@ -17,6 +17,7 @@ the panel says when it is giving way.
 | 1 to 9, 0, -, = | Pick a view, in the order of the View menu |
 | Drag, scroll | Orbit the boat and zoom |
 | R | Put the boat back on course |
+| F | Show or hide the river flow slider |
 | M | Sound |
 | Space | Pause |
 | H | Hide the panels |
@@ -42,12 +43,19 @@ river. R, the Autopilot button or another place ends the launch early.
 
 The Conditions menu changes the light and weather: a sunny afternoon, golden hour or overcast.
 
+The river flow button (wavy lines under an arrow) shows a slider for the flow over the weir, from 0 to 600 cumecs (cubic metres
+a second). It starts at 5, as in a dry spell. At the [Kingston gauge](https://environment.data.gov.uk/hydrology/station/8496ce69-482c-406a-a2f0-ac418ef8f099),
+just upstream, about 50 is typical, most years pass 300, and the highest since 1990 was 507. The current runs hardest in midstream and in
+narrows, and is slack behind pontoons and close to the banks, so the bow is swept round as you come out into it: try the JH
+pontoons at 300. The speed shown is over the ground. Above 100 cumecs the rowers, paddleboarders and passenger boat stop going out.
+The water level does not change, and there are no tides yet.
+
 Add `#view=helm` to the address to start in a view (`replay`, `chase`, `helm`, `bow`, `crew`, `waterline`, `trackside`,
 `slipway`, `weir`, `helicopter`, `drone`, `orbit`), `&skip=30` to start 30 seconds into the run, or `&fixed` to stop the resolution
 adapting to your machine.
 
 `sky=overcast` sets the conditions (`afternoon`, `golden-hour`, `overcast`). Anything else gives the usual sunny
-afternoon. Join options with `&`, as in `#sky=golden-hour&place=footbridge`.
+afternoon. `flow=300` sets the river flow in cumecs. Join options with `&`, as in `#sky=golden-hour&place=footbridge`.
 
 The options also work after a `?`, which makes a link to share: `https://weirpool.stream/?place=jh&view=chase` opens at the
 boat handling pontoons in the chase view. If an option is given in both, the one after the `#` is used.
@@ -76,6 +84,7 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 ## Layout
 
 - `src/world.js`: water levels, clearance from banks, weir turbulence
+- `src/river-flow.js`: how the current runs round banks, pontoons and moored boats for a given flow, and how hard the weir pours
 - `src/water.js`, `src/spray.js`, `src/sky.js`: water, wake, foam, spray and light
 - `src/conditions.js`: the settings for each choice in the Conditions menu
 - `src/lifeboat.js`, `src/people.js`: the boat, and the figures used for its crew and the tractor driver

@@ -1,6 +1,6 @@
 /* Wildlife: swans and ducks that keep out of the lifeboat's way, and a seal that now and then comes up for a look. */
 WeirPool.createWildlife = ({ random = Math.random } = {}) => {
-  const { world, util } = WeirPool;
+  const { world, util, riverFlow } = WeirPool;
   const { clamp, lerp, smoothstep, wrapAngle } = util;
   const damp = THREE.MathUtils.damp;
   const { swimRoom, wayOffBank, chopAt, isClearWay } = createHabitat();
@@ -116,7 +116,6 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
   };
 
   /** Share of the surface current that carries things along, matching the lifeboat in dynamics.js. */
-  const CURRENT_SHARE = 0.25;
 
   const models = WeirPool.createWildlifeModels();
   const ripples = models.createRipples();
@@ -225,7 +224,7 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
       const { minX, minZ, cell, columns, rows, values } = turbulenceField;
       const column = clamp(Math.floor((x - minX) / cell), 0, columns - 1);
       const row = clamp(Math.floor((z - minZ) / cell), 0, rows - 1);
-      return values[(row * columns + column) * 4 + 1];
+      return riverFlow.chopAt(x, z, values[(row * columns + column) * 4 + 1]);
     }
 
     /** Test whether a straight line between two points keeps at least so many metres of room. */
@@ -1045,9 +1044,9 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
 
   /** Let the seal drift with the river at the same rate as the lifeboat, unless that would take it on to the bank. */
   function driftSeal() {
-    const { flowX, flowZ } = world.turbulence(seal.x, seal.z);
-    const x = seal.x + flowX * CURRENT_SHARE * now.dt;
-    const z = seal.z + flowZ * CURRENT_SHARE * now.dt;
+    const current = riverFlow.currentAt(seal.x, seal.z);
+    const x = seal.x + current.x * now.dt;
+    const z = seal.z + current.z * now.dt;
     if (swimRoom(x, z) < 1) return;
     seal.x = x;
     seal.z = z;
