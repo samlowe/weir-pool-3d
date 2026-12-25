@@ -123,7 +123,9 @@ WeirPool.eelPieEmbankment = (() => {
     [-464.9, -1697],
   ];
   const isOn = (line, x, z) => distanceToPolyline(x, z, line) < 0.05;
-  const mainlandWalls = [BRIDGE_QUAY, GARDEN_WALL, CLUB_DOCK];
+  /** The part of the Embankment by the Barmy Arms, whose wall is dark with damp. */
+  const DAMP_WALL = EMBANKMENT.slice(4);
+  const mainlandWalls = [BRIDGE_QUAY, DAMP_WALL, GARDEN_WALL, CLUB_DOCK];
   const islandWalls = [WHARF, ROWING_CLUB, HUT_QUAY, SLIP_FOOT, STUDIO_QUAY];
 
   /** Tell whether the mainland's edge is built here, given a point on it. */
@@ -200,6 +202,7 @@ WeirPool.eelPieEmbankment = (() => {
           ]),
         0x9d9a8c,
       ),
+      marinersEntrance.buildWalls(stretchesOf(DAMP_WALL), 0x7b745a),
     ];
   }
 
@@ -484,9 +487,27 @@ WeirPool.eelPieEmbankment = (() => {
     });
   }
 
-  /** Stand the Embankment's black cast-iron lamps, and the posts and two rails along its edge. */
+  const IRON = 0x2a2d2f;
+  /** The lamps that stand among the beds before the Barmy Arms, as [x, z]. */
+  const BED_LAMPS = [
+    [-402, -1799],
+    [-395.2, -1802.4],
+  ];
+
+  /** Build a black cast-iron lamp post with a lantern at its top. */
+  const lampParts = (x, z) => [
+    { geometry: rodBetween([x, GROUND, z], [x, GROUND + 0.9, z], 0.13, 8), color: IRON },
+    { geometry: rodBetween([x, GROUND, z], [x, GROUND + 4.2, z], 0.06, 7), color: IRON },
+    { geometry: boxAt(0.7, 0.05, 0.05, x, GROUND + 3.8, z), color: IRON },
+    {
+      geometry: new THREE.CylinderGeometry(0.24, 0.13, 0.5, 6).translate(x, GROUND + 4.45, z),
+      color: 0xe6e3d2,
+    },
+    { geometry: new THREE.ConeGeometry(0.3, 0.28, 6).translate(x, GROUND + 4.84, z), color: IRON },
+  ];
+
+  /** Stand the Embankment's lamps, and the posts and two rails along its edge. */
   function embankmentParts() {
-    const IRON = 0x2a2d2f;
     const parts = [];
     let untilLamp = 6;
     EMBANKMENT.slice(1).forEach((end, i) => {
@@ -512,22 +533,10 @@ WeirPool.eelPieEmbankment = (() => {
         });
       for (untilLamp -= frame.length; untilLamp < 0 && frame.length > 8; untilLamp += 27) {
         const [x, , z] = frame.at(-0.9, 0, Math.max(0.5, frame.length + untilLamp));
-        parts.push(
-          { geometry: rodBetween([x, GROUND, z], [x, GROUND + 0.9, z], 0.13, 8), color: IRON },
-          { geometry: rodBetween([x, GROUND, z], [x, GROUND + 4.2, z], 0.06, 7), color: IRON },
-          { geometry: boxAt(0.7, 0.05, 0.05, x, GROUND + 3.8, z), color: IRON },
-          {
-            geometry: new THREE.CylinderGeometry(0.24, 0.13, 0.5, 6).translate(x, GROUND + 4.45, z),
-            color: 0xe6e3d2,
-          },
-          {
-            geometry: new THREE.ConeGeometry(0.3, 0.28, 6).translate(x, GROUND + 4.84, z),
-            color: IRON,
-          },
-        );
+        parts.push(...lampParts(x, z));
       }
     });
-    return parts;
+    return [...parts, ...BED_LAMPS.flatMap(([x, z]) => lampParts(x, z))];
   }
 
   /** Build the made-up pontoon before the Richmond Yacht Club, and the long sloping gangway of the Twickenham one. */
@@ -546,6 +555,93 @@ WeirPool.eelPieEmbankment = (() => {
     ];
   }
 
+  /** Ground that nothing grows on by itself: the White Swan's terrace and shore, and the white house by the lane next to it. */
+  const BUILT_OVER = [
+    [
+      [-104.6, -1878],
+      [-104.6, -1860.6],
+      [-78, -1860.6],
+      [-78, -1872.4],
+      [-88.8, -1872.4],
+      [-88.8, -1878],
+    ],
+    [
+      [-121, -1891],
+      [-109, -1891],
+      [-109, -1904],
+      [-121, -1904],
+    ],
+  ];
+
+  /** Build the small inflatable drawn up before the White Swan: grey tubes with blue ends, a floor and an outboard. */
+  function inflatableParts({ x, z, angle, length }) {
+    const [GREY, BLUE, half, radius] = [0xc4c8ca, 0x31538f, 0.55, 0.23];
+    const [bow, stern, middle] = [length / 2, -length / 2, length * 0.1];
+    const tube = (from, to, color, end = radius) => ({
+      geometry: rodBetween(from, to, radius, 9, end),
+      color,
+    });
+    return [
+      ...[-half, half].flatMap((side) => [
+        tube([side, 0.3, -middle], [side, 0.3, bow - 0.7], GREY),
+        tube([side, 0.3, stern], [side, 0.3, -middle], BLUE),
+        tube([side, 0.3, bow - 0.75], [side * 0.15, 0.42, bow], GREY, 0.2),
+      ]),
+      { geometry: boxAt(1, 0.06, length - 0.8, 0, 0.2, -0.2), color: 0x7f8486 },
+      { geometry: boxAt(1, 0.42, 0.08, 0, 0.36, stern + 0.35), color: 0x5b6063 },
+      { geometry: boxAt(0.26, 0.42, 0.36, 0, 0.78, stern + 0.15), color: 0x23262a },
+    ].map(({ geometry, color }) => ({
+      geometry: geometry.rotateX(-0.05).rotateY(angle).translate(x, 0.2, z),
+      color,
+    }));
+  }
+
+  /** Lay up the two small boats before the White Swan, and float the orange buoy off it. */
+  function swanShoreParts() {
+    const { tender, inflatable, buoy } = eelPieMoorings.SWAN_SHORE;
+    const { x, z, radius } = buoy;
+    return [
+      ...WeirPool.houseboats
+        .partsOf({ kind: "dinghy", length: tender.length, color: 0xe6e2d6, roof: 0xb98a63 })
+        .map(({ geometry, color }) => ({
+          geometry: geometry.rotateY(tender.angle).translate(tender.x, 0.42, tender.z),
+          color,
+        })),
+      ...inflatableParts(inflatable),
+      { geometry: new THREE.SphereGeometry(radius, 18, 12).translate(x, 0.3, z), color: 0xee8420 },
+      {
+        geometry: rodBetween([x - 0.5, 0.05, z + 0.55], [x + 0.5, 0.05, z + 0.55], 0.13, 8),
+        color: 0x31538f,
+      },
+    ];
+  }
+
+  /** Moor the low flat workboat before the Barmy Arms: grey sides, a red edge, a deck and an outboard tipped up at its stern. */
+  function puntParts() {
+    const { x, z, angle, length } = eelPieMoorings.BARMY_PUNT;
+    const [RIM, HULL, width] = [0xa32a2c, 0x59606a, 1.5];
+    const stern = -length / 2;
+    return [
+      { geometry: boxAt(width, 0.4, length, 0, 0.12, 0), color: HULL },
+      { geometry: boxAt(width - 0.24, 0.04, length - 0.3, 0, 0.33, 0), color: 0x77736a },
+      ...[-1, 1].flatMap((side) => [
+        {
+          geometry: boxAt(0.12, 0.16, length, side * (width / 2 - 0.05), 0.38, 0),
+          color: RIM,
+        },
+        { geometry: boxAt(width, 0.16, 0.12, 0, 0.38, side * (length / 2 - 0.05)), color: RIM },
+      ]),
+      { geometry: boxAt(0.3, 0.32, 0.5, 0, 0.86, stern - 0.1), color: 0xe4e6e6 },
+      {
+        geometry: rodBetween([0, 0.75, stern - 0.15], [0, 0.3, stern - 0.55], 0.08, 6),
+        color: 0xc9cdcf,
+      },
+    ].map(({ geometry, color }) => ({
+      geometry: geometry.rotateY(angle).translate(x, 0, z),
+      color,
+    }));
+  }
+
   /** List all that is built here as parts to merge. */
   const listParts = () => [
     ...bridgeParts(),
@@ -556,11 +652,14 @@ WeirPool.eelPieEmbankment = (() => {
     ...balustradeParts(),
     ...embankmentParts(),
     ...clubPontoonParts(),
+    ...swanShoreParts(),
+    ...puntParts(),
   ];
 
   return {
     EMBANKMENT,
     GARDEN_WALL,
+    BUILT_OVER,
     groundCuts,
     isMainlandBuilt,
     isIslandBuilt,
@@ -588,6 +687,10 @@ WeirPool.addEelPieFrontage = (kit) => {
     addMass,
     addOpening,
     addRailing,
+    addBar,
+    addBrace,
+    crownOf,
+    addVault,
   } = kit;
   const onMap = createFrame([0, 0], [1, 0]);
   const rail = (line, color) =>
@@ -598,9 +701,10 @@ WeirPool.addEelPieFrontage = (kit) => {
       color,
     );
 
-  /** Build the six-sided summerhouse, pale yellow with white frames and a pointed roof. */
+  /** Build the six-sided summerhouse, pale yellow with white frames, on a cross-braced base and under a pale pointed roof. */
   function addSummerhouse() {
     const frame = createFrame([-406.9, -1740.9], [-0.9, 0.44]);
+    const [sill, eaves, BRACES] = [1, 2.55, 0x6b4a35];
     const cornerAt = (i, radius) => {
       const angle = ((i + 0.5) / 6) * Math.PI * 2;
       return [Math.cos(angle) * radius, Math.sin(angle) * radius];
@@ -611,32 +715,59 @@ WeirPool.addEelPieFrontage = (kit) => {
       const face = [
         [0, 0],
         [wall.length, 0],
-        [wall.length, 2.3],
-        [0, 2.3],
+        [wall.length, eaves],
+        [0, eaves],
       ];
       clad(wall, face, surfaces.timber, 0xe9d98c);
-      addOpening(wall, "casement", [0.2, 0.85, wall.length - 0.4, 1.2]);
+      addOpening(wall, "dormer", [wall.length / 2 - 0.4, 1.2, 0.8, 0.95]);
+      for (const y of [0.08, sill])
+        addBar(wall, [0, wall.length], [y - 0.05, y + 0.05], [0, 0.06], BRACES);
+      const bay = wall.length / 2;
+      for (const s of [0, bay]) {
+        addBrace(wall, [s, 0.1], [s + bay, sill], BRACES, 0.08);
+        addBrace(wall, [s, sill], [s + bay, 0.1], BRACES, 0.08);
+      }
       const [[u0, v0], [u1, v1]] = [cornerAt(i, 1.85), cornerAt(i + 1, 1.85)];
       addPanel(
         surfaces.roof,
-        [frame.at(u0, 2.25, v0), frame.at(u1, 2.25, v1), frame.at(0, 3.7, 0)],
+        [frame.at(u0, eaves - 0.05, v0), frame.at(u1, eaves - 0.05, v1), frame.at(0, 3.75, 0)],
         [
           [0, 0],
           [1.8, 0],
           [0.9, 2],
         ],
-        0x7d6a5b,
+        0xa3abb3,
       );
     }
+  }
+
+  /** Build the dark red hut, end on to the river, under a rounded roof with a pale scalloped edge. */
+  function addHut() {
+    const frame = createFrame([-399.4, -1744.2], [-0.9, 0.44]);
+    const [middle, half, spring, rise] = [2.4, 1.25, 1.65, 0.85];
+    const [front, back] = [0.4, 4.4];
+    const RED = 0x6d2b2b;
+    addMass(
+      frame,
+      [middle - half, middle + half, front, back],
+      [0.25, spring],
+      surfaces.timber,
+      RED,
+    );
+    const wall = createWall(frame, [0, front], [2 * middle, front]);
+    const crown = crownOf(middle, spring, half, rise);
+    clad(wall, crown, surfaces.timber, RED);
+    clad(createWall(frame, [2 * middle, back], [0, back]), crown, surfaces.timber, RED);
+    const roof = crownOf(middle, spring - 0.05, half + 0.15, rise + 0.15);
+    addVault(frame, roof, [front - 0.3, back + 0.2], surfaces.plain, 0x6f787c);
+    roof.slice(1).forEach(([s, y], i) => addBrace(wall, roof[i], [s, y - 0.03], 0xd9d6cc, 0.12));
+    addOpening(wall, "dormer", [middle - 0.35, 1.2, 0.7, 0.75]);
   }
 
   addSummerhouse();
   const quay = createFrame([-403.3, -1745.3], [-0.9, 0.44]);
   addMass(quay, [-0.05, 0.05, -0.05, 0.05], [0, 7.4], surfaces.plain, COLOR.white);
-  const hut = createFrame([-399.4, -1744.2], [-0.9, 0.44]);
-  addMass(hut, [0, 4.6, 0.4, 2.7], [0.3, 2.5], surfaces.timber, 0x6d2b2b, 0x55534e);
-  addOpening(createWall(hut, [0, 0.4], [4.6, 0.4]), "casement", [0.6, 1.1, 1.3, 0.9]);
-  addOpening(createWall(hut, [0, 0.4], [4.6, 0.4]), "casement", [2.7, 1.1, 1.3, 0.9]);
+  addHut();
   rail(
     [
       [-286, -1777.9],

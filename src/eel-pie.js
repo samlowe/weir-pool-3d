@@ -27,8 +27,6 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
       landmark: undefined,
       hasBalconies: false,
     },
-    586607946: { levels: 2, isOld: true, isRendered: true, hasBalconies: false },
-    855330211: { levels: 2, isOld: true, isRendered: true, hasBalconies: false },
     630613719: { levels: 3, isOld: true, isRendered: false, hasBalconies: false },
     392359872: { levels: 3, isRendered: false },
     392359875: { levels: 3, isRendered: false },
@@ -79,6 +77,17 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
     [-215, -1723],
     [-225, -1716],
     [-236, -1709],
+  ];
+
+  /** The road and parking between the Embankment's beds and the Barmy Arms with its neighbours. */
+  const PUB_FORECOURT = [
+    [-428.1, -1788.4],
+    [-390.3, -1806.8],
+    [-397.6, -1823.1],
+    [-405.7, -1826],
+    [-415.3, -1818.1],
+    [-425.9, -1821.8],
+    [-437.8, -1811.1],
   ];
 
   /** Tell whether a point is on the Twickenham side of the main channel, which runs past the Ham side of the island. */
@@ -142,6 +151,7 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
   const describeCover = ({ area }) => [
     area(ISLAND, "#6f7c48"),
     area(EMBANKMENT_PAVING, "#a29d92"),
+    area(PUB_FORECOURT, "#7d7a73"),
     area(YORK_HOUSE_GARDENS, "#6f8a42"),
     area(YARD, "#938e84"),
     area(CLUB_HARD, "#989387"),
@@ -168,19 +178,8 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
     ["ash", -211, -1729, 14],
     ["ash", -241, -1727, 15],
     ["oak", -212, -1741, 16],
-    ["pine", -186, -1872, 19],
-    ["pine", -186, -1872, 15],
-    ["pine", -186.4, -1871.6, 11],
-    ["pine", -186, -1872, 7.5],
-    ["pine", -191.4, -1875, 17],
-    ["pine", -191.4, -1875, 12.5],
-    ["pine", -191.4, -1875, 8.5],
-    ["pine", -180.4, -1877, 16],
-    ["pine", -180.4, -1877, 11],
-    ["pine", -180.4, -1877, 7],
-    ["pine", -159, -1886, 17],
-    ["pine", -159, -1886, 13],
-    ["pine", -159, -1886, 9],
+    ["cedar", -187.5, -1874, 20.5, 19],
+    ["cedar", -159, -1886, 17.5, 9.5],
     ["ash", -176, -1876, 12],
     ["willow", -148.6, -1864.6, 7.5],
     ["willow", -141.4, -1866.5, 10],
@@ -193,11 +192,12 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
     ["oak", 28, -1862, 15],
     ["oak", -26, -1858, 14],
     ["ash", 6, -1868, 14],
-  ].map(([species, x, z, height]) => ({
+  ].map(([species, x, z, height, breadth]) => ({
     species,
     x,
     z,
     height,
+    breadth,
     y: LEVELS.ground,
     staysGreen: true,
   }));
@@ -222,7 +222,35 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
     [-503, -1650],
   ];
 
-  /** List the bushes that hang thickly over the water there, and on the island below the bridge. */
+  /**
+   * The trees and bushes about the two pubs, after photographs: the big ones by the White Swan's slipway, two on its terrace, next
+   * door's, and the slim young ones on the Embankment before the Barmy Arms.
+   */
+  const PUB_PLANTS = [
+    ["willow", -107.8, -1865, 11, 10],
+    ["ash", -112, -1873.5, 18, 14],
+    ["oak", -108, -1871.5, 12, 9],
+    ["ash", -98.4, -1873.6, 3.6, 2.4],
+    ["ash", -90, -1873, 3.4, 2.2],
+    ["oak", -87.2, -1888.5, 7, 6.5],
+    ["ash", -83, -1887.5, 4.6, 4.6],
+    ["oak", -74.5, -1889, 4.4, 4],
+    ["ash", -414.1, -1793.1, 6.4, 2.8],
+    ["ash", -405.4, -1797.4, 6.2, 2.6],
+    ["ash", -400.3, -1799.8, 7.6, 1.9],
+    ["ash", -391.7, -1804, 6.4, 2.8],
+  ].map(([species, x, z, height, breadth]) => ({
+    species,
+    x,
+    z,
+    height,
+    breadth,
+    y: LEVELS.ground,
+    staysGreen: true,
+  }));
+  for (const outline of eelPieEmbankment.BUILT_OVER) planting.buildOver(outline);
+
+  /** List the bushes that hang thickly over the water there and on the island below the bridge, and what grows about the pubs. */
   function listOvergrowth() {
     const random = util.seededRandom(1744);
     return [
@@ -230,7 +258,9 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
       [LOW_BANK, { every: 0.7, aside: [-0.3, 0.9], foot: [0.2, 0.7], height: [1, 1.6] }],
       [CLIMBERS, { every: 0.3, aside: [-0.7, 0.5], foot: [1.7, 2.9], height: [1.1, 1.9] }],
       [STUDIO_BANK, { every: 0.8, aside: [-0.6, 2.2], foot: [1.6, 2.4], height: [1.2, 2.4] }],
-    ].flatMap(([line, row]) => planting.plantRow(line, random, { species: "shrub", ...row }));
+    ]
+      .flatMap(([line, row]) => planting.plantRow(line, random, { species: "shrub", ...row }))
+      .concat(PUB_PLANTS);
   }
 
   /** Build the mapped pontoons and gangways, but for the Twickenham Yacht Club's, whose own is longer. */

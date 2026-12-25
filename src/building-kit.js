@@ -268,7 +268,7 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
 
   /**
    * Raise one range, white unless told otherwise, with a steep tiled roof, its gable end facing front with bargeboards, black
-   * unless told otherwise.
+   * unless told otherwise. If isOpenInFront, its front wall is left out for the caller to build.
    */
   function addGabledRange(
     frame,
@@ -283,13 +283,16 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
       color = COLOR.white,
       roof = COLOR.tile,
       trim = COLOR.black,
+      isOpenInFront = false,
     },
   ) {
     const rect = [from, from + width, front, depth];
-    const { front: gable, back } = wallsOf(frame, rect);
-    addMass(frame, rect, [0, eaves], surface, color);
+    const { front: gable, right, back, left } = wallsOf(frame, rect);
+    if (isOpenInFront)
+      for (const wall of [right, back, left]) cladStrip(wall, [0, eaves], surface, color);
+    else addMass(frame, rect, [0, eaves], surface, color);
     const half = width / 2;
-    for (const wall of [gable, back])
+    for (const wall of isOpenInFront ? [back] : [gable, back])
       clad(
         wall,
         [
@@ -474,6 +477,120 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
     return [[middle - radius, foot], [middle + radius, foot], ...crown];
   }
 
+  /**
+   * List points along the crown of an arch that is part of a circle, from right to left.
+   * @param {number} middle Metres along the wall to its middle.
+   * @param {number} spring Height that it springs from.
+   * @param {number} half Half its width.
+   * @param {number} rise How far its top is above the spring, up to half the width.
+   * @returns {number[][]} Points as [along, height] pairs.
+   */
+  function crownOf(middle, spring, half, rise) {
+    const radius = (half ** 2 + rise ** 2) / (2 * rise);
+    const spread = Math.asin(Math.min(1, half / radius));
+    return Array.from({ length: 11 }, (_, i) => {
+      const angle = spread * (1 - i / 5);
+      return [middle + Math.sin(angle) * radius, spring + rise - radius + Math.cos(angle) * radius];
+    });
+  }
+
+  /** Run a curved roof or ceiling inland between two depths, over a crown of [across, height] points. */
+  function addVault(frame, crown, [v0, v1], surface, color) {
+    crown.slice(1).forEach(([u1, y1], i) => {
+      const [u0, y0] = crown[i];
+      addPanel(
+        surface,
+        [frame.at(u0, y0, v0), frame.at(u0, y0, v1), frame.at(u1, y1, v1), frame.at(u1, y1, v0)],
+        [
+          [0, 0],
+          [v1 - v0, 0],
+          [v1 - v0, 0.4],
+          [0, 0.4],
+        ],
+        color,
+      );
+    });
+  }
+
+  /** Glaze an opening, by its left edge, foot, width and height, in so many tall panes between pale frames. */
+  function addTallPanes(wall, [from, bottom, width, height], panes, color = COLOR.white) {
+    const [top, bar] = [bottom + height, 0.045];
+    addOpening(wall, "glazing", [from, bottom, width, height], 0.03);
+    for (let i = 0; i <= panes; i++) {
+      const s = from + (width * i) / panes;
+      addBar(wall, [s - bar, s + bar], [bottom, top], [0.02, 0.09], color);
+    }
+    for (const y of [bottom, top])
+      addBar(wall, [from - bar, from + width + bar], [y - bar, y + bar], [0.02, 0.1], color);
+  }
+
+  /** Clad a rectangle on a wall, by its left edge, foot, width and height. */
+  const addPatch = (wall, [from, foot, width, height], surface, color, out = 0) =>
+    clad(
+      wall,
+      [
+        [from, foot],
+        [from + width, foot],
+        [from + width, foot + height],
+        [from, foot + height],
+      ],
+      surface,
+      color,
+      out,
+    );
+
+  /** Raise a brick chimney with a cap, and so many pots standing in a row on it. */
+  function addChimney(
+    frame,
+    [u0, u1, v0, v1],
+    [low, high],
+    { pots, color, potColor, surface = surfaces.brick },
+  ) {
+    const [lip, half] = [0.08, 0.14];
+    addMass(frame, [u0, u1, v0, v1], [low, high], surface, color);
+    const cap = [u0 - lip, u1 + lip, v0 - lip, v1 + lip];
+    addMass(frame, cap, [high - 0.3, high - 0.12], surface, color);
+    for (let i = 0; i < pots; i++) {
+      const [u, v] = [(u0 + u1) / 2, v0 + ((i + 0.5) / pots) * (v1 - v0)];
+      const pot = [u - half, u + half, v - half, v + half];
+      addMass(frame, pot, [high, high + 0.6], surfaces.plain, potColor);
+    }
+  }
+
+  /** Put up a parasol of eight panels at a [u, v] place. */
+  function addParasol(frame, [u, v], color) {
+    const [rim, crown, radius] = [2.15, 2.75, 1.45];
+    const pole = [u - 0.03, u + 0.03, v - 0.03, v + 0.03];
+    addMass(frame, pole, [0.05, crown], surfaces.plain, 0x2f3331);
+    const cornerAt = (i) => {
+      const angle = (i / 8) * Math.PI * 2;
+      return frame.at(u + Math.cos(angle) * radius, rim, v + Math.sin(angle) * radius);
+    };
+    const uvs = [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+    ];
+    for (let i = 0; i < 8; i++)
+      addPanel(surfaces.plain, [cornerAt(i), cornerAt(i + 1), frame.at(u, crown, v)], uvs, color);
+  }
+
+  /** Set out a picnic table with its two benches, by the [u, v] of its middle. */
+  function addPicnicTable(frame, [u, v], color) {
+    for (const [away, half, top] of [
+      [0, 0.35, 0.77],
+      [-0.7, 0.13, 0.46],
+      [0.7, 0.13, 0.46],
+    ])
+      addMass(
+        frame,
+        [u - 0.75, u + 0.75, v + away - half, v + away + half],
+        [top - 0.07, top],
+        surfaces.timber,
+        color,
+      );
+  }
+
   /** Clad a whole wall from one height to another. */
   const cladStrip = (wall, [low, high], surface, color, out = 0) =>
     clad(
@@ -489,8 +606,8 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
       out,
     );
 
-  /** Lay a rooflight on a slope, by its middle and the angle that the roof climbs at across the frame. */
-  function addRooflight(frame, [u, y, v], tilt) {
+  /** Lay a rooflight on a slope, by its middle, the angle that the roof climbs at across the frame and the colour of its glass. */
+  function addRooflight(frame, [u, y, v], tilt, color = 0x8b9a94) {
     const [half, rise] = [0.7, 0.7 * Math.tan(tilt)];
     const corners = [
       [u - half, y - rise, v - 0.45],
@@ -502,7 +619,7 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
       surfaces.plain,
       corners.map((corner) => frame.at(...corner)),
       corners.map(([across, , along]) => [across, along]),
-      0x8b9a94,
+      color,
     );
   }
 
@@ -537,7 +654,7 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
   }
 
   /**
-   * Fix a name board to a wall.
+   * Fix a name board to a wall, with letters as large as fit without squeezing them.
    * @param {object} wall From createWall.
    * @param {number[]} place Its left edge, foot, width and height in metres.
    * @param {string} text What it says, a line for each row.
@@ -546,22 +663,24 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
    */
   function addSign(wall, [from, bottom, width, height], text, { board, ink, font }) {
     const lines = text.split("\n");
-    const map = canvasTexture(512, 64 * lines.length, (context, w, h) => {
-      const size = h / lines.length;
+    const across = height * 4 > width ? 512 : 1024;
+    const down = Math.round((across * height) / width);
+    const map = canvasTexture(across, down, (context, w, h) => {
+      const setSize = (size) => (context.font = font.replace("SIZE", `${size}px`));
+      const largest = (h / lines.length) * 0.72;
       context.fillStyle = board;
       context.fillRect(0, 0, w, h);
+      setSize(largest);
+      const widest = Math.max(...lines.map((line) => context.measureText(line).width));
+      const size = largest * Math.min(1, (w * 0.9) / widest);
+      setSize(size);
       context.fillStyle = ink;
-      context.font = font.replace("SIZE", `${size * 0.72}px`);
       context.textAlign = "center";
       context.textBaseline = "middle";
-      lines.forEach((line, i) => {
-        const stretch = Math.min(
-          (w * 0.94) / context.measureText(line).width,
-          (w / h / width) * height,
-        );
-        context.setTransform(stretch, 0, 0, 1, w / 2, size * (i + 0.54));
-        context.fillText(line, 0, 0);
-      });
+      const spacing = Math.min(h / lines.length, size * 1.6);
+      lines.forEach((line, i) =>
+        context.fillText(line, w / 2, h / 2 + (i - (lines.length - 1) / 2) * spacing + size * 0.04),
+      );
     });
     const surface = createSurface();
     addPanel(
@@ -848,6 +967,13 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
     addTopiary,
     addBrace,
     archOf,
+    crownOf,
+    addVault,
+    addTallPanes,
+    addPatch,
+    addChimney,
+    addParasol,
+    addPicnicTable,
     cladStrip,
     addRooflight,
     addSheetRoof,

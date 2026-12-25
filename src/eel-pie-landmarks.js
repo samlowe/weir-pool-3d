@@ -5,6 +5,8 @@ WeirPool.eelPieLandmarks = (() => {
   const IDS = [
     ...WeirPool.EEL_PIE_BOATHOUSE_IDS,
     ...WeirPool.EEL_PIE_CLUB_IDS,
+    ...WeirPool.EEL_PIE_SWAN_IDS,
+    ...WeirPool.EEL_PIE_BARMY_ARMS_IDS,
     ...WeirPool.EEL_PIE_WHARF_IDS,
   ];
   /** Colours of the island's boarded chalets: the pastels that the council's appraisal of the conservation area describes. */
@@ -77,6 +79,8 @@ WeirPool.eelPieLandmarks = (() => {
     const kit = WeirPool.createBuildingKit({ name: "eel-pie-landmarks", seed: 1957 });
     WeirPool.addEelPieBoathouses(kit);
     WeirPool.addEelPieClubs(kit);
+    WeirPool.addEelPieSwan(kit);
+    WeirPool.addEelPieBarmyArms(kit);
     WeirPool.addEelPieWharf(kit);
     for (const { points } of chalets) addChalet(kit, points, kit.pick(CHALET_COLORS));
     WeirPool.addEelPieFrontage(kit);

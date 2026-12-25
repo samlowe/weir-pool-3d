@@ -198,6 +198,7 @@ WeirPool.eelPieMoorings = (() => {
     [-242.6, -1809.6],
     [-268, -1798.4],
     [-70.6, -1847.4],
+    [-392.9, -1793.5],
   ];
 
   /** The steps before the rowing club: where they start by the water, the way along them, and [along, out] corners of what is there. */
@@ -229,6 +230,21 @@ WeirPool.eelPieMoorings = (() => {
     [-167, -1862],
   ];
 
+  /** What lies before the White Swan: a tender and an inflatable drawn up on the gravel, and a mooring buoy off its slipway. */
+  const SWAN_SHORE = {
+    tender: { x: -92.2, z: -1865.1, angle: Math.PI / 2 + 0.08, length: 3.7 },
+    inflatable: { x: -87.4, z: -1865.7, angle: Math.PI / 2 - 0.12, length: 3.3 },
+    buoy: { x: -106, z: -1854, radius: 0.6 },
+  };
+  /** The flat workboat at the Embankment's wall before the Barmy Arms, with its bow upstream. */
+  const BARMY_PUNT = { x: -402.5, z: -1788.2, angle: Math.atan2(-0.899, 0.438), length: 5 };
+  const pubOutlines = [
+    outlineOf(BARMY_PUNT, 0.85),
+    outlineOf(SWAN_SHORE.tender, 0.7),
+    outlineOf(SWAN_SHORE.inflatable, 0.8),
+    outlineOf({ ...SWAN_SHORE.buoy, angle: 0, length: 1.2 }, 0.6),
+  ];
+
   /** The water that each boat takes up, as [x, z] corners. */
   const outlines = [
     ...outlinesOf(cruisers, houseboats),
@@ -239,7 +255,7 @@ WeirPool.eelPieMoorings = (() => {
   function draw({ context, trace }) {
     const piles = PILES.map(([x, z]) => outlineOf({ x, z, angle: 0, length: 0.5 }, 0.25));
     context.fillStyle = context.strokeStyle = "#000";
-    for (const outline of [...outlines, ...piles, stepsOutline, CLUB_DOCK]) {
+    for (const outline of [...outlines, ...piles, ...pubOutlines, stepsOutline, CLUB_DOCK]) {
       trace(outline);
       context.fill();
     }
@@ -256,6 +272,8 @@ WeirPool.eelPieMoorings = (() => {
     PONTOON_HALF,
     PILES,
     ROWING_STEPS,
+    SWAN_SHORE,
+    BARMY_PUNT,
     cruisers,
     houseboats,
     dinghies,

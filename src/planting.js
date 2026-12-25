@@ -1,6 +1,6 @@
 /*
  * Trees, shrubs and reeds: what they look like, where they grow, and planting them. A plant is an object with its species, x, y
- * and z. If it is planted by hand it may also have a height in metres, and staysGreen to keep it from turning yellow.
+ * and z. If it is planted by hand it may also have a height and breadth in metres, and staysGreen to keep it from turning yellow.
  *
  * Everything here that is left to chance takes its random numbers from the caller, and which ones it takes depends on the order of
  * the calls. Give each reach a stream of its own, so that changing one never reshuffles another.
@@ -141,11 +141,12 @@ WeirPool.planting = (() => {
   /**
    * Scatter leaf cards through a crown one unit tall.
    * @param {() => number} chance Random numbers from 0 to 1.
-   * @param {object} shape Card count and size, crown centre height, horizontal and vertical radius, and lumpiness of the outline.
+   * @param {object} shape Card count and size, crown centre height, horizontal and vertical radius, lumpiness of the outline, and
+   *   how much narrower it is at the top than at the foot (taper, from 0 to 1).
    */
   function crownParts(
     chance,
-    { cards, size, centre, radius, tall, lumps = 0.25, tile = TILE.leaves, seed = 0 },
+    { cards, size, centre, radius, tall, lumps = 0.25, tile = TILE.leaves, seed = 0, taper = 0 },
   ) {
     const parts = [];
     for (let i = 0; i < cards; i++) {
@@ -154,10 +155,11 @@ WeirPool.planting = (() => {
       const angle = i * 2.39996;
       const bump = Math.sin(angle * 2 + seed + up * 3) * Math.cos(up * 5 + angle * 3 + seed * 2);
       const reach = (0.62 + chance() * 0.38) * (1 + bump * lumps);
+      const breadth = radius * (1 - (taper * (up + 1)) / 2);
       const position = new THREE.Vector3(
-        Math.cos(angle) * ring * radius * reach,
+        Math.cos(angle) * ring * breadth * reach,
         centre + up * tall * reach,
-        Math.sin(angle) * ring * radius * reach,
+        Math.sin(angle) * ring * breadth * reach,
       );
       const normal = new THREE.Vector3(
         Math.cos(angle) * ring,
@@ -395,6 +397,26 @@ WeirPool.planting = (() => {
         saturation: 0.4,
         lightness: [0.27, 0.4],
       },
+      cedar: {
+        model: model(
+          crownParts(util.seededRandom(1907), {
+            cards: 190,
+            size: 0.2,
+            centre: 0.5,
+            radius: 0.52,
+            tall: 0.52,
+            lumps: 0.22,
+            tile: TILE.twigs,
+            seed: 5,
+            taper: 0.5,
+          }),
+          trunkParts([[[0, -0.03, 0], [0, 0.8, 0], 0.035, 0.012]]),
+        ),
+        height: [16, 20],
+        hue: [0.3, 0.33],
+        saturation: 0.24,
+        lightness: [0.13, 0.15],
+      },
       reeds: {
         model: model(reedParts(chance)),
         height: [1.1, 2],
@@ -404,6 +426,17 @@ WeirPool.planting = (() => {
       },
     };
   }
+
+  /** Outlines of ground that has been built over by hand, as [x, z] pairs. */
+  const builtOver = [];
+  /**
+   * Leave out the plants that would grow by themselves in an area. Chance is drawn on as if they had, so the rest stay as they are.
+   * @param {number[][]} outline The area, as [x, z] pairs.
+   */
+  const buildOver = (outline) => builtOver.push(outline);
+  /** Tell whether a plant that was not planted by hand would be in such an area. */
+  const isBuiltOver = ({ x, z, height }) =>
+    height === undefined && builtOver.some((outline) => util.pointInPolygon(x, z, outline));
 
   /** Create the material that all plants share. */
   function createFoliage(chance) {
@@ -680,7 +713,7 @@ WeirPool.planting = (() => {
       let planted = 0;
       for (const plant of members) {
         const height = plant.height ?? lerp(...kind.height, chance());
-        const girth = height * (0.85 + chance() * 0.35);
+        const girth = (plant.breadth ?? height) * (0.85 + chance() * 0.35);
         const spin = chance() * Math.PI * 2;
         const isTurning = chance() < 0.025 && !plant.staysGreen;
         color.setHSL(
@@ -688,7 +721,7 @@ WeirPool.planting = (() => {
           kind.saturation,
           lerp(...kind.lightness, chance()),
         );
-        if (isCleared(plant, girth)) continue;
+        if (isCleared(plant, girth) || isBuiltOver(plant)) continue;
         turn.setFromAxisAngle(up, spin);
         mesh.setMatrixAt(
           planted,
@@ -736,6 +769,7 @@ WeirPool.planting = (() => {
   return {
     createFoliage,
     createSpecies,
+    buildOver,
     createPlantingMap,
     placeTrees,
     placeTreesAlong,

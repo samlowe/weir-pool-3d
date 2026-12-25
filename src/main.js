@@ -106,6 +106,7 @@
     wildlife.group,
     slipway.group,
   ]);
+  const fixedScenery = [structures.group];
   for (const createScenery of [
     WeirPool.createFerryRoad,
     WeirPool.createFerrySlipway,
@@ -122,10 +123,13 @@
     WeirPool.createLandscape,
     WeirPool.createObelisk,
     ...(WeirPool.createRadnor ? [WeirPool.createRadnor] : []),
-  ])
-    addToScene([createScenery()]);
+  ]) {
+    const scenery = createScenery();
+    addToScene([scenery]);
+    fixedScenery.push(scenery);
+  }
   reflectionStandIn.dispose();
-  const reachScenery = findReachScenery();
+  const hazyScenery = findHazyScenery(fixedScenery);
 
   const held = new Set();
   const touch = WeirPool.createTouchControls(takeHelm);
@@ -170,31 +174,32 @@
   }
 
   /**
-   * Find the groups of scenery that belong to one reach, which their makers mark with its id as userData.reach, and measure
-   * them as they stand.
-   * @returns {Array<{group: THREE.Object3D, extent: THREE.Sphere}>} The groups, each with a sphere around it.
+   * Find everything in the scenery that fades into the haze, and measure each piece as it stands.
+   * @param {THREE.Object3D[]} scenery Scenery that never moves, and whose pieces nothing else shows or hides.
+   * @returns {Array<{piece: THREE.Object3D, extent: THREE.Sphere}>} The pieces, each with a sphere around it.
    */
-  function findReachScenery() {
+  function findHazyScenery(scenery) {
     const found = [];
     scene.updateMatrixWorld();
-    scene.traverse((group) => {
-      if (!group.userData.reach) return;
-      const box = new THREE.Box3().setFromObject(group);
-      if (!box.isEmpty()) found.push({ group, extent: box.getBoundingSphere(new THREE.Sphere()) });
-    });
+    for (const group of scenery)
+      group.traverse((piece) => {
+        if (!piece.material || ![piece.material].flat().every((material) => material.fog)) return;
+        const box = new THREE.Box3().setFromObject(piece);
+        if (box.isEmpty()) return;
+        found.push({ piece, extent: box.getBoundingSphere(new THREE.Sphere()) });
+      });
     return found;
   }
 
   /**
-   * Leave out the scenery of any reach that the haze hides completely. The haze thickens with the distance ahead of the camera, not
-   * the distance from it, so that is what counts here, and nothing is left out while any of it could still be made out.
+   * Leave out each piece of scenery that the haze hides completely. The haze thickens with the distance ahead of the camera, not the
+   * distance from it, so that is what counts here, and nothing is left out while any of it could still be made out.
    */
   function hideHazyScenery() {
     const ahead = camera.getWorldDirection(new THREE.Vector3());
-    for (const { group, extent } of reachScenery) {
-      const nearest = extent.center.clone().sub(camera.position).dot(ahead) - extent.radius;
-      group.visible = nearest < scene.fog.far;
-    }
+    const limit = scene.fog.far + camera.position.dot(ahead);
+    for (const { piece, extent } of hazyScenery)
+      piece.visible = extent.center.dot(ahead) - extent.radius < limit;
   }
 
   /** Show on an icon button, and in its tooltip, whether what it controls is on. */

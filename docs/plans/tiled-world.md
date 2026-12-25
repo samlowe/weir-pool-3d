@@ -227,7 +227,7 @@ WeirPool.defineReach({
 Rules that keep reaches independent, and make streaming possible later:
 
 - Each reach has its own random stream and never draws from another's.
-- All its scenery goes into one group, which is hidden when wholly beyond the haze.
+- All its scenery goes into one group. main.js hides each piece of it, and of the weir reach, when wholly beyond the haze.
 - Scenery reads its own reach's data, never another's.
 - A building belongs to the reach that holds its middle, so none is drawn twice.
 

@@ -16,7 +16,7 @@ WeirPool.addEelPieBoathouses = (kit) => {
     kit;
   const { addBar, addOpening, addRailing, addGabledRange, addSheetRoof, addRooflight, addBrace } =
     kit;
-  const { archOf, addSign } = kit;
+  const { crownOf, addVault, addTallPanes, addPanel, addSign } = kit;
   const DARK = 0x23272a;
   const [SHEET_GREY, SHEET_RIB, PALE_GREY] = [0x8b9296, 0x7a8185, 0xc9ccca];
   const [ORANGE_TILE, ORANGE_BRICK, DOOR_RED] = [0xb0694a, 0xa9654d, 0x9c2f2b];
@@ -28,67 +28,110 @@ WeirPool.addEelPieBoathouses = (kit) => {
       addMass(frame, [u - half, u + half, v - half, v + half], [low, high], surfaces.plain, color);
   }
 
-  /** Build the grey block, whose three gables face the river across a railed deck, joined by a link with an arched dormer. */
+  /** Colours of the grey block's weathered boards, metal and slates, and the glass in its roof. */
+  const [WEATHERED, STEEL, SLATE, ROOF_GLASS] = [0x858a8b, 0x747c82, 0x66727f, 0x26323a];
+
+  /** Build the grey block, whose three gables face the river across a railed deck, joined by a link with a half-round window. */
   function addStudios() {
     const frame = createFrame([-415.9, -1720.9], [-18.5, 14.5]);
     const gables = [
-      { from: 0, width: 6.4, front: 0, depth: 19.7, eaves: 4.3, ridge: 7.6 },
-      { from: 12.4, width: 6, front: 0, depth: 19.7, eaves: 4.3, ridge: 7.6 },
-      { from: 18.4, width: 5.1, front: 1.4, depth: 18.7, eaves: 3.3, ridge: 5.2 },
+      { from: 0, width: 6.4, front: 0, depth: 19.7, eaves: 3.8, ridge: 7.7 },
+      { from: 12.4, width: 6, front: 0, depth: 19.7, eaves: 3.8, ridge: 7.7 },
+      { from: 18.4, width: 5.1, front: 1.4, depth: 18.7, eaves: 3.1, ridge: 5.2 },
     ];
     for (const shape of gables) {
       addGabledRange(frame, {
         ...shape,
         surface: surfaces.timber,
-        color: PALE_GREY,
-        trim: SHEET_GREY,
+        color: WEATHERED,
+        trim: STEEL,
       });
       addSheetRoof(frame, shape, SHEET_GREY, SHEET_RIB);
-      const { from, width, front, eaves, ridge } = shape;
-      const wall = createWall(frame, [from, front], [from + width, front]);
-      const wide = width - 1.6;
-      addOpening(wall, "glazing", [0.8, 0.15, wide, 2.35]);
-      if (ridge < 6) continue;
-      addOpening(wall, "gable", [0.9, 2.95, width - 1.8, 2.3]);
-      addDeck(
-        frame,
-        [
-          [from + 0.5, front - 1.3],
-          [from + width - 0.5, front - 1.3],
-          [from + width - 0.5, front],
-          [from + 0.5, front],
-        ],
-        2.8,
-        COLOR.deck,
-      );
-      addBar(wall, [0.5, width - 0.5], [2.66, 2.8], [0, 1.3], SHEET_GREY);
-      addRailing(
-        frame,
-        [
-          [from + 0.5, front],
-          [from + 0.5, front - 1.3],
-          [from + width - 0.5, front - 1.3],
-          [from + width - 0.5, front],
-        ],
-        2.8,
-        COLOR.charcoal,
-      );
-      for (const v of [4, 9, 14])
-        addRooflight(
-          frame,
-          [from + width / 4, (eaves + ridge) / 2 + 0.4, v],
-          Math.atan((ridge - eaves) / (width / 2)),
-        );
     }
-    const link = [6.4, 12.4, 0.9, 19];
-    addMass(frame, link, [0, 4.5], surfaces.timber, PALE_GREY, SHEET_GREY);
-    const face = wallsOf(frame, link).front;
-    addOpening(face, "glazing", [0.4, 0.15, 5.2, 2.35]);
-    addMass(frame, [7.7, 11.1, 0.7, 6], [4.4, 5.1], surfaces.plain, SHEET_GREY);
-    const dormer = createWall(frame, [7.7, 0.68], [11.1, 0.68]);
-    clad(dormer, archOf(1.7, 2.9, 3.4, 3.3), surfaces.plain, SHEET_GREY);
-    addOpening(dormer, "arch", [0.35, 3, 2.7, 2.7], 0.05);
+    const [large, second, small] = gables;
+    for (const shape of [large, second]) addBalconyFront(frame, shape);
+    const { from, width, eaves, ridge } = large;
+    for (let v = 1.2; v < 11; v += 1.9)
+      addRooflight(
+        frame,
+        [from + width / 4, (eaves + ridge) / 2 + 0.42, v],
+        Math.atan((ridge - eaves) / (width / 2)),
+        ROOF_GLASS,
+      );
+    const wall = createWall(frame, [small.from, small.front], [small.from + small.width, 1.4]);
+    addTallPanes(wall, [0.6, 0.15, 0.85, 2.2], 1);
+    addTallPanes(wall, [2.1, 0.15, 2, 2.2], 2);
+    addStudioLink(frame);
     addDeckToShore(frame);
+  }
+
+  /** Glaze the front of one of the studios' large gables on both floors, with a railed balcony between them. */
+  function addBalconyFront(frame, { from, width, front }) {
+    const [floor, reach, edge] = [2.8, 1.2, 1.1];
+    const [left, right, out] = [from + edge, from + width - edge, front - reach];
+    const wall = createWall(frame, [from, front], [from + width, front]);
+    addTallPanes(wall, [1.35, 0.15, width - 2.7, 2.4], 4);
+    addTallPanes(wall, [1.45, floor + 0.05, width - 2.9, 2.35], 4);
+    const balcony = [
+      [left, out],
+      [right, out],
+      [right, front],
+      [left, front],
+    ];
+    addDeck(frame, balcony, floor, COLOR.deck);
+    addBar(wall, [edge, width - edge], [floor - 0.16, floor], [0, reach], STEEL);
+    addRailing(
+      frame,
+      [
+        [left, front],
+        [left, out],
+        [right, out],
+        [right, front],
+      ],
+      floor,
+      STEEL,
+    );
+  }
+
+  /** Build the lower link between the studios' large gables: glazed doors under a slope of slates, with a half-round window in it. */
+  function addStudioLink(frame) {
+    const [wallTop, roofTop, front, setBack] = [3.4, 6, 0.6, 2.2];
+    const rect = [6.4, 12.4, front, 19];
+    addMass(frame, rect, [0, wallTop], surfaces.timber, WEATHERED, STEEL);
+    const face = wallsOf(frame, rect).front;
+    addTallPanes(face, [0.9, 0.15, 4.2, 2.4], 4);
+    addBar(face, [0, 6], [wallTop - 0.1, wallTop + 0.05], [0, 0.15], STEEL);
+    const slope = [
+      [6.2, wallTop, front],
+      [12.6, wallTop, front],
+      [14.2, roofTop, setBack],
+      [4.6, roofTop, setBack],
+    ];
+    addPanel(
+      surfaces.roof,
+      slope.map((corner) => frame.at(...corner)),
+      slope.map(([u, y]) => [u, y * 1.2]),
+      SLATE,
+    );
+    const top = [
+      [4.6, setBack],
+      [14.2, setBack],
+      [14.2, 19],
+      [4.6, 19],
+    ];
+    addDeck(frame, top, roofTop, SHEET_GREY);
+    const [middle, foot] = [3, wallTop + 0.1];
+    const dormer = createWall(frame, [6.4, front - 0.1], [12.4, front - 0.1]);
+    addVault(frame, crownOf(9.4, foot, 1.65, 1.65), [front - 0.1, setBack], surfaces.plain, STEEL);
+    clad(dormer, crownOf(middle, foot, 1.65, 1.65), surfaces.plain, STEEL);
+    clad(dormer, crownOf(middle, foot + 0.1, 1.35, 1.35), surfaces.plain, COLOR.white, 0.03);
+    clad(dormer, crownOf(middle, foot + 0.18, 1.25, 1.25), surfaces.plain, 0x4b5a63, 0.05);
+    for (const [s, high] of [
+      [2.35, 1.1],
+      [middle, 1.3],
+      [3.65, 1.1],
+    ])
+      addBar(dormer, [s - 0.05, s + 0.05], [foot + 0.15, foot + high], [0.03, 0.09], COLOR.white);
   }
 
   /** Lay the studios' timber deck out to the shore, on posts, with a dark rail. */
@@ -117,13 +160,13 @@ WeirPool.addEelPieBoathouses = (kit) => {
         [22.8, near],
       ],
       0.12,
-      COLOR.charcoal,
+      STEEL,
     );
     addPosts(
       frame,
       [0.6, 5, 9.5, 14, 18.4, 22.6].map((u) => [u, far + 0.15]),
       [-3.6, 0.1],
-      0x5b4b3c,
+      0x9a958a,
       0.11,
     );
   }
