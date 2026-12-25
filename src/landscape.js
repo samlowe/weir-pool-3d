@@ -58,8 +58,9 @@ WeirPool.createLandscape = () => {
    * @param {(i: number, x: number, z: number) => boolean} isWalledAt Whether an edge is walled, from its number and a point on it.
    * @param {{minX: number, maxX: number, minZ: number, maxZ: number}} [limits] Where the outline is only cut off, not a bank.
    * @returns {Array<{x0: number, z0: number, x1: number, z1: number, start: number[], end: number[], kind: string, along: number, length: number,
-   *   isBeach: boolean}>} Steps with outward directions at each end; those of an earth step are zero where the bank must taper into
-   *   a wall or gap. Those along the footbridge beach still count as earth, so that chance falls on the banks either side as before.
+   *   isBeach: boolean, isBuiltApart: boolean}>} Steps with outward directions at each end; those of an earth step are zero where the bank must taper into
+   *   a wall or gap. Those along the footbridge beach and the quay below the barge lock still count as earth, so that chance falls on the
+   *   banks either side as before. isBuiltApart marks the walls about the lock's entrance, which lock-entrance.js draws.
    */
   function traceBank(polygon, isWalledAt, limits = bounds) {
     const winding = Math.sign(
@@ -104,7 +105,19 @@ WeirPool.createLandscape = () => {
               ? "wall"
               : "earth";
         const isBeach = WeirPool.footbridgeBeach.isEdge(mx, mz);
-        steps.push({ x0, z0, x1, z1, outX, outZ, kind, along, length: length / count, isBeach });
+        steps.push({
+          x0,
+          z0,
+          x1,
+          z1,
+          outX,
+          outZ,
+          kind,
+          along,
+          length: length / count,
+          isBeach,
+          isBuiltApart: world.isLockEntranceWall(mx, mz),
+        });
         along += length / count;
       }
     });
@@ -229,8 +242,8 @@ WeirPool.createLandscape = () => {
       for (const { profile, steps } of banks) {
         if (!profile) continue;
         const [reach] = profile[0];
-        for (const { x0, z0, x1, z1, start, end, kind, isBeach } of steps) {
-          if (kind === "earth" && !isBeach)
+        for (const { x0, z0, x1, z1, start, end, kind, isBeach, isBuiltApart } of steps) {
+          if (kind === "earth" && !isBeach && !isBuiltApart)
             fillAll([
               [
                 [x0, z0],
@@ -348,8 +361,20 @@ WeirPool.createLandscape = () => {
       });
     };
     for (const { profile, level, steps } of banks) {
-      for (const { x0, z0, x1, z1, start, end, kind, along, length, isBeach } of steps) {
-        if (isBeach) continue;
+      for (const {
+        x0,
+        z0,
+        x1,
+        z1,
+        start,
+        end,
+        kind,
+        along,
+        length,
+        isBeach,
+        isBuiltApart,
+      } of steps) {
+        if (isBeach || isBuiltApart) continue;
         const us = [along / 6, (along + length) / 6];
         if (kind === "wall") {
           addStrip(
@@ -1084,6 +1109,7 @@ WeirPool.createLandscape = () => {
         );
         if (WeirPool.isClearedForObelisk(plant.species, plant.x, plant.z, girth)) continue;
         if (!plant.belongsToBeach && isClearedForBeach(plant)) continue;
+        if (WeirPool.isClearedForLockEntrance(plant.species, plant.x, plant.z)) continue;
         turn.setFromAxisAngle(up, spin);
         mesh.setMatrixAt(
           planted,
@@ -1140,6 +1166,7 @@ WeirPool.createLandscape = () => {
     ];
     addPlants(downstreamPlants, species, foliage, downstreamRandom);
     addPlants(WeirPool.footbridgeBeachPlants(), species, foliage, seededRandom(1887));
+    addPlants(WeirPool.lockEntrancePlants(), species, foliage, seededRandom(1904));
   }
 
   addGround();

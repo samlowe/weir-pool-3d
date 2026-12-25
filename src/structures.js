@@ -1069,11 +1069,12 @@ WeirPool.createStructures = () => {
     }
   }
 
-  /** Build floating pontoons, edge boards and their mooring piles, except the lock island's, which is built with the island. */
+  /** Build floating pontoons, edge boards and their mooring piles, except the lock island's and the walkway below the barge lock, which are built with the island. */
   function addPontoons() {
     const parts = [];
+    const builtApart = [world.LOCK_ISLAND_PONTOON.centre, world.LOCK_ENTRANCE.walkway.centre];
     for (const pier of world.piers) {
-      if (pier === world.LOCK_ISLAND_PONTOON.centre) continue;
+      if (builtApart.includes(pier)) continue;
       for (let i = 1; i < pier.length; i++) {
         const frame = frameBetween(pier[i - 1], pier[i]);
         parts.push({

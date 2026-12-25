@@ -204,7 +204,7 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
     /** Metres of water an animal has around a point; zero or less where it cannot swim. */
     function room(x, z) {
       if (isInLock(x, z)) return -1;
-      let metres = Math.min(world.clearance(x, z), z - DOWNSTREAM_END);
+      let metres = Math.min(world.clearance(x, z), z - DOWNSTREAM_END, world.lockPostRoom(x, z));
       if (x > -130) metres = Math.min(metres, weirDistance(x, z) - WEIR_ROOM);
       if (Math.hypot(x - SLIPWAY.bottom[0], z - SLIPWAY.bottom[1]) < 45)
         metres = Math.min(metres, slipwayDistance(x, z));

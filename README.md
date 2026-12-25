@@ -99,7 +99,8 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/pontoons.js`: decks, floats and piles shared by the detailed pontoons
 - `src/lock-islands.js`, `src/lock-keepers.js`: the man-made island and its locks, gates and gardens, the boat rollers, and the lock-keeper's building
 - `src/lock-chambers.js`: the inside of the launch and barge locks: walls, coping, ladders and chains
-- `src/lock-contact.js`: room for the lifeboat inside those two locks, and bumps against their walls and gates
+- `src/lock-entrance.js`: the river entrance to the barge lock: its walls and timber posts, the island's nose, and the quay and walkway on the Ham bank
+- `src/lock-contact.js`: room for the lifeboat inside those two locks, and bumps against their walls, gates and the posts outside the barge lock
 - `src/lock-people.js`: the lock-keepers at the gate controls, visitors on the lock island and paddlers on the steps
 - `src/yarmouth-belle.js`, `src/rowing-boats.js`, `src/paddleboarders.js`: models of the other craft and the people in them
 - `src/river-routes.js`, `src/river-traffic.js`: where the other craft go, how they give way, and how they ride the lifeboat's wash

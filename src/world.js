@@ -139,6 +139,17 @@ WeirPool.world = (() => {
     outline,
     gate: tidalGateOf(outline),
   }));
+  /**
+   * The square timber posts standing in the river off the lock island's nose, which mark the way into the barge lock. The
+   * lifeboat just fits between them and the wall. Placed from photographs taken beside the lock; each is [x, z, height of its top].
+   */
+  const LOCK_POSTS = {
+    places: [
+      [-400.8, -276, 2.95],
+      [-404.2, -276.2, 3.1],
+    ],
+    halfWidth: 0.23,
+  };
   const isTidalPool = ({ level }) => level === LEVELS.tidal;
   const tidalPoolRims = measureTidalPools();
   const tidalShores = listTidalShores();
@@ -160,14 +171,43 @@ WeirPool.world = (() => {
       [-332.4, -190],
     ],
   };
+  /**
+   * The river entrance to the barge lock, from photographs: the line of the lock island's wall round its nose, from the gate to the
+   * grassy bank, and of the quay on the Ham bank from its downstream corner to the gate; the stout post at that corner and the
+   * railing from there to the towpath; and the fixed walkway below it, which follows the bank, with its link to the towpath.
+   */
+  const LOCK_ENTRANCE = {
+    islandWall: outlineBetween(tidalWater, [-385.9, -264.9], [-387.7, -236.8]),
+    hamQuay: outlineBetween(tidalWater, [-394.1, -287.5], [-382, -271.9]),
+    cornerPost: [-393.1, -286.7],
+    quayRail: [[-386.3, -282.9]],
+    walkway: {
+      centre: [
+        [-395.2, -288.4],
+        [-417.8, -308.4],
+        [-438.7, -327.4],
+      ],
+      halfWidth: 1,
+      link: [
+        [-395.8, -289.1],
+        [-391.2, -293.9],
+      ],
+      linkHalfWidth: 0.8,
+    },
+  };
   const isLockIslandPontoon = (pier) =>
     closestOnPolyline(...LOCK_ISLAND_PONTOON.centre[0], pier).distance < 1.2;
+  /** Tell whether a mapped pier is the lay-by below the barge lock, which is built as a fixed walkway instead. */
+  const isLockLayBy = (pier) => closestOnPolyline(-399.2, -286.4, pier).distance < 0.5;
   /** Tell whether a mapped pier is one of the moorings of the boat test reach, which are described separately. */
   const isTestReachPier = (pier) => pier.every(([x, z]) => x < -550 && z < -380 && z > -475);
   const piers = MAP_DATA.piers
     .map(toPoints)
     .filter((pier) => !isTestReachPier(pier))
-    .map((pier) => (isLockIslandPontoon(pier) ? LOCK_ISLAND_PONTOON.centre : pier));
+    .map((pier) => {
+      if (isLockIslandPontoon(pier)) return LOCK_ISLAND_PONTOON.centre;
+      return isLockLayBy(pier) ? LOCK_ENTRANCE.walkway.centre : pier;
+    });
   /** The small private pontoons downstream of Mallard Place. */
   const downstreamPiers = MAP_DATA.downstream.piers.map(toPoints);
 
@@ -507,6 +547,11 @@ WeirPool.world = (() => {
     return { distance, ...wayOffRectangle(x, z, nearest) };
   }
 
+  /** Metres between a point and the nearer of the posts outside the barge lock. */
+  const lockPostRoom = (x, z) =>
+    Math.min(...LOCK_POSTS.places.map(([px, pz]) => Math.hypot(x - px, z - pz))) -
+    LOCK_POSTS.halfWidth;
+
   /** Extend the tidal water into the point of the launch lock's mitre gate, which the map leaves out. */
   function reachLaunchGate(water) {
     const isSame = ([ax, az], [bx, bz]) => Math.hypot(ax - bx, az - bz) < 0.1;
@@ -709,6 +754,12 @@ WeirPool.world = (() => {
   function isLockIslandBank(x, z) {
     return closestOnPolyline(x, z, LOCK_ISLAND_BANK.edge).distance < 0.05;
   }
+
+  /** Test whether a point lies on the walls either side of the barge lock's entrance. */
+  const isLockEntranceWall = (x, z) =>
+    [LOCK_ENTRANCE.islandWall, LOCK_ENTRANCE.hamQuay].some(
+      (line) => closestOnPolyline(x, z, line).distance < 0.05,
+    );
 
   /** Test whether a point lies on the walled edge of the man-made lock islands. */
   function isLockIslandEdge(x, z) {
@@ -1262,6 +1313,10 @@ WeirPool.world = (() => {
     isLockIslandBank,
     isTestReachWall,
     testReachRoom,
+    LOCK_ENTRANCE,
+    isLockEntranceWall,
+    LOCK_POSTS,
+    lockPostRoom,
     rollerPoint,
     rollerOutline,
     ferrySlipPosition,

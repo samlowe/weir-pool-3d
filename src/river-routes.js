@@ -100,11 +100,11 @@ WeirPool.createRiverRoutes = () => {
   }
 
   /**
-   * Metres of open water around a point, counting the boat test moorings as banks. They are only
-   * measured nearby, being slow to search.
+   * Metres of open water around a point, counting the posts outside the barge lock and the boat test moorings as banks.
+   * The moorings are only measured nearby, being slow to search.
    */
   function openWater(x, z) {
-    const clear = world.clearance(x, z);
+    const clear = Math.min(world.clearance(x, z), world.lockPostRoom(x, z));
     const isByMoorings = x < -520 && z < -350 && z > -510;
     return isByMoorings ? Math.min(clear, world.testReachRoom(x, z).distance) : clear;
   }

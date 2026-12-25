@@ -44,7 +44,7 @@ WeirPool.lockIslandPlants = () => {
   });
   const mapped = [
     ["oak", [-391, -250.5], 11],
-    ["oak", [-399.5, -256.8], 6.5],
+    ["oak", [-399.5, -256.8], 3.4],
     ["oak", [-383.5, -245], 8.5],
     ["oak", [-342.7, -221.8], 10],
     ["oak", [-256.5, -161], 9.5],
@@ -453,6 +453,21 @@ WeirPool.createLockIslands = () => {
           );
         context.restore();
         speckle(lawn, LAWN, 2600, 1.1, 0.25);
+        const nose = [
+          [-24, -4],
+          [-1.5, -4],
+          [-1.5, 3],
+          [9, 5.4],
+          [13, 30],
+          [-24, 30],
+        ];
+        fill(nose, "#7c8f43");
+        speckle(nose, LAWN, 900, 1.1, 0.25);
+        line(
+          main.filter(([along]) => along < -11).map(([along, across]) => [along * 0.88, across]),
+          "#4d4a30",
+          3.2,
+        );
         fill(
           [
             [-3, 0.5],
@@ -486,8 +501,7 @@ WeirPool.createLockIslands = () => {
           );
         line(
           [
-            [-14, 6.5],
-            [-3, 4.1],
+            [-0.5, 4.1],
             [150, 4.1],
           ],
           "#9d8b7d",
@@ -1106,7 +1120,7 @@ WeirPool.createLockIslands = () => {
     );
     for (let along = 10; along < 185; along += 21) addLamp(along, 2.4);
     for (const along of [24, 52, 78, 104]) addBench(island, [along, 6.2]);
-    for (const along of [-6, 0.5, 7]) addPicnicTable(along, 8.6);
+    addPicnicTable(7, 8.6);
     addBench(island, [126, 12], COLOR.green);
     addLifebuoy(island, [40, 2.7]);
     addLifebuoy(island, [146, 2.7]);
@@ -1460,6 +1474,19 @@ WeirPool.createLockIslands = () => {
     addBox,
     addRod,
     addLadder,
+    COLOR,
+  });
+  WeirPool.addLockEntrance({
+    surfaces,
+    addPanel,
+    createFrame,
+    frameBetween,
+    island,
+    addBox,
+    addRod,
+    addTurned,
+    addRailing,
+    addLeaves,
     COLOR,
   });
   addRiverWall();

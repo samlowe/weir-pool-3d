@@ -2,7 +2,8 @@
  * The lifeboat inside the launch and barge locks: the room between their walls, and soft bumps against them.
  *
  * The clearance field stops at the locks' open gates and is too coarse for their walls, so near and inside the locks the
- * hull is measured exactly against each stretch of wall. The field gives way to that gradually on the way in.
+ * hull is measured exactly against each stretch of wall. The field gives way to that gradually on the way in, and again
+ * around the timber posts outside the barge lock, where the hull only just fits between them and the island's wall.
  */
 WeirPool.lockContact = (() => {
   const { world, util, hulls } = WeirPool;
@@ -17,6 +18,8 @@ WeirPool.lockContact = (() => {
    * full, and the room added to it to make it give way.
    */
   const ENTRANCE = { near: 5, fade: 12, relief: 4 };
+  /** The same distances from the posts outside the barge lock, short enough for the field to keep the hull off the walkway nearby. */
+  const POSTS_APPROACH = { near: 3, fade: 4 };
   const SHORE_REACH = 20;
   /** Metres that the banks give where they start to be measured exactly, so that they do not suddenly push the hull off. */
   const FIRST_GIVE = 0.7;
@@ -60,25 +63,41 @@ WeirPool.lockContact = (() => {
     halfWidth: length * CRUISER_HALF_BEAM,
   });
 
-  /** Describe a tidal lock: its walls and shut gates, the river banks beside its entrance, and anything moored inside. */
-  function createChamber({ outline, gate }) {
+  /** Describe one of the posts outside the barge lock as an obstacle. */
+  const createPost = ([x, z]) => ({
+    x,
+    z,
+    heading: 0,
+    halfLength: world.LOCK_POSTS.halfWidth,
+    halfWidth: world.LOCK_POSTS.halfWidth,
+  });
+
+  /**
+   * Describe a tidal lock: its walls and shut gates, the river banks beside its entrance, anything moored inside, and any
+   * posts standing in the river outside.
+   */
+  function createChamber({ outline, gate, posts = [] }) {
     const isAtGate = ([x, z]) => gate.some(([gx, gz]) => Math.hypot(gx - x, gz - z) < 0.1);
     const walls = outline
       .map((start, i) => [start, outline[(i + 1) % outline.length]])
       .filter((ends) => !ends.every(isAtGate));
     const banks = world.tidalShores.filter(
-      (ends) => closestOnPolyline(...gate[1], ends).distance < SHORE_REACH,
+      (ends) =>
+        closestOnPolyline(...gate[1], ends).distance < SHORE_REACH ||
+        posts.some(([x, z]) => closestOnPolyline(x, z, ends).distance < SHORE_REACH),
     );
     const moored = world.cruisersAtLocks.filter(({ x, z }) => pointInPolygon(x, z, outline));
     const wallBars = walls.map((ends) => createWall(...ends));
-    const [xs, zs] = [0, 1].map((axis) => outline.map((corner) => corner[axis]));
+    const [xs, zs] = [0, 1].map((axis) => [...outline, ...posts].map((corner) => corner[axis]));
     return {
       outline,
       gate,
+      hasPosts: posts.length > 0,
       obstacles: [
         ...wallBars,
         ...banks.map((ends) => createWall(...ends)),
         ...moored.map(createObstacle),
+        ...posts.map(createPost),
       ],
       sides: wallBars.filter(({ halfLength }) => halfLength > LONG_WALL),
       west: Math.min(...xs) - SHORE_REACH,
@@ -88,7 +107,10 @@ WeirPool.lockContact = (() => {
     };
   }
 
-  const chambers = world.tidalChambers.map(createChamber);
+  const [launchChamber, bargeChamber] = world.tidalChambers;
+  const chambers = [launchChamber, { ...bargeChamber, posts: world.LOCK_POSTS.places }].map(
+    createChamber,
+  );
   const [, bargeLock] = chambers;
 
   /** Find the lock that a point is in or near, if any. */
@@ -109,19 +131,18 @@ WeirPool.lockContact = (() => {
 
   /**
    * Find how much the clearance field should give way at a point.
-   * @returns {number} Metres to add to the field: none away from the locks, more towards their entrances, unlimited inside.
+   * @returns {number} Metres to add to the field: none away from the locks, more towards their entrances and the posts, unlimited inside.
    */
   function relief(x, z) {
     const chamber = chamberNear(x, z);
     if (!chamber) return 0;
     if (isWithin(chamber, x, z)) return Infinity;
-    const { near, fade, relief: most } = ENTRANCE;
-    const share = clamp(
-      (near + fade - closestOnPolyline(x, z, chamber.gate).distance) / fade,
-      0,
-      1,
+    const shareOf = ({ near, fade }, distance) => clamp((near + fade - distance) / fade, 0, 1);
+    const share = Math.max(
+      shareOf(ENTRANCE, closestOnPolyline(x, z, chamber.gate).distance),
+      chamber.hasPosts ? shareOf(POSTS_APPROACH, world.lockPostRoom(x, z)) : 0,
     );
-    return share && pointInPolygon(x, z, world.tidalWater) ? most * share : 0;
+    return share && pointInPolygon(x, z, world.tidalWater) ? ENTRANCE.relief * share : 0;
   }
 
   /** Find the lock whose walls count at a point: the one it is in, or whose entrance it is near enough for relief. */
