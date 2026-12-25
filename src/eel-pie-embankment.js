@@ -142,9 +142,8 @@ WeirPool.eelPieEmbankment = (() => {
   const FORESHORE = { width: 30.6, back: 4.4, out: 3.2 };
   const onForeshore = placeAt([-497.1, -1735], [0.7615, -0.6481]);
   /** The slipway before the brick boathouse, down to the water from its head. */
-  const SLIPWAY = { width: 10.06, back: 7.6, out: 3.4 };
-  const onSlipway = placeAt([-410.6, -1733.9], [-0.7948, 0.6069]);
-  const { ROWING_STEPS } = eelPieMoorings;
+  const { ROWING_STEPS, SLIPWAY } = eelPieMoorings;
+  const onSlipway = placeAt(SLIPWAY.origin, SLIPWAY.right);
   /** The footbridge's line from Twickenham to the island. */
   const BRIDGE_LINE = [
     [-496.4, -1729.2],
@@ -384,9 +383,8 @@ WeirPool.eelPieEmbankment = (() => {
     return parts;
   }
 
-  /** Lay the two slipways, and the rowing club's wide shallow steps down into the river. */
+  /** Lay the rowing club's slipway, and its wide shallow steps down into the river. */
   function slipAndStepParts() {
-    const { width, back, out } = SLIPWAY;
     const [from, to, slipTo] = ROWING_STEPS.span;
     const angle = Math.atan2(...ROWING_STEPS.right);
     const steps = Array.from({ length: 8 }, (_, i) => {
@@ -417,28 +415,7 @@ WeirPool.eelPieEmbankment = (() => {
         ],
         0x8b8577,
       ),
-      ...slopeParts(
-        onSlipway,
-        [0, width],
-        [
-          [back, 2.65],
-          [0, 0.25],
-          [-out, -0.8],
-        ],
-        0x8f897b,
-      ),
     ];
-  }
-
-  /** Lay up a boat under a blue cover on the slipway. */
-  function slipwayBoatParts() {
-    const [x, z] = onSlipway(5.4, 3.4);
-    return WeirPool.houseboats
-      .partsOf({ kind: "launch", length: 6.4, color: 0x2f6fb8, roof: 0x9aa1a3 })
-      .map(({ geometry, color }) => ({
-        geometry: geometry.rotateX(-0.3).rotateY(Math.atan2(0.6069, 0.7948)).translate(x, 1.75, z),
-        color,
-      }));
   }
 
   /** Stand the piles that boats lie at in the water. */
@@ -447,6 +424,31 @@ WeirPool.eelPieEmbankment = (() => {
       geometry: new THREE.CylinderGeometry(0.17, 0.2, 7.4, 8).translate(x, 0.3 + (i % 3) * 0.2, z),
       color: COLOR.timber,
     }));
+
+  /** Stand the white posts along the yard's pontoon, with dark rails between them, and lay up boats and timber on the quay behind. */
+  function yardThingParts() {
+    const { YARD_POSTS } = eelPieMoorings;
+    const posts = YARD_POSTS.map(([x, z], i) => ({
+      geometry: boxAt(0.34, i % 2 ? 4.4 : 5.2, 0.34, x, 1.6, z, 0.4),
+      color: 0xe4e3dc,
+    }));
+    const rails = YARD_POSTS.slice(1).flatMap(([x, z], i) =>
+      [1.25, 1.75].map((y) => ({
+        geometry: rodBetween([YARD_POSTS[i][0], y, YARD_POSTS[i][1]], [x, y, z], 0.035, 4),
+        color: 0xd9dad5,
+      })),
+    );
+    const laidUp = [
+      [{ kind: "flybridge", length: 8.4, color: 0xe9e8e2, roof: 0x2a3f6e }, -240.6, -1782, 1.75],
+      [{ kind: "covered", length: 6.4, color: 0x8e2f2b, roof: 0x3f77b4 }, -233.6, -1780.4, 1.2],
+    ].flatMap(([boat, x, z, angle]) =>
+      WeirPool.houseboats.partsOf(boat).map(({ geometry, color }) => ({
+        geometry: geometry.rotateY(angle).translate(x, GROUND + 0.85, z),
+        color,
+      })),
+    );
+    return [...posts, ...rails, ...laidUp];
+  }
 
   /** Stand turned balusters in a run between square piers under a stone rail, on top of the garden wall. */
   function balustradeParts() {
@@ -666,8 +668,8 @@ WeirPool.eelPieEmbankment = (() => {
     ...bridgeParts(),
     ...foreshoreParts(),
     ...slipAndStepParts(),
-    ...slipwayBoatParts(),
     ...pileParts(),
+    ...yardThingParts(),
     ...balustradeParts(),
     ...embankmentParts(),
     ...clubPontoonParts(),

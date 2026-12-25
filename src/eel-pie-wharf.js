@@ -188,7 +188,26 @@ WeirPool.addEelPieWharf = (kit) => {
     addMass(yard, [4.4, 6.8, 5.4, 6.6], [0, 0.6], surfaces.timber, 0x8a7452, 0x9a835f);
   }
 
+  /** Stand a white timber frame like a pergola on the quay beside the glazed block, as wide as it is deep. */
+  function addPergola() {
+    const frame = createFrame([-263.9, -1773], [-7.8, 3.3]);
+    const [from, to, front, back, height] = [9, 14, -3.4, 0.4, 3.1];
+    const half = 0.08;
+    const beam = (rect) =>
+      addMass(frame, rect, [height - 0.16, height], surfaces.plain, COLOR.white);
+    for (const v of [front, back]) beam([from - 0.3, to + 0.3, v - half, v + half]);
+    for (let i = 0; i <= 4; i++) {
+      const u = from + ((to - from) * i) / 4;
+      beam([u - half, u + half, front - 0.3, back + 0.3]);
+      for (const v of [front, back]) {
+        const post = [u - half, u + half, v - half, v + half];
+        addMass(frame, post, [0, height - 0.1], surfaces.plain, COLOR.white);
+      }
+    }
+  }
+
   addFanlightBlock();
+  addPergola();
   addGlazedBlock();
   addShed();
   addCrane();

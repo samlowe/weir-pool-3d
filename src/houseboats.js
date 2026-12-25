@@ -1,7 +1,7 @@
 /*
  * Boats that people live aboard, and others about a boatyard: boarded cabins on flat hulls, of one floor or two, old barges with a
- * wheelhouse aft, narrowboats, workboats, dinghies, motor boats under covers, and a motor cruiser with a flying
- * bridge. This is loaded before the world is built, as their space is needed for that.
+ * wheelhouse aft, narrowboats, workboats, dinghies, motor boats under covers, an old lighter, and a motor cruiser
+ * with a flying bridge. This is loaded before the world is built, as their space is needed for that.
  */
 WeirPool.houseboats = (() => {
   const { boxAt, rodBetween, mergeParts } = WeirPool.util;
@@ -18,6 +18,7 @@ WeirPool.houseboats = (() => {
     launch: 2.1,
     covered: 2.5,
     flybridge: 3.8,
+    lighter: 3.4,
   };
 
   /** Build windows with white frames down both sides of a cabin. */
@@ -73,6 +74,37 @@ WeirPool.houseboats = (() => {
       );
     }
     return parts;
+  }
+
+  /** Stand turned posts with round heads up a cabin's sides and over its roof, with white panels between them, under a terrace's rail. */
+  function balustradeParts({ from, to, half, foot, height, trim }) {
+    const count = 8;
+    const bay = (to - from) / count;
+    return [-1, 1].flatMap((side) =>
+      Array.from({ length: count + 1 }, (_, i) => {
+        const [x, z] = [side * (half + 0.04), from + i * bay];
+        const post = [
+          {
+            geometry: boxAt(0.13, height + 1.1 - foot, 0.13, x, (height + 1.1 + foot) / 2, z),
+            color: trim,
+          },
+          {
+            geometry: new THREE.IcosahedronGeometry(0.12, 0).translate(x, height + 1.2, z),
+            color: trim,
+          },
+        ];
+        if (i === count) return post;
+        const panel = (tall, y, tint, out) => ({
+          geometry: boxAt(0.04, tall, bay - 0.4, x + side * out, y, z + bay / 2),
+          color: tint,
+        });
+        return [
+          ...post,
+          panel(0.6, foot + 0.42, WHITE, 0),
+          panel(0.34, foot + 0.42, 0xcfc9bb, 0.02),
+        ];
+      }).flat(),
+    );
   }
 
   /** Stretch striped awnings on poles over part of a roof. */
@@ -170,6 +202,7 @@ WeirPool.houseboats = (() => {
           geometry: boxAt(beam - 0.2, storey, 0.14, 0, deck + storey / 2, from + (long * post) / 4),
           color: trim,
         });
+    if (trim) parts.push(...balustradeParts({ ...terrace, foot: deck }));
     if (hasTerrace) parts.push(...terraceParts(terrace));
     if (hasAwning) parts.push(...awningParts(terrace));
     return parts;
@@ -438,6 +471,22 @@ WeirPool.houseboats = (() => {
     ];
   }
 
+  /** Build an old timber lighter: an empty hull with a high bow, a rail round it and a stout post at the bow. */
+  function lighterParts({ length, color, roof }) {
+    const { sheer, band, deck } = bargeHull(BEAMS.lighter / 2, length);
+    const below = (drop) => (z) => sheer(z) - drop;
+    return [
+      band([0, () => -0.6], [0, () => 0.2], TAR),
+      band([0, () => 0.2], [0, sheer], color),
+      band([0, below(0.16)], [0.08, below(0.08)], 0x8a7a66),
+      band([0.08, below(0.08)], [-0.14, sheer], 0x8a7a66),
+      band([-0.14, sheer], [-0.14, below(0.7)], roof),
+      deck(below(0.7), roof),
+      { geometry: boxAt(BEAMS.lighter - 0.5, 0.12, 0.4, 0, 0.95, length * 0.1), color: 0x8a7a66 },
+      { geometry: boxAt(0.32, 2.1, 0.32, 0, 1.9, length / 2 - 0.5), color: 0x9a958a },
+    ];
+  }
+
   /** Build a motor cruiser: a hull with white topsides, a long cabin of dark windows, and an open flying bridge under a frame. */
   function flybridgeParts({ length, color, roof }) {
     const half = BEAMS.flybridge / 2;
@@ -454,6 +503,20 @@ WeirPool.houseboats = (() => {
       ),
       color: tint,
     });
+    /** Cut a piece to a side view, by [share of the length, height] corners, and give it a share of the beam or a place of its own. */
+    const side = (width, corners, tint, x = 0) => {
+      const outline = new THREE.Shape(
+        corners.map(([share, y]) => new THREE.Vector2(-at(share), y)),
+      );
+      const across = half * 2 * width;
+      return {
+        geometry: new THREE.ExtrudeGeometry(outline, { depth: across, bevelEnabled: false })
+          .translate(0, 0, -across / 2)
+          .rotateY(Math.PI / 2)
+          .translate(x, 0, 0),
+        color: tint,
+      };
+    };
     const rail = (points) =>
       points
         .slice(1)
@@ -463,32 +526,115 @@ WeirPool.houseboats = (() => {
       { geometry: slab(0.6, 0.5, 1), color: WHITE },
       { geometry: slab(1.08, 0.08, 1.012), color: STEEL },
       { geometry: slab(1.15, 0.03, 0.95), color: 0xcfc8b4 },
-      box(0.62, 0.62, [0.1, 0.3], 1.15, WHITE),
-      box(0.63, 0.26, [0.12, 0.27], 1.33, GLASS),
-      box(0.76, 1.3, [-0.3, 0.12], 1.15, WHITE),
-      box(0.77, 0.52, [-0.28, 0.1], 1.72, GLASS),
-      ...[-0.18, -0.08, 0.02].map((share) =>
-        box(0.78, 0.54, [share - 0.006, share + 0.006], 1.71, WHITE),
+      side(
+        0.62,
+        [
+          [0.1, 1.15],
+          [0.35, 1.15],
+          [0.29, 1.62],
+          [0.1, 1.8],
+        ],
+        WHITE,
       ),
-      box(0.84, 0.12, [-0.36, 0.1], 2.45, WHITE),
-      box(0.7, 0.42, [-0.2, 0.04], 2.57, WHITE),
-      box(0.62, 0.34, [0.02, 0.034], 2.95, GLASS),
-      box(0.6, 0.5, [-0.17, -0.1], 2.6, roof),
-      box(0.8, 0.9, [-0.46, -0.31], 1.2, roof),
-      ...[-1, 1].flatMap((side) => [
-        ...rail([
-          [side * half * 0.8, 2.5, at(-0.24)],
-          [side * half * 0.66, 3.9, at(-0.2)],
-          [0, 3.95, at(-0.2)],
-        ]),
-        ...rail([
-          [side * half * 0.95, 1.15, at(0.06)],
-          [side * half * 0.95, 1.85, at(0.1)],
-          [side * half * 0.8, 1.9, at(0.3)],
+      side(
+        0.64,
+        [
+          [0.13, 1.38],
+          [0.26, 1.38],
+          [0.235, 1.6],
+          [0.13, 1.67],
+        ],
+        GLASS,
+      ),
+      side(
+        0.78,
+        [
+          [-0.32, 1.15],
+          [0.17, 1.15],
+          [0.08, 2.5],
+          [-0.32, 2.5],
+        ],
+        WHITE,
+      ),
+      side(
+        0.8,
+        [
+          [-0.29, 1.72],
+          [0.12, 1.72],
+          [0.088, 2.28],
+          [-0.29, 2.28],
+        ],
+        GLASS,
+      ),
+      ...[-0.19, -0.09, 0.01].map((share) =>
+        box(0.81, 0.6, [share - 0.008, share + 0.008], 1.7, WHITE),
+      ),
+      side(
+        0.9,
+        [
+          [-0.4, 2.46],
+          [0.115, 2.46],
+          [0.1, 2.58],
+          [-0.4, 2.58],
+        ],
+        WHITE,
+      ),
+      side(
+        0.76,
+        [
+          [-0.3, 2.58],
+          [0.07, 2.58],
+          [0.035, 3.2],
+          [-0.3, 3.1],
+        ],
+        WHITE,
+      ),
+      side(
+        0.7,
+        [
+          [0.03, 3.16],
+          [0.04, 3.16],
+          [0.005, 3.62],
+          [-0.003, 3.62],
+        ],
+        GLASS,
+      ),
+      box(0.2, 0.5, [-0.02, 0.012], 3.1, 0x8f969a),
+      box(0.6, 0.62, [-0.13, -0.07], 3.02, roof),
+      ...[-1, 1].map((flank) => ({
+        ...side(
+          0.05,
+          [
+            [-0.27, 2.58],
+            [-0.19, 2.58],
+            [-0.29, 4.2],
+            [-0.33, 4.2],
+          ],
+          WHITE,
+          flank * half * 0.76,
+        ),
+      })),
+      side(
+        0.78,
+        [
+          [-0.286, 4.08],
+          [-0.27, 4.08],
+          [-0.282, 4.24],
+          [-0.335, 4.24],
+        ],
+        WHITE,
+      ),
+      box(0.14, 0.18, [-0.325, -0.29], 4.24, 0xd5d8d8),
+      box(0.84, 1.05, [-0.47, -0.33], 1.2, roof),
+      ...[-1, 1].flatMap((flank) =>
+        rail([
+          [flank * half * 0.95, 1.15, at(0.1)],
+          [flank * half * 0.95, 1.85, at(0.14)],
+          [flank * half * 0.8, 1.9, at(0.32)],
           [0, 1.95, at(0.46)],
         ]),
-      ]),
-      { geometry: rodBetween([0, 3.9, at(-0.2)], [0, 5, at(-0.22)], 0.03, 4), color: STEEL },
+      ),
+      { geometry: rodBetween([0, 4.2, at(-0.3)], [0, 5.3, at(-0.32)], 0.03, 4), color: STEEL },
     ];
   }
 
@@ -597,6 +743,7 @@ WeirPool.houseboats = (() => {
     launch: launchParts,
     covered: coveredParts,
     flybridge: flybridgeParts,
+    lighter: lighterParts,
   };
 
   /**

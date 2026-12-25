@@ -6,9 +6,9 @@
  */
 WeirPool.reachDesigns["eel-pie"] = (() => {
   const { util, pontoons, planting, eelPieMoorings, eelPieEmbankment, eelPieLandmarks } = WeirPool;
-  const { eelPieHamSide } = WeirPool;
+  const { eelPieHamSide, eelPieGreenery, eelPieSlipway } = WeirPool;
+  const growTree = eelPieGreenery.grow;
   const { toPoints, pointInPolygon } = util;
-  const { LEVELS } = WeirPool.world;
   const DATA = WeirPool.REACH_DATA?.["eel-pie"];
   if (!DATA) return undefined;
 
@@ -159,37 +159,26 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
     area(CLUB_LAWN, "#7d9a4a"),
   ];
 
-  /** Describe a tree in full leaf from its kind, place, height and, if they are not the usual ones, breadth and foot. */
-  const growTree = ([species, x, z, height, breadth, y = LEVELS.ground]) => ({
-    species,
-    x,
-    z,
-    height,
-    breadth,
-    y,
-    staysGreen: true,
-  });
-
   /** Trees placed by hand: those in photographs, the pin oaks along the Embankment, and those close about the yacht clubs. */
   const TREES = [
-    ["ash", -401.6, -1731.2, 16],
+    ["ash", -401.6, -1731.2, 23, 16],
     ["willow", -449, -1702, 15],
     ["willow", -456, -1696, 14],
     ["ash", -446, -1694, 14],
     ["willow", -470, -1684, 14],
     ["willow", -478, -1673, 13],
     ["ash", -489, -1662, 13],
-    ["ash", -395, -1729, 13],
-    ["oak", -349, -1735, 14],
-    ["ash", -340, -1728, 15],
-    ["ash", -356, -1722, 14],
-    ["oak", -224, -1766, 15],
-    ["ash", -216, -1777, 15],
-    ["ash", -229, -1758, 14],
-    ["oak", -238, -1716, 15],
+    ["ash", -395, -1729, 16],
+    ["oak", -349, -1735, 19],
+    ["ash", -340, -1728, 20],
+    ["ash", -356, -1722, 18],
+    ["oak", -224, -1766, 23],
+    ["ash", -216, -1777, 21],
+    ["ash", -229, -1758, 21],
+    ["oak", -238, -1716, 19],
     ["ash", -211, -1729, 14],
-    ["ash", -241, -1727, 15],
-    ["oak", -212, -1741, 16],
+    ["ash", -241, -1727, 21],
+    ["oak", -212, -1741, 23],
     ["cedar", -187.5, -1874, 20.5, 19],
     ["cedar", -159, -1886, 17.5, 9.5],
     ["ash", -176, -1876, 12],
@@ -245,7 +234,7 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
   for (const outline of [...eelPieEmbankment.BUILT_OVER, ...eelPieHamSide.BUILT_OVER])
     planting.buildOver(outline);
 
-  /** List the bushes that hang thickly over the water there and on the island below the bridge, and the pubs' and the Ham side's plants. */
+  /** List the bushes that hang thickly over the water there and on the island below the bridge, and what else is planted by hand. */
   function listOvergrowth() {
     const random = util.seededRandom(1744);
     return [
@@ -255,7 +244,7 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
       [STUDIO_BANK, { every: 0.8, aside: [-0.6, 2.2], foot: [1.6, 2.4], height: [1.2, 2.4] }],
     ]
       .flatMap(([line, row]) => planting.plantRow(line, random, { species: "shrub", ...row }))
-      .concat(PUB_PLANTS, eelPieHamSide.PLANTS.map(growTree));
+      .concat(PUB_PLANTS, eelPieGreenery.listPlants(DATA));
   }
 
   /** Build the mapped pontoons and gangways, but for the Twickenham Yacht Club's, whose own is longer. */
@@ -306,6 +295,7 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
       ...pierParts(),
       ...eelPieEmbankment.listParts(),
       ...eelPieHamSide.listParts(),
+      ...eelPieSlipway.listParts(),
     ],
   };
 })();

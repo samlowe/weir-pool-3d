@@ -1,6 +1,7 @@
 /*
  * Trees, shrubs and reeds: what they look like, where they grow, and planting them. A plant is an object with its species, x, y
- * and z. If it is planted by hand it may also have a height and breadth in metres, and staysGreen to keep it from turning yellow.
+ * and z. If it is planted by hand it may also have a height and breadth in metres, staysGreen to keep it from turning yellow, and a
+ * tint: the hue, saturation and lightness of its leaves.
  *
  * Everything here that is left to chance takes its random numbers from the caller, and which ones it takes depends on the order of
  * the calls. Give each reach a stream of its own, so that changing one never reshuffles another.
@@ -685,6 +686,12 @@ WeirPool.planting = (() => {
     return [...cells.values()];
   }
 
+  /** Find how to change a colour to a tint, keeping some of how much lighter or darker chance made it than leaves are on the whole. */
+  function offsetTo(color, [hue, saturation, lightness]) {
+    const { h, s, l } = color.getHSL({});
+    return [hue - h, saturation - s, lightness * clamp(0.65 + l, 0.8, 1.15) - l];
+  }
+
   /**
    * Draw plants as instanced meshes, grouped by species and map cell.
    * @param {object[]} plants What to plant.
@@ -721,6 +728,7 @@ WeirPool.planting = (() => {
           kind.saturation,
           lerp(...kind.lightness, chance()),
         );
+        if (plant.tint) color.offsetHSL(...offsetTo(color, plant.tint));
         if (isCleared(plant, girth) || isBuiltOver(plant)) continue;
         turn.setFromAxisAngle(up, spin);
         mesh.setMatrixAt(

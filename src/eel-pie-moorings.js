@@ -80,7 +80,7 @@ WeirPool.eelPieMoorings = (() => {
     ["west", -1, 24, 11, 2],
     ["west", -1, 40, 7.4, 4],
     ["west", -1, 50, 9.8, 1],
-    ["bridge", -1, -0.6, 7.6, 1],
+    ["bridge", -1, 7.6, 8.4, 1],
     ["jetty", 1, 0.4, 6.8, 4],
     ["ham", -1, 0.5, 9.2, 2],
     ["ham", -1, 11, 8, 1],
@@ -102,24 +102,30 @@ WeirPool.eelPieMoorings = (() => {
     [-143, -1821, 8.4, 1],
   ].map(([x, z, length, style]) => ({ x, z, length, style, angle: ROW_ANGLE }));
 
-  /** The cruisers with their sterns to the yard's pontoon. */
+  /** The cruisers with their sterns to the yard's pontoon: metres along it, length, style, and -1 if on the side of the quay. */
   const yardCruisers = [
     [2.4, 8.4, 1],
     [6.6, 8.8, 3],
-  ].map(([along, length, style]) => ({ ...noseOut("yard", 1, along, length), style }));
+    [-1.6, 8, 2],
+    [1.6, 7.2, 2, -1],
+    [5.1, 6.8, 1, -1],
+    [8.6, 7.4, 2, -1],
+    [12.2, 7, 4, -1],
+    [15.8, 6.6, 0, -1],
+  ].map(([along, length, style, side = 1]) => ({ ...noseOut("yard", side, along, length), style }));
 
   const cruisers = [...cruisersAlong, ...row, ...yardCruisers];
 
   /** Other boats alongside: which pontoon, on which side, metres along, length, kind and colours, then whatever else their kind takes. */
   const boatsAlong = [
-    ["bridge", -1, 8, 17.6, "liveaboard", 0x1d2023, 0x9ba19d],
+    ["bridge", -1, 17.6, 7.4, "lighter", 0x3b3530, 0x5a4c3d],
     ["bridge", 1, 9.6, 14, "cabin", CREAM, 0x8c2f2c, { hasTerrace: true, trim: 0x9c3430 }],
     ["shedPier", -1, 1, 11, "cabin", 0x4d5a4c, CHARCOAL],
     ["shedPier", 1, 0.6, 9.4, "workboat", CHARCOAL, WHITE],
     ["yard", 1, 23.6, 12.4, "narrowboat", GREEN, 0x37694f],
     ["yard", 1, 36.8, 9.4, "cabin", 0x5c7f63, 0x4b5550, { upper: [0.1, 0.6], upperColor: WHITE }],
     ["yard", 1, 47, 11, "barge", NAVY, 0xd9cfae],
-    ["yard", -1, 4, 3.6, "dinghy", WHITE, 0x9a835f],
+    ["yard", -1, 20.6, 3.6, "dinghy", WHITE, 0x9a835f],
     ["yard", -1, 38, 4.2, "dinghy", WORKBOAT_BLUE, 0x9a835f],
     ["club", -1, 1.4, 5.6, "launch", 0xe2643c, 0xd8c53a],
   ].map(([pontoon, side, along, length, kind, color, roof, more]) => ({
@@ -128,6 +134,17 @@ WeirPool.eelPieMoorings = (() => {
     color,
     roof,
     ...more,
+  }));
+
+  /** Boats that lie outside others at the yard: metres along the pontoon and out from it, length, kind and colours. */
+  const outsideYard = [
+    [27.4, 3.6, 4, "dinghy", WHITE, 0x7d2c2a],
+    [49.6, 5.8, 6.4, "covered", 0xd9d4c4, 0x2c3b36],
+  ].map(([along, out, length, kind, color, roof]) => ({
+    ...besideLine(PONTOONS.yard, along, PONTOON_HALF + out + BEAMS[kind] / 2, length),
+    kind,
+    color,
+    roof,
   }));
 
   /** Workboats with their sterns to the yard's pontoon. */
@@ -279,6 +296,7 @@ WeirPool.eelPieMoorings = (() => {
   const houseboats = [
     ...boatsAlong,
     ...yardWorkboats,
+    ...outsideYard,
     ...besideIsland,
     ...besideHam,
     ...besidePontoons,
@@ -317,6 +335,34 @@ WeirPool.eelPieMoorings = (() => {
     [-70.6, -1847.4],
     [-392.9, -1793.5],
   ];
+
+  /** White posts along the yard's pontoon, as [x, z]. */
+  const YARD_POSTS = [1, 11.4, 22.2, 29, 36, 46.4, 57].map((metres) => walk(PONTOONS.yard, metres));
+
+  /**
+   * The slipway before the brick boathouse: its corner at the quay's line, the way along that, its width there, metres back to its head
+   * and out to its foot, its height at the quay's line, and how wide it spreads before the boathouses next door.
+   */
+  const SLIPWAY = {
+    origin: [-410.6, -1733.9],
+    right: [-0.7948, 0.6069],
+    width: 10.06,
+    back: 7.6,
+    out: 7,
+    level: 1.3,
+    spread: 23,
+  };
+  /** The part of it over the river that is too shallow for a boat. */
+  const slipOutline = [
+    [0, 0.5],
+    [SLIPWAY.spread, 0.5],
+    [SLIPWAY.spread, -3.4],
+    [SLIPWAY.width, -5.6],
+    [0, -5.6],
+  ].map(([u, v]) => {
+    const { origin, right } = SLIPWAY;
+    return [origin[0] + right[0] * u + right[1] * v, origin[1] + right[1] * u - right[0] * v];
+  });
 
   /** The steps before the rowing club: where they start by the water, the way along them, and [along, out] corners of what is there. */
   const ROWING_STEPS = {
@@ -401,6 +447,7 @@ WeirPool.eelPieMoorings = (() => {
       ...piles,
       ...pubOutlines,
       ...hamOutlines,
+      slipOutline,
       stepsOutline,
       CLUB_DOCK,
     ]) {
@@ -420,6 +467,8 @@ WeirPool.eelPieMoorings = (() => {
     PONTOON_HALF,
     PILES,
     ROWING_STEPS,
+    SLIPWAY,
+    YARD_POSTS,
     SWAN_SHORE,
     BARMY_PUNT,
     HAM_WALLS,

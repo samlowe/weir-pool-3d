@@ -266,7 +266,7 @@ WeirPool.addEelPieClubs = (kit) => {
       for (const place of s === middle ? [s] : [s, width - s])
         beam([place - 0.1, place + 0.1], [head, headAt(s - 0.1) - 0.05]);
     addTallPanes(wall, [2.4, sill + 0.1, width - 4.8, head - sill - 0.15], 4);
-    addNameBoard(wall, [middle - 1.2, 2.3, 2.4, 1.95]);
+    addNameBoard(wall, [middle - 1.9, 2.3, 3.8, 1.95]);
   }
 
   /** Hang the Twickenham Yacht Club's name board, white in a thin blue frame, over the top of its arch. */
@@ -276,8 +276,8 @@ WeirPool.addEelPieClubs = (kit) => {
     const [to, top] = [from + width, bottom + height];
     addSign(wall, [from, bottom, width, height], "TWICKENHAM\nYACHT CLUB", {
       board: "#f2f4f3",
-      ink: "#3f6fa3",
-      font: "600 SIZE Georgia, serif",
+      ink: "#2f5f98",
+      font: "700 SIZE Georgia, serif",
     });
     for (const [across, tall] of [
       [

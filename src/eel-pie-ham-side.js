@@ -25,6 +25,30 @@ WeirPool.addEelPieHamSide = (kit) => {
   const [HONEY, ORANGE, BRICK, BLUE_GREY] = [0xc88f48, 0xa1573a, 0x9a7058, 0x8494a0];
   const [CONCRETE, PILING, EARTH, DARK_BOARDS] = [0xb5a57f, 0x6f604b, 0x7b7a52, 0x3d3b3a];
   const RIVER_BED = -5;
+  const { lerp } = WeirPool.util;
+  /** The flats behind the boathouse and those across the back channel, by their mapped outline or river front, and their floors. */
+  const FLATS = {
+    outline: [
+      [-352.7, -1687.5],
+      [-343.3, -1692.6],
+      [-344.6, -1694.9],
+      [-326, -1705],
+      [-320, -1693.9],
+      [-338.5, -1683.8],
+      [-337.3, -1681.6],
+      [-346.7, -1676.5],
+    ],
+    floors: 3,
+  };
+  const BANDED_TERRACE = {
+    river: [
+      [-672.3, -1536.5],
+      [-659.2, -1564.4],
+      [-629.4, -1605.3],
+      [-607.5, -1627.3],
+    ],
+    floors: 4,
+  };
 
   /** Raise a range with its ridge along the river, by its [u0, u1, v0, v1]: gabled at both ends. */
   function addLongRange(frame, [u0, u1, v0, v1], options) {
@@ -685,6 +709,118 @@ WeirPool.addEelPieHamSide = (kit) => {
     addBar(mouth, [0, mouth.length], [-0.4, -0.1], [-0.4, 0.45], PILING, surfaces.timber);
   }
 
+  /** Grow a climber over part of a wall, by its spans along and up, thinning out to a ragged edge at the top and sides. */
+  function addClimber(wall, [from, to], [low, high], color = 0x47602f) {
+    const count = Math.max(4, Math.round((to - from) / 0.45));
+    const topAt = (i) => {
+      const edge = Math.min(1, (Math.min(i, count - i) / count) * 5 + 0.25);
+      return lerp(low, high, edge * (0.72 + 0.28 * Math.sin(i * 2.7) * Math.cos(i * 1.3)));
+    };
+    for (let i = 0; i < count; i++) {
+      const [s0, s1] = [i, i + 1].map((step) => from + ((to - from) * step) / count);
+      const leaves = [
+        [s0, low],
+        [s1, low],
+        [s1, topAt(i + 1)],
+        [s0, topAt(i)],
+      ];
+      clad(wall, leaves, surfaces.foliage, color, 0.1 + (i % 3) * 0.03);
+    }
+  }
+
+  /** Grow ivy and climbers on the walls that show them in the photographs, and on a few of the plainer ones. */
+  function addClimbers() {
+    const chalet = createFrame([-423.4, -1627.3], [9.2, -2]);
+    addClimber(createWall(chalet, [0, 0], [9.4, 0]), [8, 9.4], [0, 2.9]);
+    addClimber(createWall(chalet, [9.4, 0], [9.4, 14.5]), [0, 7], [0, 2.4], 0x51692f);
+    const balcony = createFrame([-441.2, -1619.8], [1, -0.06]);
+    addClimber(createWall(balcony, [0, 13], [0, 0]), [6, 13], [0, 4.6]);
+    addClimber(createWall(balcony, [0, 0], [8.8, 0]), [0, 1], [0, 3.6], 0x5b7436);
+    const lopsided = createFrame([-485.8, -1606.2], [0.91, -0.41]);
+    addClimber(createWall(lopsided, [0, 0], [11.4, 0]), [0, 1.5], [0, 1.9], 0x51692f);
+    const { frame, width, depth } = BOATHOUSE;
+    addClimber(createWall(frame, [0, depth], [0, 0]), [2.4, depth], [0, 3.2]);
+    addClimber(createWall(frame, [width, 0], [width, depth]), [5.6, depth], [0, 2.8], 0x3d5429);
+    const [, gardens] = wallsAlong(HAM_WALLS.gardens);
+    addClimber(gardens, [27.5, 34], [-2.2, -0.7], 0x3d5429);
+    addClimber(gardens, [36.5, 42], [-1.9, -0.75], 0x51692f);
+    const [cabinWall] = wallsAlong(HAM_WALLS.gardens);
+    addClimber(cabinWall, [13, 21], [-2.1, -0.75], 0x3d5429);
+  }
+
+  /** List the walls round a mapped outline, facing out. */
+  function wallsRound(outline) {
+    const area = outline.reduce((sum, [x, z], i) => {
+      const [nextX, nextZ] = outline[(i + 1) % outline.length];
+      return sum + x * nextZ - nextX * z;
+    }, 0);
+    const loop = area > 0 ? [...outline].reverse() : outline;
+    return wallsAlong([...loop, loop[0]]);
+  }
+
+  /**
+   * Refit the block of flats behind the boathouse, which is one of the ordinary mapped ones, over its own walls: brick below, two white
+   * floors above, wide windows, and white balconies along its longer sides.
+   */
+  function addFlats() {
+    const STOREY = 2.9;
+    const { outline, floors } = FLATS;
+    const top = floors * STOREY;
+    const brickTop = (floors - 2) * STOREY + 0.2;
+    for (const wall of wallsRound(outline)) {
+      const { length } = wall;
+      const span = [-0.2, length + 0.2];
+      addBar(wall, span, [-0.2, brickTop], [-0.1, 0.2], 0xa4664a, surfaces.brick);
+      addBar(wall, span, [brickTop, top + 0.7], [-0.1, 0.2], 0xeceae4, surfaces.render);
+      addBar(wall, span, [top + 0.7, top + 0.84], [-0.3, 0.28], 0x8b9094);
+      if (length < 4) continue;
+      const bays = Math.max(1, Math.round(length / 4.2));
+      for (let floor = 0; floor < floors; floor++)
+        for (let bay = 0; bay < bays; bay++) {
+          const s = ((bay + 0.5) * length) / bays - 1.3;
+          const foot = floor * STOREY;
+          const isBalcony = floor > 0 && length > 9 && bay % 2 === 0;
+          const window = isBalcony ? [s, foot + 0.15, 2.6, 2.2] : [s, foot + 0.9, 2.6, 1.4];
+          addPatch(wall, window, surfaces.plain, WHITE, 0.22);
+          const [left, sill, wide, tall] = window;
+          for (const pane of [0, 1])
+            addPatch(
+              wall,
+              [left + 0.08 + (pane * wide) / 2, sill + 0.08, wide / 2 - 0.16, tall - 0.16],
+              surfaces.plain,
+              0x4d5c64,
+              0.25,
+            );
+          if (!isBalcony) continue;
+          addBar(wall, [s - 0.5, s + 3.1], [foot - 0.1, foot + 0.06], [0.2, 1.5], WHITE);
+          addBar(wall, [s - 0.5, s + 3.1], [foot + 0.06, foot + 1], [1.42, 1.48], 0xc9d3d6);
+          addBar(wall, [s - 0.5, s + 3.1], [foot + 1, foot + 1.07], [1.38, 1.52], WHITE);
+        }
+    }
+  }
+
+  /** Refit the river front of the long flats across the water behind the wild tip: brick with white bands and rows of white windows. */
+  function addBandedTerrace() {
+    const { river, floors } = BANDED_TERRACE;
+    const STOREY = 2.9;
+    for (const wall of wallsAlong(river)) {
+      const { length } = wall;
+      const top = floors * STOREY;
+      addBar(wall, [-0.1, length + 0.1], [-0.2, top + 0.5], [-0.1, 1.65], 0x9a6a50, surfaces.brick);
+      for (let floor = 1; floor <= floors; floor++) {
+        const low = floor * STOREY - 0.35;
+        addBar(wall, [-0.15, length + 0.15], [low, low + 0.85], [1.6, 1.8], WHITE);
+      }
+      const bays = Math.round(length / 3.6);
+      for (let floor = 0; floor < floors; floor++)
+        for (let bay = 0; bay < bays; bay++) {
+          const s = ((bay + 0.5) * length) / bays - 1.1;
+          addPatch(wall, [s, floor * STOREY + 0.75, 2.2, 1.5], surfaces.plain, WHITE, 1.68);
+          addPatch(wall, [s + 0.1, floor * STOREY + 0.85, 2, 1.3], surfaces.plain, 0x46555d, 1.71);
+        }
+    }
+  }
+
   addBoathouse();
   addShed();
   addLanternBungalow();
@@ -697,9 +833,12 @@ WeirPool.addEelPieHamSide = (kit) => {
   addPorchBungalow();
   addWaterside();
   addDockBridge();
+  addClimbers();
+  addFlats();
+  addBandedTerrace();
 };
 
-/** The loose things on that side of the island, and its wild tip. */
+/** The loose things on that side of the island, and where nothing grows there by itself. */
 WeirPool.eelPieHamSide = (() => {
   const { world, util, houseboats, pontoons, eelPieMoorings } = WeirPool;
   const { boxAt, rodBetween, gangwayParts } = util;
@@ -797,72 +936,6 @@ WeirPool.eelPieHamSide = (() => {
     ],
   ];
 
-  /** Thicken the wild tip: rows of low bushes down to the water along both its banks and over it, listed as PLANTS are. */
-  function tipBushes() {
-    const random = util.seededRandom(1813);
-    const rows = [
-      { from: [-558, -1553.2], to: [-507, -1579.2], every: 0.95, height: [1.5, 2.5], foot: 0.1 },
-      { from: [-557, -1555.4], to: [-508, -1580.6], every: 1.2, height: [2, 3.4], foot: 1 },
-      { from: [-553, -1561], to: [-514, -1581.5], every: 1.9, height: [3, 4.8], foot: 2 },
-      { from: [-550, -1567.5], to: [-516, -1588], every: 2.6, height: [3.2, 5.2], foot: 2 },
-      { from: [-560.5, -1560.6], to: [-528, -1614.5], every: 1.5, height: [2.2, 4], foot: 1.2 },
-    ];
-    return rows.flatMap(({ from, to, every, height: [low, high], foot }) => {
-      const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
-      const count = Math.floor(length / every);
-      return Array.from({ length: count }, (_, i) => {
-        const share = (i + random() * 0.8) / count;
-        const height = low + random() * (high - low);
-        return [
-          i % 3 === 1 ? "ash" : "oak",
-          from[0] + (to[0] - from[0]) * share,
-          from[1] + (to[1] - from[1]) * share + random() * 0.8,
-          height,
-          height * (1.2 + random() * 0.5),
-          foot,
-        ];
-      });
-    });
-  }
-
-  /** The low bushes in the gardens along the water. */
-  const GARDEN_BUSHES = [
-    ["oak", -434.6, -1614.4, 2, 2.6],
-    ["ash", -426.4, -1618.2, 1.8, 2.4],
-    ["oak", -419, -1621.4, 2.2, 3],
-    ["ash", -416.4, -1623.6, 1.7, 2.2],
-    ["oak", -406.6, -1630.2, 1.8, 2.8],
-    ["ash", -403.4, -1631, 1.3, 2],
-    ["oak", -383.2, -1636.4, 1.7, 2.6],
-    ["ash", -378.4, -1637.4, 2.4, 2.8],
-    ["oak", -461, -1606.4, 1.4, 2.2],
-  ];
-
-  /** The trees along that side, after the photographs, as [species, x, z, height, breadth, foot], the foot being the ground if left out. */
-  const PLANTS = [
-    ["willow", -559.5, -1556.4, 4.8, 6.6, 1.2],
-    ...tipBushes(),
-    ["ash", -538, -1573, 11, 8],
-    ["ash", -533, -1576, 12.5, 7.5],
-    ["ash", -527, -1579, 18.5, 11],
-    ["ash", -523, -1586, 15, 8],
-    ["ash", -518.6, -1583.5, 14.5, 7],
-    ["ash", -515.6, -1589, 15.5, 7.5],
-    ["ash", -511.8, -1586, 14, 6.5],
-    ["oak", -505.6, -1589.2, 15.5, 13],
-    ["ash", -484.6, -1598.4, 9.5, 5],
-    ["ash", -467, -1626.5, 18, 14],
-    ["ash", -452.5, -1618.5, 18.5, 15],
-    ["cedar", -436.2, -1642, 17, 9],
-    ["oak", -437.6, -1614.8, 4.2, 4.6],
-    ["oak", -431.2, -1616.6, 4.8, 4.6],
-    ["oak", -422.3, -1621.6, 6, 6.6],
-    ["ash", -410.2, -1632, 3.2, 3],
-    ...GARDEN_BUSHES,
-    ["oak", -386.6, -1658.5, 16, 12],
-    ["ash", -381, -1636.6, 2.6, 2.8],
-  ];
-
   /** List all of the loose things as parts to merge. */
   const listParts = () => [
     ...rustyHullParts(),
@@ -871,5 +944,5 @@ WeirPool.eelPieHamSide = (() => {
     ...mooringBlockParts(),
   ];
 
-  return { BUILT_OVER, PLANTS, listParts };
+  return { BUILT_OVER, listParts };
 })();
