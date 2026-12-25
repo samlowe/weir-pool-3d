@@ -429,5 +429,5 @@ WeirPool.swanIslandYard = (() => {
     return mesh;
   }
 
-  return { cruisers, slip, fitIsland, isSlipEdge, build };
+  return { cruisers, slip, fitIsland, isSlipEdge, vehicleParts, build };
 })();

@@ -267,7 +267,6 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
     const group = new THREE.Group();
     group.name = `${id}-reach`;
     group.userData.bounds = bounds;
-    group.userData.reach = id;
     const land = ground.createGround({ bounds, waters, painting, isContinued: true });
     const bankMeshes = riverBanks.createMeshes(banks, bankMaterials);
     const plants = createVegetation({ species, foliage });

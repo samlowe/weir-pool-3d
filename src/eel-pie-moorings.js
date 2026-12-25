@@ -1,8 +1,9 @@
 /*
  * What lies in the water about Eel Pie Island: the boats, the piles that hold them, and the feet of what is built at its edge. The boats
  * by the footbridge, by the yard, by the Twickenham Yacht Club and in the row off the island's downstream end are after photographs from
- * the water, their exact places judged by eye. Those by the pontoon upstream of the bridge and all on the Ham side are made up. This is
- * loaded before the world is built, so that they can stand in the way of others. The channel on the Twickenham side has to be left open.
+ * the water, their exact places judged by eye, and so are those on the main channel's side from the wild tip down to the shed past the
+ * boathouse. Those by the pontoon upstream of the bridge, and further down on the main channel's side, are made up. This is loaded before
+ * the world is built, so that they can stand in the way of others. The channel on the Twickenham side has to be left open.
  */
 WeirPool.eelPieMoorings = (() => {
   const { BEAMS } = WeirPool.houseboats;
@@ -142,7 +143,7 @@ WeirPool.eelPieMoorings = (() => {
   }));
 
   /** Boats against the edge of the island, each by the line that it lies along, metres along that, length, kind and colours. */
-  const [HUT_WALL, HAM_WEST] = [
+  const [HUT_WALL, HAM_EAST] = [
     [
       [-409.3, -1744.3],
       [-401.5, -1748.1],
@@ -155,9 +156,8 @@ WeirPool.eelPieMoorings = (() => {
   const besideIsland = [
     [HUT_WALL, -1, 0, 4.2, "dinghy", WORKBOAT_BLUE, 0xd8d3c4],
     [HUT_WALL, -1, 4.7, 3.8, "dinghy", WORKBOAT_BLUE, 0xd8d3c4],
-    [HAM_WEST, -1, 2, 12.4, "cabin", 0x59655f, CHARCOAL],
-    [HAM_WEST, -1, 16.4, 14.6, "barge", DARK_RED, 0x6d6a5f],
-    [HAM_WEST, -1, 33, 10.8, "cabin", WHITE, 0x55595b],
+    [HAM_EAST, -1, 2, 12.4, "cabin", 0x59655f, CHARCOAL],
+    [HAM_EAST, -1, 16.4, 14.6, "barge", DARK_RED, 0x6d6a5f],
   ].map(([line, side, along, length, kind, color, roof]) => ({
     ...besideLine(line, along, side * (FENDER + BEAMS[kind] / 2), length),
     kind,
@@ -165,7 +165,124 @@ WeirPool.eelPieMoorings = (() => {
     roof,
   }));
 
-  const houseboats = [...boatsAlong, ...yardWorkboats, ...besideIsland];
+  /** The island's edge on the main channel where it is walled or piled, in stretches that run downstream, as [x, z] points. */
+  const HAM_WALLS = {
+    tipPiling: [
+      [-490, -1588.2],
+      [-479.6, -1593.1],
+    ],
+    dockMouth: [
+      [-479.6, -1593.1],
+      [-475.5, -1594.5],
+    ],
+    gardens: [
+      [-475.5, -1594.5],
+      [-455.3, -1604.1],
+      [-414.9, -1618.4],
+    ],
+    boathousePiling: [
+      [-408.6, -1625.6],
+      [-374, -1634.3],
+    ],
+    boathouse: [
+      [-373.9, -1633.8],
+      [-356.7, -1639.6],
+    ],
+    shedPiling: [
+      [-350.6, -1643.1],
+      [-342.9, -1647],
+      [-338.8, -1649.1],
+    ],
+  };
+  /** The flat deck over a mooring there: metres along the gardens' longer wall that it spans, and out over the river. */
+  const HAM_DECK = { from: 2.4, to: 15.4, out: 2.5 };
+  /** Lines to moor along there: the edge at the wild tip, the gardens' wall and on past its end, and the piling by the boathouse. */
+  const [TIP_EDGE, GARDENS_EDGE, PILING_EDGE, SHED_EDGE] = [
+    [
+      [-498.4, -1584.2],
+      [-479.6, -1593.1],
+    ],
+    [
+      [-455.3, -1604.1],
+      [-408.3, -1620.7],
+    ],
+    HAM_WALLS.boathousePiling,
+    [
+      [-350.6, -1643.1],
+      [-338.8, -1649.1],
+    ],
+  ];
+  /** Metres that a wall there stands out from the mapped edge. */
+  const WALL_OUT = 0.5;
+
+  /** What the sailing barge has besides: leeboards, by their colour, and half a turn, so that its bow is upstream. */
+  const SAILING_BARGE = { leeboard: 0x8f4a30, turn: Math.PI };
+
+  /** Turn a boat about where it lies. */
+  const turned = (place, turn = 0) => ({ ...place, angle: place.angle + turn });
+  /** The boats in photographs of that side, each by the line that it lies along, metres along that and out from it, length and kind. */
+  const besideHam = [
+    [TIP_EDGE, 2.2, 0, 14.6, "liveaboard", 0x24282f, 0x9fc4c9, SAILING_BARGE],
+    [TIP_EDGE, 9.4, 4.8, 3.6, "dinghy", WHITE, 0x9a835f],
+    [GARDENS_EDGE, 4.6, 0.7, 6.4, "dinghy", 0x35506e, 0x8f8a7a],
+    [GARDENS_EDGE, 25.4, 0, 10.4, "covered", 0x2d5c8e, 0xd9dcd8],
+    [GARDENS_EDGE, 37.4, 0, 9.4, "covered", 0x3a2c30, 0xe6e3da],
+    [PILING_EDGE, 1, 0, 4.8, "launch", 0x2f7d55, 0xd8c53a],
+    [PILING_EDGE, 7, 0, 11.4, "flybridge", NAVY, 0x2a3f6e],
+  ].map(([line, along, out, length, kind, color, roof, more]) => ({
+    ...turned(
+      besideLine(line, along, WALL_OUT + FENDER + out + BEAMS[kind] / 2, length),
+      more?.turn,
+    ),
+    kind,
+    color,
+    roof,
+    ...more,
+  }));
+
+  /** The two small pontoons there, and half their width: one by the piling, with a ramp to the bank, and one by the little dock. */
+  const HAM_PONTOON_HALF = 0.9;
+  /** Place a line beside another, between two distances along that and some metres out from it. */
+  const alongEdge = (line, [from, to], out) =>
+    [from, to].map((metres) => {
+      const { x, z } = besideLine(line, metres, out, 0.01);
+      return [x, z];
+    });
+  const HAM_PONTOONS = {
+    boathouse: alongEdge(PILING_EDGE, [20.4, 27.2], WALL_OUT + 0.3 + HAM_PONTOON_HALF),
+    dock: alongEdge(HAM_WALLS.gardens, [2, 10.4], WALL_OUT + 0.3 + HAM_PONTOON_HALF),
+  };
+  const besidePontoons = [[HAM_PONTOONS.boathouse, 0.4, 4.6, "launch", 0xc9d6dc, 0x9aa1a3]].map(
+    ([line, along, length, kind, color, roof]) => ({
+      ...besideLine(line, along, HAM_PONTOON_HALF + FENDER + BEAMS[kind] / 2, length),
+      kind,
+      color,
+      roof,
+    }),
+  );
+
+  /** The cruisers in the photographs, each by its line, metres along, metres out to its side, length and style. */
+  const hamCruisers = [
+    [GARDENS_EDGE, 16.6, WALL_OUT + FENDER, 7.4, 1],
+    [HAM_PONTOONS.dock, 1.4, HAM_PONTOON_HALF + FENDER, 6, 0],
+    [SHED_EDGE, 0.3, WALL_OUT + FENDER, 12.4, 2],
+  ].map(([line, along, out, length, style]) => ({
+    ...besideLine(line, along, out + length * CRUISER_HALF_BEAM, length),
+    style,
+  }));
+  cruisers.push(...hamCruisers);
+
+  /** The rusty hull hauled up in the gap past the boathouse, and the timber block at the barge's end. */
+  const RUSTY_HULL = { x: -353.4, z: -1643.4, angle: Math.atan2(-0.32, -0.95), length: 7.6 };
+  const HAM_BLOCK = [-483.6, -1589.4];
+
+  const houseboats = [
+    ...boatsAlong,
+    ...yardWorkboats,
+    ...besideIsland,
+    ...besideHam,
+    ...besidePontoons,
+  ];
 
   /** The Twickenham Yacht Club's dinghies, bow on to its pontoon: metres along it, length, colour, lean, and the cover or a sail. */
   const dinghies = [
@@ -238,6 +355,30 @@ WeirPool.eelPieMoorings = (() => {
   };
   /** The flat workboat at the Embankment's wall before the Barmy Arms, with its bow upstream. */
   const BARMY_PUNT = { x: -402.5, z: -1788.2, angle: Math.atan2(-0.899, 0.438), length: 5 };
+  /** Outline what stands along a line, by half its width. */
+  const outlineAlong = ([[ax, az], [bx, bz]], half) =>
+    outlineOf(
+      {
+        x: (ax + bx) / 2,
+        z: (az + bz) / 2,
+        angle: Math.atan2(bx - ax, bz - az),
+        length: Math.hypot(bx - ax, bz - az),
+      },
+      half,
+    );
+  /** What is fixed in the water on the main channel's side: walls, the deck, pontoons, the rusty hull and the timber block. */
+  const hamOutlines = [
+    ...Object.values(HAM_WALLS).flatMap((line) =>
+      line.slice(1).map((end, i) => outlineAlong([line[i], end], WALL_OUT)),
+    ),
+    outlineAlong(
+      alongEdge(GARDENS_EDGE, [HAM_DECK.from, HAM_DECK.to], HAM_DECK.out / 2),
+      HAM_DECK.out / 2,
+    ),
+    ...Object.values(HAM_PONTOONS).map((line) => outlineAlong(line, HAM_PONTOON_HALF)),
+    outlineOf(RUSTY_HULL, 1.7),
+    outlineOf({ x: HAM_BLOCK[0], z: HAM_BLOCK[1], angle: 0, length: 0.5 }, 0.8),
+  ];
   const pubOutlines = [
     outlineOf(BARMY_PUNT, 0.85),
     outlineOf(SWAN_SHORE.tender, 0.7),
@@ -255,7 +396,14 @@ WeirPool.eelPieMoorings = (() => {
   function draw({ context, trace }) {
     const piles = PILES.map(([x, z]) => outlineOf({ x, z, angle: 0, length: 0.5 }, 0.25));
     context.fillStyle = context.strokeStyle = "#000";
-    for (const outline of [...outlines, ...piles, ...pubOutlines, stepsOutline, CLUB_DOCK]) {
+    for (const outline of [
+      ...outlines,
+      ...piles,
+      ...pubOutlines,
+      ...hamOutlines,
+      stepsOutline,
+      CLUB_DOCK,
+    ]) {
       trace(outline);
       context.fill();
     }
@@ -274,6 +422,12 @@ WeirPool.eelPieMoorings = (() => {
     ROWING_STEPS,
     SWAN_SHORE,
     BARMY_PUNT,
+    HAM_WALLS,
+    HAM_DECK,
+    HAM_PONTOONS,
+    HAM_PONTOON_HALF,
+    RUSTY_HULL,
+    HAM_BLOCK,
     cruisers,
     houseboats,
     dinghies,

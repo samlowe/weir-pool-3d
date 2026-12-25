@@ -450,7 +450,6 @@ WeirPool.createLandscape = () => {
 
   const stubGroup = new THREE.Group();
   stubGroup.name = "past-last-reach";
-  stubGroup.userData.reach = lastReach?.id;
   stubGroup.userData.bounds = WeirPool.tiles.around(stub.water);
   const painting = describeGround();
   addGround(painting);

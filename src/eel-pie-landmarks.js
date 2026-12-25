@@ -32,8 +32,11 @@ WeirPool.eelPieLandmarks = (() => {
     };
   }
 
+  /** List the colours that a chalet's roof may be. */
+  const chaletRoofs = ({ COLOR }) => [COLOR.tile, COLOR.slate, 0x5f665f];
+
   /** Build a boarded chalet of one floor over a footprint, its roof ridge along the longer way. */
-  function addChalet(kit, points, color) {
+  function addChalet(kit, points, { color, roof }) {
     const { surfaces, createFrame, createWall, addGabledRange, addOpening, COLOR } = kit;
     const fit = fitRectangle(toPoints(points));
     const isLong = fit.width > fit.depth;
@@ -51,7 +54,7 @@ WeirPool.eelPieLandmarks = (() => {
       ridge: 2.6 + Math.min(2.4, width * 0.3),
       surface: surfaces.timber,
       color,
-      roof: kit.pick([COLOR.tile, COLOR.slate, 0x5f665f]),
+      roof,
       trim: COLOR.white,
     });
     const ends = [
@@ -72,17 +75,23 @@ WeirPool.eelPieLandmarks = (() => {
 
   /**
    * Build them all.
-   * @param {object[]} chalets The island's small houses, each with its map outline as flat points.
+   * @param {object[]} chalets The island's small houses, each with its id and its map outline as flat points. Those on the Ham side that
+   *   are built by hand are among them, so that the others keep the looks that chance gave them.
    * @returns {THREE.Group} The buildings, with one mesh for each material.
    */
   function build(chalets) {
+    const builtByHand = new Set(WeirPool.EEL_PIE_HAM_SIDE_IDS);
     const kit = WeirPool.createBuildingKit({ name: "eel-pie-landmarks", seed: 1957 });
     WeirPool.addEelPieBoathouses(kit);
     WeirPool.addEelPieClubs(kit);
     WeirPool.addEelPieSwan(kit);
     WeirPool.addEelPieBarmyArms(kit);
     WeirPool.addEelPieWharf(kit);
-    for (const { points } of chalets) addChalet(kit, points, kit.pick(CHALET_COLORS));
+    WeirPool.addEelPieHamSide(kit);
+    for (const { id, points } of chalets) {
+      const looks = { color: kit.pick(CHALET_COLORS), roof: kit.pick(chaletRoofs(kit)) };
+      if (!builtByHand.has(Number(id))) addChalet(kit, points, looks);
+    }
     WeirPool.addEelPieFrontage(kit);
     kit.addMeshes();
     kit.group.name = "eel-pie-landmarks";

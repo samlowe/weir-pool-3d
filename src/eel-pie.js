@@ -1,11 +1,12 @@
 /*
  * The reach about Eel Pie Island: Twickenham's Embankment and York House's gardens, the island with its boatyards, clubs and chalets, and
  * the Ham bank across from it. src/reach-scenery.js builds it from OpenStreetMap; this file has what else is known about it, and what has
- * been made up to fill the gaps. The channel on the Twickenham side is after photographs; the Ham side and the island's two ends, which
- * are a wooded nature reserve, are kept plain.
+ * been made up to fill the gaps. The channel on the Twickenham side is after photographs, and so is the main channel's side from the
+ * upstream tip to the big boathouse. The rest of that side and the island's downstream end, which is just woods, are kept plain.
  */
 WeirPool.reachDesigns["eel-pie"] = (() => {
   const { util, pontoons, planting, eelPieMoorings, eelPieEmbankment, eelPieLandmarks } = WeirPool;
+  const { eelPieHamSide } = WeirPool;
   const { toPoints, pointInPolygon } = util;
   const { LEVELS } = WeirPool.world;
   const DATA = WeirPool.REACH_DATA?.["eel-pie"];
@@ -158,6 +159,17 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
     area(CLUB_LAWN, "#7d9a4a"),
   ];
 
+  /** Describe a tree in full leaf from its kind, place, height and, if they are not the usual ones, breadth and foot. */
+  const growTree = ([species, x, z, height, breadth, y = LEVELS.ground]) => ({
+    species,
+    x,
+    z,
+    height,
+    breadth,
+    y,
+    staysGreen: true,
+  });
+
   /** Trees placed by hand: those in photographs, the pin oaks along the Embankment, and those close about the yacht clubs. */
   const TREES = [
     ["ash", -401.6, -1731.2, 16],
@@ -187,20 +199,12 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
     ["willow", -130, -1866.4, 9],
     ["willow", -121, -1866, 11],
     ["ash", -118, -1873, 13],
-    ["willow", -112, -1865.6, 10],
+    ["willow", -114.6, -1865.6, 10],
     ["willow", 34, -1836, 11],
     ["oak", 28, -1862, 15],
     ["oak", -26, -1858, 14],
     ["ash", 6, -1868, 14],
-  ].map(([species, x, z, height, breadth]) => ({
-    species,
-    x,
-    z,
-    height,
-    breadth,
-    y: LEVELS.ground,
-    staysGreen: true,
-  }));
+  ].map(growTree);
 
   const listPlants = () => TREES;
 
@@ -227,9 +231,7 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
    * door's, and the slim young ones on the Embankment before the Barmy Arms.
    */
   const PUB_PLANTS = [
-    ["willow", -107.8, -1865, 11, 10],
-    ["ash", -112, -1873.5, 18, 14],
-    ["oak", -108, -1871.5, 12, 9],
+    ["ash", -118.5, -1874.5, 18, 12],
     ["ash", -98.4, -1873.6, 3.6, 2.4],
     ["ash", -90, -1873, 3.4, 2.2],
     ["oak", -87.2, -1888.5, 7, 6.5],
@@ -239,18 +241,11 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
     ["ash", -405.4, -1797.4, 6.2, 2.6],
     ["ash", -400.3, -1799.8, 7.6, 1.9],
     ["ash", -391.7, -1804, 6.4, 2.8],
-  ].map(([species, x, z, height, breadth]) => ({
-    species,
-    x,
-    z,
-    height,
-    breadth,
-    y: LEVELS.ground,
-    staysGreen: true,
-  }));
-  for (const outline of eelPieEmbankment.BUILT_OVER) planting.buildOver(outline);
+  ].map(growTree);
+  for (const outline of [...eelPieEmbankment.BUILT_OVER, ...eelPieHamSide.BUILT_OVER])
+    planting.buildOver(outline);
 
-  /** List the bushes that hang thickly over the water there and on the island below the bridge, and what grows about the pubs. */
+  /** List the bushes that hang thickly over the water there and on the island below the bridge, and the pubs' and the Ham side's plants. */
   function listOvergrowth() {
     const random = util.seededRandom(1744);
     return [
@@ -260,7 +255,7 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
       [STUDIO_BANK, { every: 0.8, aside: [-0.6, 2.2], foot: [1.6, 2.4], height: [1.2, 2.4] }],
     ]
       .flatMap(([line, row]) => planting.plantRow(line, random, { species: "shrub", ...row }))
-      .concat(PUB_PLANTS);
+      .concat(PUB_PLANTS, eelPieHamSide.PLANTS.map(growTree));
   }
 
   /** Build the mapped pontoons and gangways, but for the Twickenham Yacht Club's, whose own is longer. */
@@ -307,6 +302,10 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
       eelPieLandmarks.build(listChalets(DATA.buildings)),
       ...eelPieEmbankment.buildWalls(),
     ],
-    listParts: () => [...pierParts(), ...eelPieEmbankment.listParts()],
+    listParts: () => [
+      ...pierParts(),
+      ...eelPieEmbankment.listParts(),
+      ...eelPieHamSide.listParts(),
+    ],
   };
 })();

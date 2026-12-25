@@ -642,6 +642,25 @@ WeirPool.eelPieEmbankment = (() => {
     }));
   }
 
+  /** Park a few plain cars behind the hedges before the Barmy Arms and the cottages, by metres along the Embankment's wall and colour. */
+  function parkedCarParts() {
+    const car = { length: 4.2, height: 1.45, cab: 0.52, back: -0.06 };
+    const onEmbankment = placeAt([-416.3, -1782.5], [0.899, -0.438]);
+    return [
+      [-4, 0x7a1f24],
+      [-0.6, 0xe4e5e2],
+      [4.6, 0x2b2f33],
+      [8.8, 0xa5231f],
+      [12, 0x23262a],
+      [15.4, 0xc9cccd],
+      [29.6, 0x33383d],
+      [32.8, 0xb3261f],
+    ].flatMap(([along, color]) => {
+      const [x, z] = onEmbankment(along, 13);
+      return WeirPool.swanIslandYard.vehicleParts({ x, z, angle: 0.45 }, car, color);
+    });
+  }
+
   /** List all that is built here as parts to merge. */
   const listParts = () => [
     ...bridgeParts(),
@@ -654,6 +673,7 @@ WeirPool.eelPieEmbankment = (() => {
     ...clubPontoonParts(),
     ...swanShoreParts(),
     ...puntParts(),
+    ...parkedCarParts(),
   ];
 
   return {
