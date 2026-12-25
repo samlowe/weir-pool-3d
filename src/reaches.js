@@ -201,3 +201,47 @@ WeirPool.defineReach({
     WeirPool.eelPieMoorings?.draw(sheet);
   },
 });
+
+/**
+ * Where Hammerton's Ferry lies at each side of the river, by the middle of the boat and the way its bow points, in radians from south
+ * towards east. It faces upstream at both, with its bow at the landing: alongside the pontoon that OpenStreetMap has the Twickenham landing
+ * on, and slanting in to the bank at the end of the Ham one's jetty. The Ham landing is where OpenStreetMap has steps, at the end of the
+ * path from Ham House.
+ */
+WeirPool.FERRY_LANDINGS = {
+  twickenham: { x: 380.8, z: -1879.2, heading: -1.268 },
+  ham: { x: 462.6, z: -1828.6, heading: -0.927 },
+};
+
+/** Half the length and beam of Hammerton's Ferry in metres, judged from photographs. */
+WeirPool.HAMMERTONS_FERRY = { halfLength: 3.8, halfWidth: 1.35 };
+
+WeirPool.defineReach({
+  id: "ham-house",
+  limit: [
+    [670, -2030],
+    [670, -1890],
+  ],
+  /* Down the middle, a little to the Ham side of Hammerton's Ferry's pontoon. */
+  course: [
+    [80, -1786],
+    [160, -1788],
+    [270, -1808],
+    [400, -1851],
+    [507, -1893],
+    [620, -1938],
+  ],
+  /* On past Petersham, and to the Surrey side of Glover's Island. */
+  onward: [
+    [700, -1972],
+    [790, -2020],
+    [880, -2075],
+    [960, -2110],
+    [1030, -2175],
+    [1080, -2260],
+    [1120, -2345],
+    [1147, -2430],
+    [1158, -2520],
+  ],
+  drawObstacles: (sheet) => WeirPool.hamHouseMoorings?.draw(sheet),
+});

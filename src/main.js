@@ -29,6 +29,29 @@
     "Minus",
     "Equal",
   ];
+  /** Colours of those who paddle about the slipway by Ham House's car park. */
+  const HAM_PADDLEBOARDERS = [
+    { board: 0xd9477a, vest: 0x2458a6, top: 0x20242b, hair: 0x17120f, skin: 0x8d5a3c },
+    {
+      board: 0x5fae4d,
+      pad: 0x3a4a3c,
+      vest: 0xe9c22e,
+      top: 0x6d3a55,
+      hair: 0xa9824f,
+      hasPonytail: true,
+    },
+  ];
+  const KAYAKERS = [
+    { hull: 0xe07b1c, blade: 0xf0d23c, vest: 0xc92a24, top: 0x2f4a5c, cap: 0x24405c },
+    {
+      hull: 0x2f8fc4,
+      blade: 0xf1f1ec,
+      vest: 0xe8641e,
+      top: 0x3f6f5a,
+      hair: 0x6b4a2c,
+      hasPonytail: true,
+    },
+  ];
   const PADDLEBOARDERS = [
     { board: 0x1f9aa8, vest: 0xe8641e, top: 0x31475c, hair: 0x4a3222 },
     {
@@ -83,6 +106,11 @@
     coach: WeirPool.createCoachLaunch(),
     paddleboarders: PADDLEBOARDERS.map((colors) => WeirPool.createPaddleboarder({ colors })),
     belle: WeirPool.createYarmouthBelle(),
+    ferry: WeirPool.createHammertonsFerry(),
+    locals: {
+      paddleboarders: HAM_PADDLEBOARDERS.map((colors) => WeirPool.createPaddleboarder({ colors })),
+      kayaks: KAYAKERS.map((colors) => WeirPool.createKayak({ colors })),
+    },
   });
   const wildlife = WeirPool.createWildlife();
   const launch = WeirPool.createLaunch();

@@ -28,6 +28,8 @@ WeirPool.createWater = (renderer, sky) => {
     coach: { speed: 4.5, halfBeam: 0.8, height: 0.03, tail: 12, spread: 0.3, froth: 0.19 },
     eight: { speed: 4.5, halfBeam: 0.3, height: 0.012, tail: 14, spread: 0.1, froth: 0.17 },
     scull: { speed: 3.5, halfBeam: 0.3, height: 0.008, tail: 9, spread: 0.1, froth: 0.12 },
+    ferry: { speed: 2, halfBeam: 1.3, height: 0.018, tail: 11, spread: 0.3, froth: 0.14 },
+    kayak: { speed: 1.5, halfBeam: 0.35, height: 0.005, tail: 4, spread: 0.18, froth: 0 },
     paddleboarder: { speed: 1.2, halfBeam: 0.4, height: 0.004, tail: 3, spread: 0.2, froth: 0 },
   };
 

@@ -13,6 +13,8 @@ WeirPool.findWayOut = (from, to, roomAt, spacing) => {
   const { lerp } = WeirPool.util;
   const LEAST_ROOM = 1.25;
   const LEAST_ROOM_KEPT = 3;
+  /** Water in which the ends of the hull are near a bank, in metres of room, and how much further it is worth going to keep out of it. */
+  const TIGHT = { room: 4, worth: 4 };
   const LONG_WAY = 150;
   const isLong = Math.hypot(to.x - from.x, to.z - from.z) > LONG_WAY;
   const SQUARE = isLong ? 2 : 1;
@@ -115,7 +117,10 @@ WeirPool.findWayOut = (from, to, roomAt, spacing) => {
       if (known?.isDone) continue;
       const room = known?.room ?? roomAt(from.x + column * SQUARE, from.z + row * SQUARE);
       if (room < LEAST_ROOM) continue;
-      const crowding = 1 + 2.5 * Math.max(0, 1 - room / EASY_ROOM);
+      const crowding =
+        1 +
+        2.5 * Math.max(0, 1 - room / EASY_ROOM) +
+        TIGHT.worth * Math.max(0, 1 - room / TIGHT.room);
       const cost = here.cost + length * crowding;
       if (known && known.cost <= cost) continue;
       if (known) known.isDone = true;
@@ -126,4 +131,33 @@ WeirPool.findWayOut = (from, to, roomAt, spacing) => {
     }
   }
   return null;
+};
+
+/**
+ * Tell whether water is shut in, such as a flooded dock behind its gate, so that no boat could come or go.
+ * @param {{x: number, z: number}} from A place in it.
+ * @param {(x: number, z: number) => number} roomAt Metres of open water around a point.
+ * @returns {boolean} True if there is less water about it than any stretch of river has.
+ */
+WeirPool.isShutIn = (from, roomAt) => {
+  const LEAST_ROOM = 1.25;
+  const RIVER_AREA = 1500;
+  const reached = new Set(["0,0"]);
+  const due = [[0, 0]];
+  while (due.length && reached.size < RIVER_AREA) {
+    const [column, row] = due.pop();
+    for (const [dx, dz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const [x, z] = [column + dx, row + dz];
+      const key = `${x},${z}`;
+      if (reached.has(key) || roomAt(from.x + x, from.z + z) < LEAST_ROOM) continue;
+      reached.add(key);
+      due.push([x, z]);
+    }
+  }
+  return reached.size < RIVER_AREA;
 };

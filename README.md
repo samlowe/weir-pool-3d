@@ -47,7 +47,7 @@ The river flow button (wavy lines under an arrow) shows a slider for the flow ov
 a second). It starts at 5, as in a dry spell. At the [Kingston gauge](https://environment.data.gov.uk/hydrology/station/8496ce69-482c-406a-a2f0-ac418ef8f099),
 just upstream, about 50 is typical, most years pass 300, and the highest since 1990 was 507. The current runs hardest in midstream and in
 narrows, and is slack behind pontoons and close to the banks, so the bow is swept round as you come out into it: try the JH
-pontoons at 300. The speed shown is over the ground. Above 100 cumecs the rowers, paddleboarders and passenger boat stop going out.
+pontoons at 300. The speed shown is over the ground. Above 100 cumecs the rowers, paddleboarders, passenger boat and ferry stop going out.
 The water level does not change, and there are no tides yet.
 
 Add `#view=helm` to the address to start in a view (`replay`, `chase`, `helm`, `bow`, `crew`, `waterline`, `trackside`,
@@ -79,6 +79,12 @@ An eight with its coach's launch, and a sculler, row below the locks. Now and th
 at the barge lock (she waits outside if you are in it), and when the sun is out a pair of paddleboarders may come by; they
 kneel if your wash is big. They all show as small dots on the map, keep out of your way where they can, and shrug off a bump. Swans and ducks keep near the banks.
 
+Below Eel Pie Island, Hammerton's Ferry goes to and fro between Marble Hill and Ham House. It waits at each side until the way is
+clear, and stays at its pontoon, with nobody aboard, when the river is too strong or the weather too poor for the others.
+
+On a fine day a few paddleboarders and kayakers also potter about by the slipway at Ham House's car park, landing there for a rest
+between paddles. They keep to the Ham side, and stay ashore when the river is too strong; without sun, only the kayaks are out.
+
 Lie still, or nearly so, for a while and a seal may put its head up nearby. It dives if you speed up or turn towards it.
 
 ## Layout
@@ -109,6 +115,7 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/eel-pie.js`, `src/eel-pie-landmarks.js`, `src/eel-pie-boathouses.js`, `src/eel-pie-clubs.js`, `src/eel-pie-pubs.js`, `src/eel-pie-wharf.js`, `src/eel-pie-ham-side.js`, `src/eel-pie-slipway.js`, `src/eel-pie-greenery.js`: the reach round Eel Pie Island: its grounds and trees, the boathouses, the rowing club and two yacht clubs, the two pubs across from it, the boatyard, and the houses on its main-channel side
 - `src/eel-pie-embankment.js`, `src/eel-pie-moorings.js`: the footbridge, river walls, steps and slipway there, and the pontoons and moored boats
 - `src/mariners-entrance.js`: the Thames Young Mariners' entrance: its walls, bridge and gates, and the lake behind
+- `src/ham-house.js`, `src/ham-house-moorings.js`: the reach past Ham House, with plain blocks so far for Ham House, Marble Hill and Orleans House, and the ferry's landings and the boats moored above it
 - `src/houseboats.js`, `src/cruisers.js`, `src/sailing-dinghies.js`: models of moored boats
 - `src/moorings.js`: where a row of moored boats lies, and the outlines to keep clear of
 - `src/building-kit.js`: walls, windows, roofs, hedges and materials shared by the detailed buildings
@@ -120,6 +127,8 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/lock-contact.js`: room for the lifeboat inside those two locks, and bumps against their walls, gates and the posts outside the barge lock
 - `src/lock-people.js`: the lock-keepers at the gate controls, visitors on the lock island and paddlers on the steps
 - `src/yarmouth-belle.js`, `src/rowing-boats.js`, `src/paddleboarders.js`: models of the other craft and the people in them
+- `src/hammertons-ferry.js`: Hammerton's Ferry, with its ferryman and passengers
+- `src/kayaks.js`: sit-on-top kayaks and their paddlers
 - `src/river-routes.js`, `src/river-traffic.js`: where the other craft go, how they give way, and how they ride the lifeboat's wash
 - `src/wildlife-models.js`, `src/wildlife.js`: the swans, ducks and seal, and how they behave
 - `src/chart.js`: the map in the corner
@@ -132,7 +141,7 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/touch.js`: the steering and throttle sliders for touch screens
 - `src/usage.js`: anonymous visit counts through [GoatCounter](https://www.goatcounter.com), sent only from the published site
 - `src/map-data.js`: generated from OpenStreetMap by `tools/build_map_data.py`
-- `src/map-data/`: one file for each reach further downstream, generated from OpenStreetMap by `tools/build_reach_data.py`. `ham-house.js` is not used yet
+- `src/map-data/`: one file for each reach further downstream, generated from OpenStreetMap by `tools/build_reach_data.py`
 - `src/reaches.js`, `src/tiles.js`: the stretches that the river is described in, and the squares that its fields and ground are stored in
 - `src/clearance-field.js`, `src/tiled-field.js`, `src/reach-flow.js`, `src/water-field.js`: room to the nearest bank, the current in each reach, and both as textures for the water
 - `src/reach-scenery.js`, `src/ground.js`, `src/banks.js`, `src/planting.js`, `src/ordinary-buildings.js`: the land, river banks, plants and plain buildings

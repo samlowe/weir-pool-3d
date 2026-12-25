@@ -8,7 +8,8 @@ Only needed when refreshing the map. Download the extracts, then run:
     curl -o d.osm "https://api.openstreetmap.org/api/0.6/map?bbox=-0.3110,51.4430,-0.2990,51.4530"
     curl -o e.osm "https://api.openstreetmap.org/api/0.6/map?bbox=-0.3120,51.4530,-0.2990,51.4600"
     curl -o f.osm "https://api.openstreetmap.org/api/0.6/map?bbox=-0.3230,51.4570,-0.3120,51.4650"
-    python3 -I tools/build_reach_data.py [a-f].osm src/map-data.js src/map-data
+    curl -o g.osm "https://api.openstreetmap.org/api/0.6/map?bbox=-0.3170,51.4490,-0.3110,51.4530"
+    python3 -I tools/build_reach_data.py [a-g].osm src/map-data.js src/map-data
 
 src/map-data.js is only read, for the ends of the river that the first reach must meet and the buildings that it already has.
 Nothing is written unless every check passes. Coordinates are as in build_map_data.py.
@@ -28,8 +29,8 @@ first point:
     woods, lakes  Polygons cut to the bounds; lakes, which hold all still water, are objects with a name if they have one.
     paths         As in src/map-data.js: whole, so one that crosses the bounds is in both reaches.
     bridges       Those over water, each with its line, what it is over (river, lake or stream), and a name if known.
-    buildings     Those near the river, and landmarks. Each has an OpenStreetMap id and points, and if known a name, levels
-                  and landmark.
+    buildings     Those near the river, and landmarks, but no boats. Each has an OpenStreetMap id and points, and if known a name,
+                  levels and landmark.
     stub          What to draw past the downstream end if the world stops there: simplified water, islands and cuts. The
                   neighbour of its far cut is null.
 """
@@ -81,7 +82,7 @@ REACHES = {
         "stub_end": (1, -2620, (680, 1320)),
     },
     "ham-house": {
-        "bounds": {"minX": 40, "maxX": 680, "minZ": -2140, "maxZ": -1340},
+        "bounds": {"minX": 40, "maxX": 680, "minZ": -2300, "maxZ": -1340},
         "upstream": ("west", "eel-pie"),
         "downstream": ("east", "petersham"),
         "stub_end": (1, -3075, (520, 1320)),
@@ -93,8 +94,10 @@ LANDMARKS = {
     "238947899": "yorkHouse",
     "284926920": "twickenhamRowingClub",
     "506025256": "richmondYachtClub",
-    "893021812": "hammertonsFerryBoat",
+    "24011012": "marbleHillHouse",
 }
+# Boats that are mapped as buildings: the one that Hammerton's Ferry has moored at its pontoon
+FLOATING = ("893021812",)
 BRIDGE_NAMES = {"25694672": "Eel Pie Island Bridge", "44072079": "Swan Island Bridge"}
 
 STUB_LENGTH = 1050
@@ -642,7 +645,7 @@ def describe_features(ways, holes, bounds, river, islands):
         elif "highway" in tags:
             if is_within(sample(points, 5), bounds):
                 lists["paths"].append(describe_path(points, tags))
-        elif "building" in tags and len(points) > 3 and is_here:
+        elif "building" in tags and len(points) > 3 and is_here and way_id not in FLOATING:
             ring = open_ring(points)
             if way_id in LANDMARKS or distance_to_river(ring, shore) < BUILDING_RIVER_LIMIT:
                 lists["buildings"].append(describe_building(way_id, ring, tags))

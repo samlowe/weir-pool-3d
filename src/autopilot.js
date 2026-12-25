@@ -98,6 +98,24 @@ WeirPool.createAutopilot = ({
     facingIn: 2.4,
   };
   /**
+   * Turning round where there is water enough neither ahead nor astern to do it in one sweep, a little ahead and a little astern by
+   * turns: the water around the boat below which to go about it like that, the speed in m/s, how many seconds ahead to look for a bank
+   * and the gap in metres to keep to it, and how many seconds to go on trying. The ends of the hull are given as metres ahead of its
+   * middle and the room that each needs.
+   */
+  const TIGHT_TURN = {
+    room: 4.5,
+    speed: 0.9,
+    foresight: 0.7,
+    gap: 0.3,
+    patience: 60,
+    hull: [
+      [1.9, 1.2],
+      [0, 1.7],
+      [-1.7, 1.7],
+    ],
+  };
+  /**
    * Getting free of a bank: held below a speed in m/s for some seconds while asking for more than another, change
    * between ahead and astern, for so long at most. Having gone some metres counts as free. Look for a new way out every few attempts, and in the end give up.
    */
@@ -139,6 +157,8 @@ WeirPool.createAutopilot = ({
   let planIn = 0;
   let waitedFor = 0;
   let backOffFor = 0;
+  /** Turning round in tight water: ahead (1), astern (-1) or neither (0), to port (1) or starboard (-1), and seconds so far. */
+  const tightTurn = { gear: 0, side: 1, seconds: 0 };
   /** Turning round in a lock: ahead (1), astern (-1) or neither (0), to port (1) or starboard (-1), any heading to hold instead, and seconds so far. */
   const lockTurn = { gear: 0, side: 1, course: null, seconds: 0 };
 
@@ -444,6 +464,55 @@ WeirPool.createAutopilot = ({
     return { throttle: clamp(gear * 0.3 + shortfall, -1, 1), steering: swing * gear };
   }
 
+  /** Find the least gap between the hull and the banks at a pose. */
+  const gapToBanks = ({ x, z, heading }) =>
+    Math.min(
+      ...TIGHT_TURN.hull.map(
+        ([reach, needed]) =>
+          roomAt(x + Math.sin(heading) * reach, z + Math.cos(heading) * reach) - needed,
+      ),
+    );
+
+  /** Find the gap that the hull would have to the banks after going on for a moment, ahead (1) or astern (-1). */
+  function gapAfter(gear) {
+    const reach = gear * Math.max(0.2, boat.headway * gear) * TIGHT_TURN.foresight;
+    return gapToBanks({
+      x: boat.x + Math.sin(boat.heading) * reach,
+      z: boat.z + Math.cos(boat.heading) * reach,
+      heading: boat.heading + boat.yawRate * TIGHT_TURN.foresight,
+    });
+  }
+
+  /** Decide whether to turn round a little at a time, and which way to be going, so as not to lean on a bank while turning. */
+  function chooseTightTurn() {
+    const error = headingError();
+    const isHemmedIn = () =>
+      Math.max(roomOff(BACKING.reach), roomOff(-BACKING.reach)) < BACKING.room;
+    const isWanted =
+      isSettingOff &&
+      !lockTurn.gear &&
+      Math.abs(error) > (tightTurn.gear ? BACKING.until : BACKING.from) &&
+      roomAt(boat.x, boat.z) < TIGHT_TURN.room &&
+      (tightTurn.gear || isHemmedIn()) &&
+      tightTurn.seconds < TIGHT_TURN.patience;
+    if (!isWanted) {
+      tightTurn.gear = 0;
+      return;
+    }
+    if (!tightTurn.gear) Object.assign(tightTurn, { gear: 1, side: Math.sign(error) });
+    tightTurn.seconds += PLAN_INTERVAL;
+    wedgedFor = 0;
+    const gap = gapAfter(tightTurn.gear);
+    if (gap < TIGHT_TURN.gap && gap < gapAfter(-tightTurn.gear)) tightTurn.gear *= -1;
+  }
+
+  /** Work the throttle and steering while turning round in tight water. */
+  function tightTurnControls() {
+    const { gear, side } = tightTurn;
+    const shortfall = gear * TIGHT_TURN.speed - boat.headway;
+    return { throttle: clamp(gear * 0.3 + shortfall, -1, 1), steering: side * gear };
+  }
+
   /** Count how long the boat has been held up by others, and back off for a while if nobody is giving way. */
   function watchForStandOff() {
     const isHeldUp = isGivingWay && limit < 0.6 && Math.abs(boat.headway) < 0.6;
@@ -492,6 +561,7 @@ WeirPool.createAutopilot = ({
     limit = Math.min(givingWaySpeed, offLineSpeed, isSettingOff ? planSettingOff() : Infinity);
     if (isOnRoute() && offLineSpeed > topSpeed * 0.95) isSettingOff = false;
     chooseLockTurn();
+    chooseTightTurn();
     watchForWedging();
     chooseGear();
   }
@@ -551,6 +621,7 @@ WeirPool.createAutopilot = ({
     const steering = clamp((wantedRate * 1.12) / turnRate, -1, 1);
     const backwards = boat.headway > -BACKING.speed ? -1 : 0;
     if (lockTurn.gear && limit > 0) return lockTurnControls();
+    if (tightTurn.gear && limit > 0 && !backOffFor) return tightTurnControls();
     if (backOffFor) return { throttle: backwards, steering: -Math.sign(error) * 0.5 };
     if ((isBacking || backAwayFor) && limit > 0)
       return { throttle: backwards, steering: steeringAstern(error) };
@@ -613,7 +684,7 @@ WeirPool.createAutopilot = ({
     isSettingOff = isGivingWay = isBacking = false;
     aside = chosenAside = wantedAside = planIn = sinceJoined = 0;
     waitedFor = backOffFor = 0;
-    lockTurn.gear = lockTurn.seconds = 0;
+    lockTurn.gear = lockTurn.seconds = tightTurn.gear = tightTurn.seconds = 0;
     wedgedFor = backAwayFor = pressOnFor = attempts = 0;
     Object.assign(lastProgress, { x: boat.x, z: boat.z });
     limit = Infinity;

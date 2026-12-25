@@ -11,12 +11,19 @@
  * @param {object} [fleet.coach] The coach's launch, which follows the eight.
  * @param {object[]} [fleet.paddleboarders] Up to two paddleboarders.
  * @param {object} [fleet.belle] The passenger boat.
+ * @param {object} [fleet.ferry] Hammerton's Ferry, which also has setCrewed(isCrewed). It is left out if the river stops short of there.
+ * @param {object} [fleet.locals] Those who paddle about the slipway by Ham House's car park, up to two of each: paddleboarders and
+ *   kayaks. They too are left out if the river stops short of there.
  * @param {object} [options] Settings.
  * @param {() => number} [options.random] Source of random numbers from 0 to 1, for repeatable tests.
+ * @param {() => number} [options.localRandom] The same for the locals alone, so that they leave the others' chances as they are.
  * @returns {{group: THREE.Group, update: Function, craft: object[]}} The models to add to the scene, a function to call
  *   each frame, and the live state of every craft: name, x, z, heading, speed, size, hulls, wash and isPresent.
  */
-WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
+WeirPool.createRiverTraffic = (
+  fleet,
+  { random = Math.random, localRandom = WeirPool.util.seededRandom(1610) } = {},
+) => {
   const { world, util, lockContact, riverFlow } = WeirPool;
   const { clamp, lerp, smoothstep, wrapAngle } = util;
   const { LIFEBOAT, gapBetween } = WeirPool.hulls;
@@ -79,6 +86,45 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     belle: { first: [1, 4], gap: [540, 960] },
   };
 
+  /**
+   * Hammerton's Ferry: seconds that it waits at each landing, as [least, most]; the water in metres that it needs from others to set off,
+   * for the lifeboat and the passenger boat under way, and for anything else; how far ahead it judges that in seconds, and how often; and
+   * after how long it sets off and goes round whatever lies still in its way.
+   */
+  const FERRY = {
+    dwell: { twickenham: [35, 80], ham: [25, 55] },
+    margins: { big: 11, other: 4 },
+    foresight: 70,
+    lookInterval: 1,
+    patience: 60,
+  };
+
+  /**
+   * The locals who paddle about the slipway by Ham House's car park: where each starts and how far it goes, for the routes; seconds that
+   * they rest at the slipway between paddles, that they stay ashore, and between looks for a chance to be afloat again unseen; metres that
+   * those afloat when the game begins must be from the lifeboat, and how many places to try for each then; metres from the start and the end of
+   * another's route, and from the lifeboat, within which nobody else sets off; and the share of paddles after which they go ashore.
+   */
+  const LOCALS = {
+    plans: {
+      paddleboarders: [
+        { berth: -1.7, down: 205, up: 72 },
+        { berth: 5.1, down: 160, up: 88 },
+      ],
+      kayaks: [
+        { berth: -5.1, down: 290, up: 60 },
+        { berth: 1.7, down: 240, up: 78 },
+      ],
+    },
+    rest: [25, 90],
+    ashore: [120, 400],
+    lookInterval: 1,
+    firstClearance: 20,
+    firstLooks: 40,
+    turns: { leaving: 16, comingIn: 38, lifeboat: 14 },
+    leaving: 0.5,
+  };
+
   const COACH_STATION = { lag: 14, shift: -7.5 };
   const PARTNER_STATION = { lag: 7, shift: 0 };
   /** Whether the passenger boat ends her visit in the barge lock, or else turns below it and goes back. */
@@ -94,6 +140,8 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
   const LOCK_SHARING = { gates: 8, appearing: 60, slack: 2, astern: 0.8 };
   const APPEAR_HOLD = 8;
   const UNSEEN_DWELL = 5;
+  /** Metres along its route at which the ferry counts as having left a landing, where it lies at none. */
+  const LEFT_LANDING = 0.01;
   const NOTICED_NEARBY = 40;
   /** Metres from the camera beyond which a craft coming or going would not be noticed. */
   const LOST_FROM_SIGHT = 700;
@@ -196,6 +244,37 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
       bob: 0.02,
       period: 4,
     },
+    kayak: {
+      hulls: [{ halfLength: 1.55, halfWidth: 0.4 }],
+      yielding: 0.9,
+      halfLength: 1.55,
+      halfWidth: 1,
+      cruise: 1.5,
+      acceleration: 0.4,
+      braking: 0.6,
+      turnRate: 0.8,
+      lookAhead: 20,
+      sway: 1.5,
+      roll: 0.12,
+      pitch: 0.06,
+      bob: 0.1,
+      period: 1.7,
+    },
+    ferry: {
+      hulls: [WeirPool.HAMMERTONS_FERRY],
+      yielding: 0.3,
+      ...WeirPool.HAMMERTONS_FERRY,
+      cruise: 2,
+      acceleration: 0.3,
+      braking: 0.5,
+      turnRate: 0.3,
+      lookAhead: 36,
+      sway: 9,
+      roll: 0.05,
+      pitch: 0.03,
+      bob: 0.08,
+      period: 2.2,
+    },
   };
 
   const group = new THREE.Group();
@@ -238,7 +317,7 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
       blockedFor: 0,
       planIn: (members.length % 4) * (PLAN_INTERVAL / 4),
       ease: 1,
-      phase: random() * Math.PI * 2,
+      phase: extra.phase ?? random() * Math.PI * 2,
       wobble: 0,
       kneelFor: 0,
       isKneeling: false,
@@ -333,6 +412,37 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
   let hasBelleCalled = false;
   const belleVisit = createVisit(VISITS.belle, [belle], startBelleVisit);
   const visits = [paddlingVisit, belleVisit].filter((visit) => visit.members.length > 0);
+  const ferryRoutes = {
+    outward: fleet.ferry && routes.ferry(true, KINDS.ferry),
+    inward: fleet.ferry && routes.ferry(false, KINDS.ferry),
+  };
+  const ferry = ferryRoutes.outward
+    ? addMember("ferry", fleet.ferry, KINDS.ferry, ferryRoutes.outward, {
+        wait: between(FERRY.dwell.twickenham),
+        lookIn: 0,
+        isCrewed: true,
+      })
+    : null;
+  /** Add one of the locals, who may be ashore at first. */
+  function addLocal(name, model, kind, plan) {
+    const route = model && routes.pottering(plan, kind);
+    if (!route) return null;
+    return addMember(name, model, kind, route, {
+      phase: localRandom() * Math.PI * 2,
+      wait: 0,
+      lookIn: 0,
+    });
+  }
+  const locals = ["paddleboarders", "kayaks"]
+    .flatMap((fleetName) =>
+      LOCALS.plans[fleetName].map((plan, i) => {
+        const isKayak = fleetName === "kayaks";
+        const name = isKayak ? `kayak ${"ab"[i]}` : `paddleboarder ${"cd"[i]}`;
+        const kind = isKayak ? KINDS.kayak : KINDS.paddleboarder;
+        return addLocal(name, fleet.locals?.[fleetName]?.[i], kind, plan);
+      }),
+    )
+    .filter(Boolean);
 
   const lifeboat = {
     x: 0,
@@ -745,6 +855,10 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     return isInSight && frustum.intersectsSphere(outline);
   }
 
+  /** Tell whether a craft could come or go without the lifeboat's crew or anybody watching noticing. */
+  const isOutOfNotice = ({ x, z, halfLength }) =>
+    Math.hypot(x - lifeboat.x, z - lifeboat.z) > SPAWN_CLEARANCE && !isSeen(x, z, halfLength + 1);
+
   /**
    * Start the passenger boat out of the lock, if nobody can see her appear and the lifeboat is well clear of it.
    * @returns {boolean} Whether she has started.
@@ -940,10 +1054,7 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
   }
 
   /** Tell whether a craft going round its laps can slip away because the weather has turned: far off, where nobody is looking. */
-  const canSlipAway = ({ route, x, z, halfLength }) =>
-    route.isLoop &&
-    Math.hypot(x - lifeboat.x, z - lifeboat.z) > SPAWN_CLEARANCE &&
-    !isSeen(x, z, halfLength + 1);
+  const canSlipAway = (member) => member.route.isLoop && isOutOfNotice(member);
 
   /** Travel along the route for one step, or edge aside if another craft is in the way. */
   function travel(member, dt) {
@@ -968,6 +1079,166 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     member.pace < 0.05 &&
     member.u > member.route.waitAt + LOCK_SHARING.slack &&
     isLockTaken(member);
+
+  /** Work out when the ferry will be where if it sets off now, once for each route. */
+  function timetable(route) {
+    if (route.timetable) return route.timetable;
+    let seconds = 0;
+    route.timetable = [];
+    for (let i = 0; i < route.count && seconds < FERRY.foresight; i++) {
+      if (i % 3 === 0) {
+        const { x, z, heading } = probeRoute(ferry, i * route.step, 0);
+        route.timetable.push({ x, z, heading, seconds });
+      }
+      seconds += route.step / route.speed[i];
+    }
+    return route.timetable;
+  }
+
+  /** Set the expected pose to where a craft or the lifeboat will be in some seconds, if it carries on as it is. */
+  function expect(other, seconds) {
+    if (other !== lifeboat) {
+      Object.assign(expected, probeRoute(other, other.u + other.rate * seconds, other.shift));
+      return;
+    }
+    expected.x = other.x + Math.sin(other.heading) * other.speed * seconds;
+    expected.z = other.z + Math.cos(other.heading) * other.speed * seconds;
+    expected.heading = other.heading;
+  }
+
+  /** Tell whether the ferry can cross without coming near anyone. Once it has waited long, it only minds those under way. */
+  function isWayClear() {
+    return [lifeboat, ...members].every((other) => {
+      if (other === ferry || other.isPresent === false) return true;
+      const isUnderWay = Math.abs(other.speed) > 0.3;
+      if (!isUnderWay && ferry.wait < -FERRY.patience) return true;
+      const isBig = other === lifeboat || other.kind.isBig;
+      const margin = isBig && isUnderWay ? FERRY.margins.big : FERRY.margins.other;
+      return timetable(ferry.route).every((pose) => {
+        expect(other, pose.seconds);
+        return gapBetween(pose, ferry, expected, other) > margin;
+      });
+    });
+  }
+
+  /** Lie still at the berth where a craft's route starts, swinging to lie as the route does. */
+  function lieAtBerth(member, dt) {
+    member.pace = member.speed = member.rate = member.drift = 0;
+    const { x, z, heading } = probeRoute(member, member.u, 0);
+    const swing = wrapAngle(heading - member.heading);
+    Object.assign(member, { x, z, heading: member.heading + swing * Math.min(1, dt) });
+  }
+
+  /** Hold the ferry at a landing until it is time to go and the way is clear, or for as long as the river is too strong for it. */
+  function lieAtLanding(dt, isStopping) {
+    lieAtBerth(ferry, dt);
+    const isHome = ferry.route === ferryRoutes.outward;
+    const isIdle = isHome && isStopping;
+    if (ferry.isCrewed === isIdle && !isNoticeable(ferry)) {
+      ferry.isCrewed = !isIdle;
+      ferry.model.setCrewed(ferry.isCrewed);
+    }
+    if (isIdle || !ferry.isCrewed) return;
+    ferry.wait -= dt;
+    ferry.lookIn -= dt;
+    if (ferry.wait > 0 || ferry.lookIn > 0) return;
+    ferry.lookIn = FERRY.lookInterval;
+    if (isWayClear()) ferry.u = LEFT_LANDING;
+  }
+
+  /**
+   * Take a craft on between berths by one step, astern at first if its route goes so, or back it off if it has been stuck.
+   * @returns {boolean} Whether it has come to the end of its route.
+   */
+  function goBetweenBerths(member, dt, isLeaving) {
+    if (member.drift) driftAside(member, dt);
+    if (member.backFor > 0 && member.u > 1) goAstern(member, dt);
+    else {
+      watchForStandOff(member, dt);
+      refreshPlan(member, dt);
+      adjustPace(member, dt, isLeaving);
+      travel(member, dt);
+      member.u = Math.max(member.u, LEFT_LANDING);
+      if (member.u < member.route.asternRun) member.speed *= -1;
+    }
+    return member.u >= member.route.length - 1.05;
+  }
+
+  /** What a craft goes back to on coming to a berth. */
+  const AT_BERTH = { u: 0, shift: 0, wantedShift: 0, slope: 0, stillFor: 0, blockedFor: 0 };
+
+  /** Move the ferry on by one step: waiting at a landing, or crossing. */
+  function runFerry(dt, isStopping) {
+    if (ferry.u === 0) {
+      lieAtLanding(dt, isStopping);
+      return;
+    }
+    if (!goBetweenBerths(ferry, dt, false)) return;
+    const isOutward = ferry.route === ferryRoutes.outward;
+    ferry.route = isOutward ? ferryRoutes.inward : ferryRoutes.outward;
+    ferry.wait = between(isOutward ? FERRY.dwell.ham : FERRY.dwell.twickenham);
+    Object.assign(ferry, AT_BERTH);
+  }
+
+  /** Take one of the locals off the river for a while. */
+  function goAshore(member) {
+    withdraw(member);
+    member.wait = lerp(...LOCALS.ashore, localRandom());
+  }
+
+  /** Tell whether one of the locals can set off, with nobody else coming or going at the slipway and the lifeboat out of the way. */
+  function isSlipwayClear(member) {
+    const { leaving, comingIn, lifeboat: clearance } = LOCALS.turns;
+    return (
+      Math.hypot(member.x - lifeboat.x, member.z - lifeboat.z) > clearance &&
+      locals.every(
+        ({ isPresent, u, route }) =>
+          !isPresent || u === 0 || (u > leaving && u < route.length - comingIn),
+      )
+    );
+  }
+
+  /** Move one of the locals on by one step: resting at the slipway, or paddling. In poor weather it makes for the slipway and goes ashore. */
+  function runLocal(member, dt, isStopping) {
+    if (isStopping && isOutOfNotice(member)) {
+      goAshore(member);
+      return;
+    }
+    if (member.u > 0) {
+      if (!goBetweenBerths(member, dt, isStopping)) return;
+      Object.assign(member, AT_BERTH);
+      member.wait = lerp(...LOCALS.rest, localRandom());
+      member.isGoingAshore = localRandom() < LOCALS.leaving;
+      return;
+    }
+    lieAtBerth(member, dt);
+    member.wait -= dt;
+    if (member.wait > 0 || isStopping) return;
+    if (member.isGoingAshore && isOutOfNotice(member)) goAshore(member);
+    else if (isSlipwayClear(member)) member.u = LEFT_LANDING;
+  }
+
+  /** Put one of the locals afloat at a place chosen by chance along its way, if nobody can see it appear there. */
+  function launchLocal(member, clearance) {
+    const { route } = member;
+    const [first, last] = [LOCALS.turns.leaving, route.length - LOCALS.turns.comingIn];
+    return launchGroup([member], lerp(first, last, localRandom()), clearance);
+  }
+
+  /** Have the locals who are ashore go afloat, when the weather suits. When the game begins they are already about. */
+  function manageLocals(dt) {
+    for (const member of locals) {
+      if (member.isPresent) continue;
+      member.wait -= dt;
+      member.lookIn -= dt;
+      if (member.wait > 0 || member.lookIn > 0 || !isOutNow(member)) continue;
+      member.lookIn = LOCALS.lookInterval;
+      if (!isFirstUpdate) launchLocal(member, SPAWN_CLEARANCE);
+      else
+        for (let look = 0; look < LOCALS.firstLooks && !member.isPresent; look++)
+          launchLocal(member, LOCALS.firstClearance);
+    }
+  }
 
   /** Move a craft on by one step: lying at its route's end, holding still, backing off or travelling along the route. */
   function advance(member, dt, isLeaving) {
@@ -1060,8 +1331,15 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     state.effort = clamp(member.pace / kind.cruise, 0, 1) * member.ease;
     state.wobble = member.wobble;
     state.isKneeling = member.isKneeling;
+    if (member === ferry || locals.includes(member)) root.visible = isWithinSight(member);
     if (isNoticeable(member)) model.animate(state);
   }
+
+  /** Tell whether a craft is near enough to be made out from where the scene is looked at. */
+  const isWithinSight = ({ x, z }) => {
+    const from = viewer?.position ?? lifeboat;
+    return Math.hypot(x - from.x, z - from.z) < LOST_FROM_SIGHT;
+  };
 
   /** Tell whether a craft's moving parts can be seen, in the view itself or as a shadow or reflection near the lifeboat. */
   const isNoticeable = ({ x, z, halfLength }) =>
@@ -1088,8 +1366,13 @@ WeirPool.createRiverTraffic = (fleet, { random = Math.random } = {}) => {
     recordLifeboat(boat, dt);
     manageResidents(isFairWeather);
     manageVisits(dt);
+    if (ferry && !ferry.isPresent) launch(ferry, 0, 0);
+    manageLocals(dt);
     for (const member of members) {
-      if (member.isPresent) advance(member, dt, !isOutNow(member));
+      if (member === ferry) runFerry(dt, !isOutNow(member));
+      else if (locals.includes(member)) {
+        if (member.isPresent) runLocal(member, dt, !isOutNow(member));
+      } else if (member.isPresent) advance(member, dt, !isOutNow(member));
       if (member.isPresent) pose(member, dt);
     }
     isFirstUpdate = false;

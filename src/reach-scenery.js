@@ -16,6 +16,7 @@
  *   isBuiltUp         Whether a point is among gardens and houses, where trees are few.
  *   keepClear         Outlines that plants stay off, as [x, z] pairs.
  *   groundCuts        Outlines to cut out of the painted ground, where something lower is built.
+ *   extraGround       Rectangles whose ground is painted although far from water, if any.
  *   describeCover     Lists shapes to paint over the grass, from src/ground.js, such as lawns and courts.
  *   describeBuildings Turns the map's list of buildings into the one to build.
  *   listPlants        Lists plants placed by hand.
@@ -267,7 +268,8 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
     const group = new THREE.Group();
     group.name = `${id}-reach`;
     group.userData.bounds = bounds;
-    const land = ground.createGround({ bounds, waters, painting, isContinued: true });
+    const { extraGround } = design;
+    const land = ground.createGround({ bounds, waters, extraGround, painting, isContinued: true });
     const bankMeshes = riverBanks.createMeshes(banks, bankMaterials);
     const plants = createVegetation({ species, foliage });
     const built = [

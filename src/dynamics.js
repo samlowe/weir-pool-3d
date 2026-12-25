@@ -267,14 +267,17 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
     lockContact.gapAt(pose) > 0 &&
     HULL_REACHES.every((reach) => hullOverlap(pose, reach).overlap <= 0);
 
-  /** Search outwards in metre-wide rings for the nearest position with room for the hull, if there is one close enough. */
+  /**
+   * Search outwards in metre-wide rings for the nearest position with room for the hull, if there is one close enough. Water that is
+   * shut in does not count, as the boat could never leave it.
+   */
   function nearestAfloat({ x, z, heading }) {
     for (let radius = 0; radius <= MAX_PLACING_SHIFT; radius++) {
       const count = Math.max(1, Math.ceil(radius * Math.PI * 2));
       for (let i = 0; i < count; i++) {
         const angle = (i / count) * Math.PI * 2;
         const pose = { x: x + Math.sin(angle) * radius, z: z + Math.cos(angle) * radius, heading };
-        if (isAfloat(pose)) return pose;
+        if (isAfloat(pose) && !WeirPool.isShutIn(pose, roomAt)) return pose;
       }
     }
     return null;
