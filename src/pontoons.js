@@ -1,10 +1,14 @@
 /* Parts for floating pontoons and the piles that hold them. */
 WeirPool.pontoons = (() => {
-  const { boxAt, rodBetween, gangwayParts } = WeirPool.util;
+  const { boxAt, rodBetween, gangwayParts, pointInPolygon, distanceToPolyline } = WeirPool.util;
   const { ground: GROUND } = WeirPool.world.LEVELS;
 
   /** Height of a pontoon's deck above the tidal river, in metres; its planks stand 1 cm proud of this. */
   const DECK_HEIGHT = 0.6;
+  /** Half the width in metres of a pontoon that is mapped as a line. */
+  const PIER_HALF_WIDTH = 0.9;
+  /** Least length in metres of a gangway from a pier to the bank. */
+  const GANGWAY_LENGTH = 3.5;
   const FLOAT_COLORS = {
     boards: 0xa8a297,
     gap: 0x5f5a52,
@@ -136,5 +140,70 @@ WeirPool.pontoons = (() => {
     ];
   }
 
-  return { DECK_HEIGHT, FLOAT_COLORS, pontoonParts, pontoonAlong, gangwayToBank, pileParts };
+  /** Stand a pile against each end of a pontoon. */
+  function pilesFor(line, halfWidth) {
+    return [
+      [line[0], line[1]],
+      [line[line.length - 1], line[line.length - 2]],
+    ].flatMap(([[x, z], [inX, inZ]]) => {
+      const length = Math.hypot(inX - x, inZ - z);
+      const [dx, dz] = [(inX - x) / length, (inZ - z) / length];
+      const out = halfWidth + 0.18;
+      const place = { x: x + dx - dz * out, z: z + dz + dx * out, height: 4.3 };
+      return pileParts(place, 0.14);
+    });
+  }
+
+  /**
+   * Find which part of a mapped pier floats, and the gangway that joins it to the land, if one end of it is there.
+   * @param {number[][]} points The pier's line, as [x, z].
+   * @param {object} site As for mappedPierParts.
+   * @returns {{floating: number[][], gangway: (number[][]|undefined)}} The line that floats, and the gangway's from there to the land.
+   */
+  function describePier(points, { water, islands, isAfloat = () => false }) {
+    const isBeside = ([x, z], outline) => distanceToPolyline(x, z, outline) < 1.5;
+    const isAshore = (end) => !pointInPolygon(...end, water) || isBeside(end, [...water, water[0]]);
+    const isLanding = (end) =>
+      (isAshore(end) && !isAfloat(end)) || islands.some((island) => isBeside(end, island));
+    const last = points[points.length - 1];
+    const line = isLanding(points[0]) && !isLanding(last) ? points.slice().reverse() : points;
+    if (!isLanding(line[line.length - 1])) return { floating: line };
+    const [endX, endZ] = line[line.length - 1];
+    const lastFar = Math.max(
+      0,
+      line.findLastIndex(([x, z]) => Math.hypot(x - endX, z - endZ) >= GANGWAY_LENGTH),
+    );
+    return { floating: line.slice(0, lastFar + 1), gangway: [line[lastFar], [endX, endZ]] };
+  }
+
+  /**
+   * Build piers that are mapped as lines: pontoons with a pile at each end, and gangways up to the land.
+   * @param {Array<number[][]>} piers Their lines, as [x, z] points.
+   * @param {object} site What is about them.
+   * @param {number[][]} site.water The outline of the river.
+   * @param {Array<number[][]>} site.islands The lines round its islands.
+   * @param {(point: number[]) => boolean} [site.isAfloat] Whether a point that is not in the river is in other water.
+   * @returns {Array<{geometry: THREE.BufferGeometry, color: number}>} Parts ready to merge.
+   */
+  function mappedPierParts(piers, site) {
+    return piers
+      .map((pier) => describePier(pier, site))
+      .flatMap(({ floating, gangway }) => [
+        ...(floating.length > 1
+          ? [...pontoonAlong(floating, PIER_HALF_WIDTH), ...pilesFor(floating, PIER_HALF_WIDTH)]
+          : []),
+        ...(gangway ? gangwayToBank(...gangway, PIER_HALF_WIDTH - 0.2) : []),
+      ]);
+  }
+
+  return {
+    DECK_HEIGHT,
+    FLOAT_COLORS,
+    pontoonParts,
+    pontoonAlong,
+    gangwayToBank,
+    pileParts,
+    pilesFor,
+    mappedPierParts,
+  };
 })();

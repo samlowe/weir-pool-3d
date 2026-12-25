@@ -17,22 +17,10 @@ WeirPool.radnorLandmarks = (() => {
     const kit = WeirPool.createBuildingKit({ name: "radnor-landmarks", seed: 1845 });
     const { COLOR, surfaces, createFrame, createWall, wallsOf, clad, addPanel, addDeck } = kit;
     const { addMass, addBar, addOpening, addGabledRange, addBrace } = kit;
+    const { archOf, cladStrip, addRooflight, addSheetRoof } = kit;
     const DARK = 0x23272a;
     const [CREAM, PALE_GREEN, ROLLER_DOOR] = [0xe9e2bd, 0xb9d08c, 0x6f7c74];
     const [HOARDING_BLUE, SHED_ROOF_BLUE] = [0x2f5fae, 0x56bfe6];
-
-    /** List the corners of an upright shape with a round head on a wall, by its middle, foot, width and height. */
-    function archOf(middle, foot, width, height) {
-      const radius = width / 2;
-      const crown = Array.from({ length: 9 }, (_, i) => {
-        const angle = (i / 8) * Math.PI;
-        return [
-          middle + Math.cos(angle) * radius,
-          foot + height - radius + Math.sin(angle) * radius,
-        ];
-      });
-      return [[middle - radius, foot], [middle + radius, foot], ...crown];
-    }
 
     /** Raise four slopes from one level rectangle to a smaller one above it. */
     function addTaper(frame, [low, lowY], [high, highY], color) {
@@ -79,21 +67,6 @@ WeirPool.radnorLandmarks = (() => {
           color,
         );
     }
-
-    /** Clad a whole wall from one height to another. */
-    const cladStrip = (wall, [low, high], surface, color, out = 0) =>
-      clad(
-        wall,
-        [
-          [0, low],
-          [wall.length, low],
-          [wall.length, high],
-          [0, high],
-        ],
-        surface,
-        color,
-        out,
-      );
 
     /**
      * Hang a cusped arch between two posts, as a strip from the eaves down to a scalloped edge.
@@ -211,53 +184,6 @@ WeirPool.radnorLandmarks = (() => {
       const frame = createFrame(corner, right);
       addGabledRange(frame, { from, width, front, depth, surface: surfaces.timber, ...look });
       return wallsOf(frame, [from, from + width, front, depth]);
-    }
-
-    /** Lay a rooflight on a slope, by its middle and the angle that the roof climbs at across the frame. */
-    function addRooflight(frame, [u, y, v], tilt) {
-      const [half, rise] = [0.7, 0.7 * Math.tan(tilt)];
-      const corners = [
-        [u - half, y - rise, v - 0.45],
-        [u + half, y + rise, v - 0.45],
-        [u + half, y + rise, v + 0.45],
-        [u - half, y - rise, v + 0.45],
-      ];
-      addPanel(
-        surfaces.plain,
-        corners.map((corner) => frame.at(...corner)),
-        corners.map(([across, , along]) => [across, along]),
-        0x8b9a94,
-      );
-    }
-
-    /** Cover a gabled shed's roof tiles with ribbed metal sheet, given the shape that the shed was raised with. */
-    function addSheetRoof(
-      frame,
-      { from = 0, width, front = 0, depth, eaves, ridge },
-      color,
-      ribColor,
-    ) {
-      const [half, reach, verge, lift] = [width / 2, 0.57, 0.47, 0.34];
-      const drop = eaves - (reach * (ridge - eaves)) / half;
-      for (const side of [-1, 1]) {
-        const foot = from + half + side * (half + reach);
-        const strip = ([v0, v1], raised, tint) => {
-          const corners = [
-            [foot, drop + raised, v0],
-            [from + half, ridge + raised, v0],
-            [from + half, ridge + raised, v1],
-            [foot, drop + raised, v1],
-          ];
-          addPanel(
-            surfaces.plain,
-            corners.map((corner) => frame.at(...corner)),
-            corners.map(([u, , v]) => [u, v]),
-            tint,
-          );
-        };
-        strip([front - verge, depth + verge], lift, color);
-        for (let v = front; v < depth; v += 0.9) strip([v, v + 0.1], lift + 0.025, ribColor);
-      }
     }
 
     /** Build the white shed at the downstream end of the yard, with a bright blue roof and three rooflights. */

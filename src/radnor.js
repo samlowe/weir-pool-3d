@@ -4,7 +4,7 @@
  * OpenStreetMap; this file has what else is known about it, and what has been made up to fill the gaps.
  */
 WeirPool.reachDesigns.radnor = (() => {
-  const { world, util, pontoons, marinersEntrance } = WeirPool;
+  const { world, util, pontoons, planting, marinersEntrance } = WeirPool;
   const { LEVELS } = world;
   const { boxAt, rodBetween, gangwayParts, toPoints, lerp, distanceToPolyline } = util;
   const { ground: GROUND } = LEVELS;
@@ -151,12 +151,8 @@ WeirPool.reachDesigns.radnor = (() => {
       halfWidth: 0.7,
     },
   ];
-  const PIER_HALF_WIDTH = 0.9;
-  /** Least length in metres of a gangway from a pier to the bank. */
-  const GANGWAY_LENGTH = 3.5;
 
   const water = toPoints(DATA.water);
-  const waterEdge = [...water, water[0]];
   const [, downstreamCut] = DATA.cuts;
   const centreLine = toPoints(DATA.centreLine);
   const [swanBridge] = DATA.bridges.map(({ points }) => toPoints(points));
@@ -254,32 +250,6 @@ WeirPool.reachDesigns.radnor = (() => {
       0x8f8a7b,
     );
 
-  /**
-   * Set plants along a line at random.
-   * @param {number[][]} line Its points, as [x, z].
-   * @param {() => number} random Random numbers from 0 to 1.
-   * @param {object} row What to plant: the species, metres from one to the next (every), and the least and most metres to the right of
-   *   the line (aside), height above the river that they stand at (foot), and size (height).
-   * @returns {object[]} The plants.
-   */
-  function plantRow(line, random, { species, every, aside, foot, height }) {
-    return line.slice(1).flatMap(([bx, bz], i) => {
-      const [ax, az] = line[i];
-      const length = Math.hypot(bx - ax, bz - az);
-      const [rightX, rightZ] = [(az - bz) / length, (bx - ax) / length];
-      return Array.from({ length: Math.round(length / every) }, () => {
-        const [along, out] = [random(), lerp(...aside, random())];
-        return {
-          species,
-          x: lerp(ax, bx, along) + rightX * out,
-          z: lerp(az, bz, along) + rightZ * out,
-          y: lerp(...foot, random()),
-          height: lerp(...height, random()),
-        };
-      });
-    });
-  }
-
   /** List the bushes, grasses and reeds that hang thickly down the school's river wall, whose river side is on its right. */
   const schoolWallPlants = (random) =>
     [
@@ -288,7 +258,7 @@ WeirPool.reachDesigns.radnor = (() => {
       { species: "shrub", every: 0.6, aside: [0.1, 0.25], foot: [0.65, 1.1], height: [0.7, 1.1] },
       { species: "reeds", every: 3.2, aside: [-0.7, 0], foot: [2.4, 2.6], height: [1.1, 1.7] },
       { species: "reeds", every: 2.6, aside: [0.3, 0.55], foot: [1, 1.7], height: [0.8, 1.3] },
-    ].flatMap((row) => plantRow(SCHOOL_WALL, random, row));
+    ].flatMap((row) => planting.plantRow(SCHOOL_WALL, random, row));
 
   /** Banks that bushes hang over in photographs: the gardens across from the back of Swan Island and up from there, and the school's. */
   const OVERGROWN_BANKS = [
@@ -385,38 +355,8 @@ WeirPool.reachDesigns.radnor = (() => {
     ...marinersEntrance.listOvergrowth(),
   ];
 
-  /** Turn a line round if need be so that it ends at the bank, and find where the gangway along it to there starts. */
-  function describePier(points) {
-    const isAshore = ([x, z]) =>
-      !util.pointInPolygon(x, z, water) || distanceToPolyline(x, z, waterEdge) < 1.5;
-    const last = points[points.length - 1];
-    const isOnIsland = ([x, z]) => distanceToPolyline(x, z, SWAN_ISLAND) < 1.5;
-    const isLanding = (end) => (isAshore(end) && !isInLake(end)) || isOnIsland(end);
-    const line = isLanding(points[0]) && !isLanding(last) ? points.slice().reverse() : points;
-    if (!isLanding(line[line.length - 1])) return { floating: line };
-    const [endX, endZ] = line[line.length - 1];
-    const lastFar = line.findLastIndex(
-      ([x, z]) => Math.hypot(x - endX, z - endZ) >= GANGWAY_LENGTH,
-    );
-    return { floating: line.slice(0, lastFar + 1), gangway: [line[lastFar], [endX, endZ]] };
-  }
-
   /** Tell whether a point is well out on the Young Mariners' lake. */
   const isInLake = ([x, z]) => util.pointInPolygon(x, z, toPoints(DATA.lakes[0].points));
-
-  /** Stand a pile against each end of a pontoon. */
-  function pilesFor(line, halfWidth) {
-    return [
-      [line[0], line[1]],
-      [line[line.length - 1], line[line.length - 2]],
-    ].flatMap(([[x, z], [inX, inZ]]) => {
-      const length = Math.hypot(inX - x, inZ - z);
-      const [dx, dz] = [(inX - x) / length, (inZ - z) / length];
-      const out = halfWidth + 0.18;
-      const place = { x: x + dx - dz * out, z: z + dz + dx * out, height: 4.3 };
-      return pontoons.pileParts(place, 0.14);
-    });
-  }
 
   /** Build the pontoons and the gangways to them. */
   function pierParts() {
@@ -424,21 +364,12 @@ WeirPool.reachDesigns.radnor = (() => {
       Math.hypot(pier[0][0] - pier.at(-1)[0], pier[0][1] - pier.at(-1)[1]) < 0.1;
     const swan = SWAN_PONTOON.flatMap(({ line, halfWidth }) => [
       ...pontoons.pontoonAlong(line, halfWidth),
-      ...pilesFor(line, halfWidth),
+      ...pontoons.pilesFor(line, halfWidth),
     ]);
-    const others = DATA.piers
-      .map(toPoints)
-      .filter((pier) => !isOutline(pier))
-      .map(describePier)
-      .flatMap(({ floating, gangway }) => [
-        ...(floating.length > 1
-          ? [
-              ...pontoons.pontoonAlong(floating, PIER_HALF_WIDTH),
-              ...pilesFor(floating, PIER_HALF_WIDTH),
-            ]
-          : []),
-        ...(gangway ? pontoons.gangwayToBank(...gangway, PIER_HALF_WIDTH - 0.2) : []),
-      ]);
+    const others = pontoons.mappedPierParts(
+      DATA.piers.map(toPoints).filter((pier) => !isOutline(pier)),
+      { water, islands: [SWAN_ISLAND], isAfloat: isInLake },
+    );
     return [...swan, ...others];
   }
 

@@ -38,6 +38,11 @@ WeirPool.createPlaces = (start) => {
       createPlace("young-mariners", "Thames Young Mariners", 51.438201, -0.329368, 114),
       createPlace("swan-island", "Swan Island", 51.438498, -0.330259, 310),
       createPlace("radnor-gardens", "Radnor Gardens", 51.440431, -0.330835, 295),
+      createPlace("eel-pie-bridge", "Eel Pie Island footbridge", 51.445207, -0.327132, 40),
+      createPlace("twickenham-embankment", "Twickenham Embankment", 51.445863, -0.325979, 60),
+      createPlace("twickenham-rowing-club", "Twickenham Rowing Club", 51.445989, -0.325547, 154),
+      createPlace("richmond-yacht-club", "Richmond Yacht Club", 51.44518, -0.322882, 325),
+      createPlace("twickenham-yacht-club", "Twickenham Yacht Club", 51.446421, -0.322521, 17),
     ].filter(({ x, z }) => world.isOnMap(x, z)),
   ];
 

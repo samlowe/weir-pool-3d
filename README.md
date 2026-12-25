@@ -106,8 +106,11 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/strawberry-vale.js`: the houses and gardens next door, mostly invented
 - `src/radnor.js`, `src/radnor-school.js`, `src/radnor-landmarks.js`: the reach past Mallard Place: its grounds and river walls, Radnor House School, and Radnor Gardens and the sheds
 - `src/swan-island-yard.js`, `src/radnor-moorings.js`: the boatyard on Swan Island, and the boats moored around it
+- `src/eel-pie.js`, `src/eel-pie-landmarks.js`, `src/eel-pie-boathouses.js`, `src/eel-pie-clubs.js`, `src/eel-pie-wharf.js`: the reach round Eel Pie Island: its grounds and trees, the boathouses, the rowing club and two yacht clubs, and the boatyard
+- `src/eel-pie-embankment.js`, `src/eel-pie-moorings.js`: the footbridge, river walls, steps and slipway there, and the pontoons and moored boats
 - `src/mariners-entrance.js`: the Thames Young Mariners' entrance: its walls, bridge and gates, and the lake behind
-- `src/houseboats.js`, `src/cruisers.js`: models of moored boats
+- `src/houseboats.js`, `src/cruisers.js`, `src/sailing-dinghies.js`: models of moored boats
+- `src/moorings.js`: where a row of moored boats lies, and the outlines to keep clear of
 - `src/building-kit.js`: walls, windows, roofs, hedges and materials shared by the detailed buildings
 - `src/pontoons.js`: decks, floats and piles shared by the detailed pontoons
 - `src/lock-islands.js`, `src/lock-keepers.js`: the man-made island and its locks, gates and gardens, the boat rollers, and the lock-keeper's building
@@ -129,7 +132,7 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/touch.js`: the steering and throttle sliders for touch screens
 - `src/usage.js`: anonymous visit counts through [GoatCounter](https://www.goatcounter.com), sent only from the published site
 - `src/map-data.js`: generated from OpenStreetMap by `tools/build_map_data.py`
-- `src/map-data/`: one file for each reach further downstream, generated from OpenStreetMap by `tools/build_reach_data.py`. Only `radnor.js` is used so far
+- `src/map-data/`: one file for each reach further downstream, generated from OpenStreetMap by `tools/build_reach_data.py`. `ham-house.js` is not used yet
 - `src/reaches.js`, `src/tiles.js`: the stretches that the river is described in, and the squares that its fields and ground are stored in
 - `src/clearance-field.js`, `src/tiled-field.js`, `src/reach-flow.js`, `src/water-field.js`: room to the nearest bank, the current in each reach, and both as textures for the water
 - `src/reach-scenery.js`, `src/ground.js`, `src/banks.js`, `src/planting.js`, `src/ordinary-buildings.js`: the land, river banks, plants and plain buildings

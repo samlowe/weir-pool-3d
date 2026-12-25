@@ -6,14 +6,13 @@
  */
 WeirPool.radnorMoorings = (() => {
   const { BEAMS } = WeirPool.houseboats;
+  const { CRUISER_HALF_BEAM, besideLine, outlineOf, outlinesOf } = WeirPool.moorings;
   /** The upstream end of the middle of the pontoon, and the direction that it runs from there. */
   const [START, ALONG] = [
     [-718.7, -976.3],
     [-0.4263, -0.9048],
   ];
   const PONTOON_HALF = 0.8;
-  /** Half the beam of a cruiser as a share of its length, at its widest. */
-  const CRUISER_HALF_BEAM = 0.18;
   /** Metres between a houseboat and what it lies against. */
   const FENDER = 0.4;
   const [WHITE, NAVY, CHARCOAL, GREY] = [0xf0efe9, 0x223058, 0x3a3d40, 0x8d8f8b];
@@ -93,31 +92,8 @@ WeirPool.radnorMoorings = (() => {
     ],
   };
 
-  /** Find the place some metres along a line, or past either end of it. */
-  function walk(line, metres) {
-    let left = metres;
-    for (let i = 1; i < line.length; i++) {
-      const [[ax, az], [bx, bz]] = [line[i - 1], line[i]];
-      const span = Math.hypot(bx - ax, bz - az);
-      if (left <= span || i === line.length - 1)
-        return [ax + ((bx - ax) * left) / span, az + ((bz - az) * left) / span];
-      left -= span;
-    }
-    return line[0];
-  }
-
   /** Find where a boat lies against the island, by its side of it, metres along that and out from it, and its length. */
-  function byIsland(side, along, out, length) {
-    const [[ax, az], [bx, bz]] = [along, along + length].map((metres) => walk(EDGES[side], metres));
-    const span = Math.hypot(bx - ax, bz - az);
-    const [dx, dz] = [(bx - ax) / span, (bz - az) / span];
-    return {
-      x: (ax + bx) / 2 - dz * out,
-      z: (az + bz) / 2 + dx * out,
-      angle: Math.atan2(dx, dz),
-      length,
-    };
-  }
+  const byIsland = (side, along, off, length) => besideLine(EDGES[side], along, off, length);
 
   /** The boats against the island, each by its side of it, metres along that to one end, length, kind, colours, and whatever else. */
   const alongIsland = [
@@ -235,25 +211,8 @@ WeirPool.radnorMoorings = (() => {
     ]);
   })();
 
-  /** List a boat's four corners, given half its beam. */
-  function outlineOf({ x, z, angle, length }, half) {
-    const [dx, dz] = [Math.sin(angle), Math.cos(angle)];
-    return [
-      [-1, -1],
-      [1, -1],
-      [1, 1],
-      [-1, 1],
-    ].map(([along, across]) => [
-      x + (dx * along * length) / 2 - dz * across * half,
-      z + (dz * along * length) / 2 + dx * across * half,
-    ]);
-  }
-
   /** The water that each boat takes up, as [x, z] corners. */
-  const outlines = [
-    ...cruisers.map((boat) => outlineOf(boat, boat.length * CRUISER_HALF_BEAM)),
-    ...houseboats.map((boat) => outlineOf(boat, BEAMS[boat.kind] / 2)),
-  ];
+  const outlines = outlinesOf(cruisers, houseboats);
 
   /** Draw the boats, piles, the end of the slip and the school's landing stage as obstacles on a sheet from src/clearance-field.js. */
   function draw({ context, trace }) {

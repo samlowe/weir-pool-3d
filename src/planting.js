@@ -483,10 +483,10 @@ WeirPool.planting = (() => {
    * It always draws on chance the same number of times.
    * @returns {object|null} The tree, or null.
    */
-  function growTree(map, x, z, chance, isBuiltUp) {
+  function growTree(map, x, z, chance, isBuiltUp, clearance) {
     const [px, pz] = [x + chance() * 6.5, z + chance() * 6.5];
     const [growthRoll, thinRoll, speciesRoll] = [chance(), chance(), chance()];
-    const reach = -world.clearance(px, pz);
+    const reach = -clearance(px, pz);
     const likelihood = map.isWood(px, pz)
       ? reach < 90
         ? 0.8
@@ -516,13 +516,20 @@ WeirPool.planting = (() => {
    * @param {{minX: number, maxX: number, minZ: number, maxZ: number}} area The rectangle.
    * @param {() => number} chance Random numbers from 0 to 1, of which each 7 m square takes five.
    * @param {(x: number, z: number) => boolean} [isBuiltUp] Whether a point is among gardens and houses, where trees are few.
+   * @param {(x: number, z: number) => number} [clearance] Gives the metres of open water around a point, less than zero on land.
    * @returns {object[]} The trees.
    */
-  function placeTrees(map, { minX, maxX, minZ, maxZ }, chance, isBuiltUp = () => false) {
+  function placeTrees(
+    map,
+    { minX, maxX, minZ, maxZ },
+    chance,
+    isBuiltUp = () => false,
+    clearance = world.clearance,
+  ) {
     const trees = [];
     for (let x = minX; x < maxX; x += TREE_SPACING)
       for (let z = minZ; z < maxZ; z += TREE_SPACING) {
-        const tree = growTree(map, x, z, chance, isBuiltUp);
+        const tree = growTree(map, x, z, chance, isBuiltUp, clearance);
         if (tree) trees.push(tree);
       }
     return trees;
@@ -571,6 +578,7 @@ WeirPool.planting = (() => {
    *   chance is drawn on as if it had grown.
    * @param {(x: number, z: number) => boolean} [site.isUnmapped] Whether a point is past what the map of the ground covers, where
    *   willows go by nothing on it.
+   * @param {(x: number, z: number) => number} [site.clearance] As for placeTrees.
    * @returns {object[]} The plants.
    */
   function placeBankPlants(
@@ -583,6 +591,7 @@ WeirPool.planting = (() => {
       isBareAt = () => false,
       isKeptClear = () => false,
       isUnmapped = () => false,
+      clearance = world.clearance,
     },
   ) {
     const plants = [];
@@ -616,7 +625,7 @@ WeirPool.planting = (() => {
         }
         if (chance() < 0.075) {
           const [x, z] = at(0.5, 3.4);
-          if (isUnmapped(x, z) || !map.isBlocked(x, z) || world.clearance(x, z) > -9)
+          if (isUnmapped(x, z) || !map.isBlocked(x, z) || clearance(x, z) > -9)
             plants.push({ species: "willow", x, z, y: LEVELS.ground });
         }
       }
@@ -698,6 +707,32 @@ WeirPool.planting = (() => {
     });
   }
 
+  /**
+   * Set plants along a line at random.
+   * @param {number[][]} line Its points, as [x, z].
+   * @param {() => number} random Random numbers from 0 to 1.
+   * @param {object} row What to plant: the species, metres from one to the next (every), and the least and most metres to the right of
+   *   the line (aside), height above the river that they stand at (foot), and size (height).
+   * @returns {object[]} The plants.
+   */
+  function plantRow(line, random, { species, every, aside, foot, height }) {
+    return line.slice(1).flatMap(([bx, bz], i) => {
+      const [ax, az] = line[i];
+      const length = Math.hypot(bx - ax, bz - az);
+      const [rightX, rightZ] = [(az - bz) / length, (bx - ax) / length];
+      return Array.from({ length: Math.round(length / every) }, () => {
+        const [along, out] = [random(), lerp(...aside, random())];
+        return {
+          species,
+          x: lerp(ax, bx, along) + rightX * out,
+          z: lerp(az, bz, along) + rightZ * out,
+          y: lerp(...foot, random()),
+          height: lerp(...height, random()),
+        };
+      });
+    });
+  }
+
   return {
     createFoliage,
     createSpecies,
@@ -706,5 +741,6 @@ WeirPool.planting = (() => {
     placeTreesAlong,
     placeBankPlants,
     createPlants,
+    plantRow,
   };
 })();

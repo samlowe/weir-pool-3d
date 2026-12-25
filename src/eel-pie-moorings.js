@@ -1,0 +1,265 @@
+/*
+ * What lies in the water about Eel Pie Island: the boats, the piles that hold them, and the feet of what is built at its edge. The boats
+ * by the footbridge, by the yard, by the Twickenham Yacht Club and in the row off the island's downstream end are after photographs from
+ * the water, their exact places judged by eye. Those by the pontoon upstream of the bridge and all on the Ham side are made up. This is
+ * loaded before the world is built, so that they can stand in the way of others. The channel on the Twickenham side has to be left open.
+ */
+WeirPool.eelPieMoorings = (() => {
+  const { BEAMS } = WeirPool.houseboats;
+  const { CRUISER_HALF_BEAM, walk, besideLine, outlineOf, outlinesOf } = WeirPool.moorings;
+  /** Half the width of a mapped pontoon, and metres between a boat and what it lies against. */
+  const [PONTOON_HALF, FENDER] = [0.9, 0.4];
+  const [WHITE, NAVY, CHARCOAL, CREAM] = [0xf0efe9, 0x223058, 0x33363a, 0xe8dfc4];
+  const [RED, DARK_RED, GREEN, WORKBOAT_BLUE] = [0xb03a32, 0x6d2a2c, 0x2f6248, 0x2f6fb0];
+  const COVER_BLUE = 0x2f8fd0;
+
+  /** Pontoons that boats lie at, as [x, z] points. All are mapped but the last, which is made up, with its gangway. */
+  const PONTOONS = {
+    west: [
+      [-578.7, -1572.6],
+      [-562.8, -1595.7],
+      [-555.7, -1606],
+      [-543.1, -1624],
+    ],
+    bridge: [
+      [-451.5, -1725.4],
+      [-431.4, -1740.6],
+    ],
+    shedPier: [
+      [-330.4, -1777],
+      [-321.5, -1760.1],
+    ],
+    yard: [
+      [-241.3, -1804.9],
+      [-254.9, -1798.6],
+      [-270.2, -1793.1],
+      [-293.1, -1785.2],
+    ],
+    club: [
+      [-172.7, -1859.2],
+      [-216.7, -1855.6],
+    ],
+    jetty: [
+      [-67.4, -1846.7],
+      [-59.8, -1844.8],
+    ],
+    ham: [
+      [-250, -1685.6],
+      [-207, -1709.8],
+    ],
+  };
+  const HAM_GANGWAY = [
+    [-226, -1699.1],
+    [-229.4, -1705.6],
+  ];
+
+  /** Place a boat beside a pontoon, on its right going along it if side is 1, given half its beam. */
+  const beside = (pontoon, side, along, length, half) =>
+    besideLine(PONTOONS[pontoon], along, side * (PONTOON_HALF + FENDER + half), length);
+
+  /** Place a boat at right angles to a pontoon, with its stern to it, or its bow if isBowIn. */
+  function noseOut(pontoon, side, along, length, isBowIn = false) {
+    const [[ax, az], [bx, bz]] = [along - 0.5, along + 0.5].map((metres) =>
+      walk(PONTOONS[pontoon], metres),
+    );
+    const [outX, outZ] = [(az - bz) * side, (bx - ax) * side];
+    const out = PONTOON_HALF + FENDER + length / 2;
+    return {
+      x: (ax + bx) / 2 + outX * out,
+      z: (az + bz) / 2 + outZ * out,
+      angle: Math.atan2(outX, outZ) + (isBowIn ? Math.PI : 0),
+      length,
+    };
+  }
+
+  /** Cruisers alongside pontoons: which, on which side, metres along, length and style. */
+  const cruisersAlong = [
+    ["west", -1, 3, 9.4, 1],
+    ["west", -1, 14, 8.2, 3],
+    ["west", -1, 24, 11, 2],
+    ["west", -1, 40, 7.4, 4],
+    ["west", -1, 50, 9.8, 1],
+    ["bridge", -1, -0.6, 7.6, 1],
+    ["jetty", 1, 0.4, 6.8, 4],
+    ["ham", -1, 0.5, 9.2, 2],
+    ["ham", -1, 11, 8, 1],
+    ["ham", -1, 20.4, 10.4, 3],
+    ["ham", -1, 32, 7.6, 4],
+    ["ham", -1, 40.6, 8.6, 1],
+  ].map(([pontoon, side, along, length, style]) => ({
+    ...beside(pontoon, side, along, length, length * CRUISER_HALF_BEAM),
+    style,
+  }));
+
+  /** The row of cruisers on piles off the downstream end of the island, by the middle of each, its length and its style. */
+  const ROW_ANGLE = Math.atan2(-1, 0.09);
+  const row = [
+    [-196, -1816.4, 9.6, 1],
+    [-183.4, -1817.4, 9.8, 2],
+    [-169.6, -1818.6, 8.8, 4],
+    [-156.6, -1819.8, 10, 3],
+    [-143, -1821, 8.4, 1],
+  ].map(([x, z, length, style]) => ({ x, z, length, style, angle: ROW_ANGLE }));
+
+  /** The cruisers with their sterns to the yard's pontoon. */
+  const yardCruisers = [
+    [2.4, 8.4, 1],
+    [6.6, 8.8, 3],
+  ].map(([along, length, style]) => ({ ...noseOut("yard", 1, along, length), style }));
+
+  const cruisers = [...cruisersAlong, ...row, ...yardCruisers];
+
+  /** Other boats alongside: which pontoon, on which side, metres along, length, kind and colours, then whatever else their kind takes. */
+  const boatsAlong = [
+    ["bridge", -1, 8, 17.6, "liveaboard", 0x1d2023, 0x9ba19d],
+    ["bridge", 1, 9.6, 14, "cabin", CREAM, 0x8c2f2c, { hasTerrace: true, trim: 0x9c3430 }],
+    ["shedPier", -1, 1, 11, "cabin", 0x4d5a4c, CHARCOAL],
+    ["shedPier", 1, 0.6, 9.4, "workboat", CHARCOAL, WHITE],
+    ["yard", 1, 23.6, 12.4, "narrowboat", GREEN, 0x37694f],
+    ["yard", 1, 36.8, 9.4, "cabin", 0x5c7f63, 0x4b5550, { upper: [0.1, 0.6], upperColor: WHITE }],
+    ["yard", 1, 47, 11, "barge", NAVY, 0xd9cfae],
+    ["yard", -1, 4, 3.6, "dinghy", WHITE, 0x9a835f],
+    ["yard", -1, 38, 4.2, "dinghy", WORKBOAT_BLUE, 0x9a835f],
+    ["club", -1, 1.4, 5.6, "launch", 0xe2643c, 0xd8c53a],
+  ].map(([pontoon, side, along, length, kind, color, roof, more]) => ({
+    ...beside(pontoon, side, along, length, BEAMS[kind] / 2),
+    kind,
+    color,
+    roof,
+    ...more,
+  }));
+
+  /** Workboats with their sterns to the yard's pontoon. */
+  const yardWorkboats = [
+    [11, 9.6, NAVY, WHITE],
+    [15.4, 8.6, CHARCOAL, 0xb9b4a6],
+    [19.8, 9.2, RED, WHITE],
+  ].map(([along, length, color, roof]) => ({
+    ...noseOut("yard", 1, along, length),
+    kind: "workboat",
+    color,
+    roof,
+  }));
+
+  /** Boats against the edge of the island, each by the line that it lies along, metres along that, length, kind and colours. */
+  const [HUT_WALL, HAM_WEST] = [
+    [
+      [-409.3, -1744.3],
+      [-401.5, -1748.1],
+    ],
+    [
+      [-296.7, -1669.7],
+      [-338.8, -1649.1],
+    ],
+  ];
+  const besideIsland = [
+    [HUT_WALL, -1, 0, 4.2, "dinghy", WORKBOAT_BLUE, 0xd8d3c4],
+    [HUT_WALL, -1, 4.7, 3.8, "dinghy", WORKBOAT_BLUE, 0xd8d3c4],
+    [HAM_WEST, -1, 2, 12.4, "cabin", 0x59655f, CHARCOAL],
+    [HAM_WEST, -1, 16.4, 14.6, "barge", DARK_RED, 0x6d6a5f],
+    [HAM_WEST, -1, 33, 10.8, "cabin", WHITE, 0x55595b],
+  ].map(([line, side, along, length, kind, color, roof]) => ({
+    ...besideLine(line, along, side * (FENDER + BEAMS[kind] / 2), length),
+    kind,
+    color,
+    roof,
+  }));
+
+  const houseboats = [...boatsAlong, ...yardWorkboats, ...besideIsland];
+
+  /** The Twickenham Yacht Club's dinghies, bow on to its pontoon: metres along it, length, colour, lean, and the cover or a sail. */
+  const dinghies = [
+    [10.4, 4.3, 0xe6e6e0, 0.06, {}],
+    [12.6, 4.6, 0xdfe3e2, -0.05, { isRigged: true }],
+    [14.9, 4.5, 0xa93129, 0.09, { cover: COVER_BLUE, isRigged: true }],
+    [17.2, 4.4, 0xc9d2dc, 0.12, { cover: 0x9aa3a8 }],
+    [21.8, 4.7, 0xe9e8e2, 0.13, { cover: COVER_BLUE }],
+    [24.3, 4.4, 0xf0ede4, -0.04, { cover: COVER_BLUE }],
+    [27.4, 4.2, 0xb5413a, 0.05, { cover: 0x4b7fb8 }],
+    [32, 4.5, 0xe6e6e0, -0.08, { cover: COVER_BLUE }],
+    [36.4, 4.3, 0xd6d8d4, 0.07, {}],
+  ].map(([along, length, color, lean, more]) => ({
+    ...noseOut("club", -1, along, length, true),
+    color,
+    lean,
+    ...more,
+  }));
+
+  /** Timber piles in the water: those of the row of cruisers, tall and dark, and the others that boats lie at. */
+  const PILES = [
+    [-202.3, -1818.2],
+    [-189.8, -1819.4],
+    [-176.4, -1820.6],
+    [-163.2, -1821.8],
+    [-150, -1823],
+    [-137.6, -1823.6],
+    [-251.4, -1684.8],
+    [-205.6, -1710.6],
+    [-242.6, -1809.6],
+    [-268, -1798.4],
+    [-70.6, -1847.4],
+  ];
+
+  /** The steps before the rowing club: where they start by the water, the way along them, and [along, out] corners of what is there. */
+  const ROWING_STEPS = {
+    origin: [-357.6, -1748.4],
+    right: [-0.9476, 0.3193],
+    /** Metres along that the steps and the slip beside them end, and out from the origin that the lowest step to stop a boat does. */
+    span: [2, 34.5, 40],
+    awash: 6.9,
+  };
+  const stepsOutline = (() => {
+    const { origin, right, span, awash } = ROWING_STEPS;
+    return [
+      [span[0], 0],
+      [span[1], 0],
+      [span[1], awash],
+      [span[0], awash],
+    ].map(([u, out]) => [
+      origin[0] + right[0] * u - right[1] * out,
+      origin[1] + right[1] * u + right[0] * out,
+    ]);
+  })();
+
+  /** The dark opening of the old wet dock under the Twickenham Yacht Club, which is shut to boats as far out as its deck. */
+  const CLUB_DOCK = [
+    [-167, -1856.4],
+    [-155.8, -1856.4],
+    [-155.8, -1862],
+    [-167, -1862],
+  ];
+
+  /** The water that each boat takes up, as [x, z] corners. */
+  const outlines = [
+    ...outlinesOf(cruisers, houseboats),
+    ...dinghies.map((boat) => outlineOf(boat, boat.length * WeirPool.sailingDinghies.HALF_BEAM)),
+  ];
+
+  /** Draw the boats, piles and whatever else stands in the water as obstacles on a sheet from src/clearance-field.js. */
+  function draw({ context, trace }) {
+    const piles = PILES.map(([x, z]) => outlineOf({ x, z, angle: 0, length: 0.5 }, 0.25));
+    context.fillStyle = context.strokeStyle = "#000";
+    for (const outline of [...outlines, ...piles, stepsOutline, CLUB_DOCK]) {
+      trace(outline);
+      context.fill();
+    }
+    context.lineWidth = 2.4;
+    for (const line of [PONTOONS.ham, HAM_GANGWAY]) {
+      trace(line);
+      context.stroke();
+    }
+  }
+
+  return {
+    PONTOONS,
+    HAM_GANGWAY,
+    PONTOON_HALF,
+    PILES,
+    ROWING_STEPS,
+    cruisers,
+    houseboats,
+    dinghies,
+    outlines,
+    draw,
+  };
+})();

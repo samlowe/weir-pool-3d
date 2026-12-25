@@ -95,6 +95,7 @@ WeirPool.riverFlow = (() => {
       inlet,
       outlet: cutOf("downstream"),
       accuracy: LOWER_ACCURACY,
+      isSplit: true,
     };
   }
 

@@ -1064,6 +1064,25 @@ WeirPool.world = (() => {
     fillOutlines(sheet, lowerIslands, "#000");
   }
 
+  /** Draw the tidal water as it would be if some reaches were all there are past the weir's. */
+  function drawWaterAsIf(shownReaches, sheet) {
+    const maps = [
+      ...shownReaches.map(({ map }) => map),
+      shownReaches[shownReaches.length - 1].map.stub,
+    ];
+    drawWeirWater(sheet);
+    fillOutlines(
+      sheet,
+      maps.map(({ water }) => water),
+      "#fff",
+    );
+    fillOutlines(
+      sheet,
+      maps.flatMap(({ islands }) => islands),
+      "#000",
+    );
+  }
+
   /** Draw whatever stands in the way of a boat in the weir's reach. */
   function drawWeirObstacles({ context, trace, square }) {
     context.strokeStyle = "#000";
@@ -1115,10 +1134,10 @@ WeirPool.world = (() => {
   }
 
   /** Draw whatever stands in the way of a boat in every reach: mapped piers, and anything else that a reach describes. */
-  function drawAllObstacles(sheet) {
+  function drawAllObstacles(sheet, shownReaches = lowerReaches) {
     const { context, trace } = sheet;
     drawWeirObstacles(sheet);
-    for (const { map, drawObstacles } of lowerReaches) {
+    for (const { map, drawObstacles } of shownReaches) {
       context.strokeStyle = context.fillStyle = "#000";
       context.lineWidth = 2.4;
       for (const pier of map.piers) {
@@ -1268,6 +1287,31 @@ WeirPool.world = (() => {
       : clearanceBeyond(x, z);
   }
 
+  /**
+   * Find the clearance about a reach as it would be were the reach the last one. Where plants grow goes by this, so that those of a
+   * reach stay as they are when another is added past it. It is only worked out near the next reach, as the rest is the same.
+   * @param {string} id The reach's name.
+   * @returns {(x: number, z: number) => number} As clearance, for positions in the reach.
+   */
+  function clearanceAsLast(id) {
+    const place = lowerReaches.findIndex((each) => each.id === id);
+    const [reach, next] = lowerReaches.slice(place);
+    if (!next) return clearance;
+    const shownReaches = lowerReaches.slice(0, place + 1);
+    const nearNext = tiles.overlapOf(reach.bounds, tiles.grow(next.bounds, tiles.SIZE));
+    const { at } = WeirPool.clearanceField.create([
+      {
+        id,
+        area: tiles.grow(nearNext, APRON),
+        answersFor: nearNext,
+        tiles: tiles.covering(nearNext),
+        drawWater: (sheet) => drawWaterAsIf(shownReaches, sheet),
+        drawObstacles: (sheet) => drawAllObstacles(sheet, shownReaches),
+      },
+    ]);
+    return (x, z) => at(x, z) ?? clearance(x, z);
+  }
+
   /** Unit direction in which open water clearance increases fastest. */
   function clearanceDirection(x, z) {
     const dx = clearance(x + 1, z) - clearance(x - 1, z);
@@ -1400,6 +1444,7 @@ WeirPool.world = (() => {
     /** The unit direction back upstream from the line that the lifeboat may not pass. */
     wayOffLimit: LIMIT_LINE.upstream,
     clearance,
+    clearanceAsLast,
     clearanceDirection,
     turbulence,
     waveHeight,

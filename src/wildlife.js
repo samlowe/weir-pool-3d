@@ -21,6 +21,10 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
     { kind: "swan", x: -742, z: -961, counts: [2, 2] },
     { kind: "duck", x: -712, z: -1120, counts: [2, 2] },
     { kind: "duck", x: -796, z: -1235, counts: [2, 1] },
+    { kind: "swan", x: -457, z: -1745, counts: [2, 1] },
+    { kind: "duck", x: -478, z: -1737, counts: [3, 2] },
+    { kind: "duck", x: -330, z: -1610, counts: [2, 2] },
+    { kind: "swan", x: -150, z: -1845, counts: [2, 0] },
   ].filter(({ x, z }) => reaches.at(x, z));
 
   /**

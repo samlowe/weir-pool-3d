@@ -22,7 +22,7 @@ WeirPool.createLandscape = () => {
     );
   const lowerReaches = WeirPool.reaches
     .all()
-    .filter(({ map }) => map)
+    .filter(({ id, map }) => map && WeirPool.reachDesigns[id])
     .map((reach) => WeirPool.createReachScenery(reach, isWater));
   const hasLowerReaches = lowerReaches.length > 0;
   const lastReach = lowerReaches[lowerReaches.length - 1];

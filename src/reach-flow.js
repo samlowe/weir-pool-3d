@@ -37,6 +37,7 @@ WeirPool.solveReachFlow = (() => {
    *   and the range of x or z along it, from and to, if it is not the whole side.
    * @param {(x: number, z: number) => boolean} [problem.isTurbulent] Tells where the water is too rough for slack water to form in the lee of anything.
    * @param {number} [problem.accuracy] The error at which to stop, as a share of the first guess's.
+   * @param {boolean} [problem.isSplit] Whether to reckon with the river being split by islands, which is far quicker where it is.
    * @returns {{velocities: object, leaving: Map<number, number>, outflow: {x: number, z: number}}} Velocities in m/s, as a grid for
    *   src/tiled-field.js with x and z for each cell, and carried on by a cell past the cuts; the cumecs that leave over each metre of the
    *   outlet, by the x or z of its middle; and the average velocity over the outlet.
@@ -51,6 +52,7 @@ WeirPool.solveReachFlow = (() => {
     outlet: outletCut,
     isTurbulent = () => false,
     accuracy = SOLVER.accuracy,
+    isSplit = false,
   }) {
     const { columns, rows, minX, minZ } = area;
     /** The four neighbours of a cell, as steps through the grid. */
@@ -191,47 +193,93 @@ WeirPool.solveReachFlow = (() => {
     }
 
     /**
-     * Prepare to correct the levels of whole stretches at once, as if each were a single pool in a chain, which settles the
-     * long slope of the river quickly.
-     * @returns {(left: Float64Array) => Float64Array} A function from the water left over in each cell to a correction for
-     *   each stretch.
+     * Split each stretch into pieces that are joined up within it, such as the channels either side of an island.
+     * @param {Int32Array} stretchOf The stretch that each entry of the equations is in.
+     * @returns {Int32Array} The piece that each entry is in, counted up from the outlet.
      */
-    function createStretchSolver(stretchOf, { east, south, below, out }) {
-      const count = stretchOf.reduce((most, stretch) => Math.max(most, stretch), 0) + 1;
-      const [diagonal, link, factor, change] = Array.from(
-        { length: 4 },
-        () => new Float64Array(count),
+    function splitIntoPieces(stretchOf, { east, south, below, above }) {
+      const pieceOf = new Int32Array(stretchOf.length).fill(-1);
+      const stretches = [];
+      /** Number everything that is joined to an entry within its stretch as one piece. */
+      function fillFrom(first) {
+        const piece = stretches.push(stretchOf[first]) - 1;
+        const found = [first];
+        pieceOf[first] = piece;
+        while (found.length) {
+          const i = found.pop();
+          for (const [other, ease] of [
+            [i + 1, east[i]],
+            [i - 1, i ? east[i - 1] : 0],
+            [below[i], south[i]],
+            [above[i], south[above[i]]],
+          ]) {
+            if (!ease || pieceOf[other] >= 0 || stretchOf[other] !== stretchOf[i]) continue;
+            pieceOf[other] = piece;
+            found.push(other);
+          }
+        }
+      }
+      for (let i = 0; i < pieceOf.length; i++) if (pieceOf[i] < 0) fillFrom(i);
+      const order = Array.from(stretches.keys()).sort((p, q) => stretches[p] - stretches[q]);
+      const rank = new Int32Array(order.length);
+      order.forEach((piece, i) => (rank[piece] = i));
+      return pieceOf.map((piece) => rank[piece]);
+    }
+
+    /**
+     * Prepare to correct the levels of whole pieces of the river at once, as if each were a single pool joined to others, which
+     * settles the long slope of the river quickly.
+     * @param {Int32Array} pieceOf The piece that each entry of the equations is in.
+     * @returns {(left: Float64Array) => Float64Array} A function from the water left over in each cell to a correction for
+     *   each piece.
+     */
+    function createPieceSolver(pieceOf, { east, south, below, out }) {
+      const count = pieceOf.reduce((most, piece) => Math.max(most, piece), 0) + 1;
+      const change = new Float64Array(count);
+      const [links, shares] = Array.from({ length: 2 }, () =>
+        Array.from({ length: count }, (_, i) => new Float64Array(i)),
       );
-      /** Join two stretches by the water that passes between a cell of each. */
+      const diagonal = new Float64Array(count);
+      /** Join two pieces by the water that passes between a cell of each. */
       function join(a, b, ease) {
         if (!ease || a === b) return;
         diagonal[a] += ease;
         diagonal[b] += ease;
-        link[Math.max(a, b)] += ease;
+        links[Math.max(a, b)][Math.min(a, b)] -= ease;
       }
-      stretchOf.forEach((stretch, i) => {
-        diagonal[stretch] += out[i];
-        join(stretch, stretchOf[i + 1], east[i]);
-        join(stretch, stretchOf[below[i]], south[i]);
+      pieceOf.forEach((piece, i) => {
+        diagonal[piece] += out[i];
+        join(piece, pieceOf[i + 1], east[i]);
+        join(piece, pieceOf[below[i]], south[i]);
       });
-      for (let i = 1; i < count; i++) {
-        factor[i] = link[i] / diagonal[i - 1];
-        diagonal[i] -= factor[i] * link[i];
-      }
+      /** The first piece that each is joined to, of those numbered before it. */
+      const starts = links.map((row, i) => {
+        const first = row.findIndex((link) => link);
+        return first < 0 ? i : first;
+      });
+      for (let i = 0; i < count; i++)
+        for (let j = starts[i]; j < i; j++) {
+          for (let k = Math.max(starts[i], starts[j]); k < j; k++)
+            links[i][j] -= links[i][k] * shares[j][k];
+          shares[i][j] = links[i][j] / diagonal[j];
+          diagonal[i] -= shares[i][j] * links[i][j];
+        }
       return (left) => {
         change.fill(0);
-        for (let i = 0; i < stretchOf.length; i++) change[stretchOf[i]] += left[i];
-        for (let i = 1; i < count; i++) change[i] += factor[i] * change[i - 1];
-        change[count - 1] /= diagonal[count - 1];
-        for (let i = count - 2; i >= 0; i--)
-          change[i] = (change[i] + link[i + 1] * change[i + 1]) / diagonal[i];
+        for (let i = 0; i < pieceOf.length; i++) change[pieceOf[i]] += left[i];
+        for (let i = 1; i < count; i++)
+          for (let k = starts[i]; k < i; k++) change[i] -= shares[i][k] * change[k];
+        for (let i = count - 1; i >= 0; i--) {
+          change[i] /= diagonal[i];
+          for (let k = starts[i]; k < i; k++) change[k] -= links[i][k] * change[i];
+        }
         return change;
       };
     }
 
     /**
      * Find the water levels that carry the inflow away to the downstream cut, by conjugate gradients, preconditioned
-     * cell by cell (incomplete Cholesky) and stretch by stretch.
+     * cell by cell (incomplete Cholesky) and piece by piece.
      * @returns {Float64Array} The level in each cell of the grid, in units that only their differences matter for.
      */
     function solveLevels({ cells, stretches }, equations) {
@@ -242,7 +290,8 @@ WeirPool.solveReachFlow = (() => {
         () => new Float64Array(count + 1),
       );
       const stretchOf = cells.map((cell) => stretches[cell]);
-      const correctStretches = createStretchSolver(stretchOf, equations);
+      const pieceOf = isSplit ? splitIntoPieces(stretchOf, equations) : stretchOf;
+      const correctPieces = createPieceSolver(pieceOf, equations);
       for (let i = 0; i < count; i++) {
         const north = above[i];
         const w = i ? east[i - 1] * pivot[i - 1] : 0;
@@ -262,10 +311,10 @@ WeirPool.solveReachFlow = (() => {
           eased[i] =
             (eased[i] + (east[i] * eased[i + 1] + south[i] * eased[below[i]]) * pivot[i]) *
             pivot[i];
-        const change = correctStretches(left);
+        const change = correctPieces(left);
         let product = 0;
         for (let i = 0; i < count; i++) {
-          eased[i] += change[stretchOf[i]];
+          eased[i] += change[pieceOf[i]];
           product += eased[i] * left[i];
         }
         return product;

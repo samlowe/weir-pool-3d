@@ -6,7 +6,16 @@ WeirPool.houseboats = (() => {
   const { boxAt, rodBetween, mergeParts } = WeirPool.util;
   const [GLASS, WHITE, TAR, STEEL, VARNISH] = [0x32414a, 0xf0efe9, 0x24262a, 0x9aa1a3, 0x7d5532];
   /** Beam in metres of each kind. */
-  const BEAMS = { cabin: 3.4, tall: 3.8, barge: 4.3, narrowboat: 2.1, workboat: 3.4, dinghy: 1.2 };
+  const BEAMS = {
+    cabin: 3.4,
+    tall: 3.8,
+    barge: 4.3,
+    narrowboat: 2.1,
+    workboat: 3.4,
+    dinghy: 1.2,
+    liveaboard: 4.3,
+    launch: 2.1,
+  };
 
   /** Build windows with white frames down both sides of a cabin. */
   function windowParts({ from, to, half, middle, height, count }) {
@@ -23,8 +32,8 @@ WeirPool.houseboats = (() => {
     }).flat();
   }
 
-  /** Fence a roof with white rails, and stand tubs of plants on it. */
-  function terraceParts({ from, to, half, height }) {
+  /** Fence a roof with rails, white unless told otherwise, and stand tubs of plants on it. */
+  function terraceParts({ from, to, half, height, trim = WHITE }) {
     const parts = [];
     const corners = [
       [-half, from],
@@ -37,7 +46,7 @@ WeirPool.houseboats = (() => {
       for (const y of [0.5, 0.95])
         parts.push({
           geometry: rodBetween([x, height + y, z], [nextX, height + y, nextZ], 0.03, 4),
-          color: WHITE,
+          color: trim,
         });
       const posts = Math.max(1, Math.round(Math.hypot(nextX - x, nextZ - z) / 1.7));
       for (let post = 0; post < posts; post++) {
@@ -45,7 +54,7 @@ WeirPool.houseboats = (() => {
         const [postX, postZ] = [x + (nextX - x) * share, z + (nextZ - z) * share];
         parts.push({
           geometry: rodBetween([postX, height, postZ], [postX, height + 0.95, postZ], 0.03, 4),
-          color: WHITE,
+          color: trim,
         });
       }
     });
@@ -90,10 +99,20 @@ WeirPool.houseboats = (() => {
    * Build a flat hull with a boarded cabin, and a stove pipe.
    * @param {object} boat Its length, kind and colours, as for moor. A tall one has two floors. Others may have a smaller cabin on the
    *   roof, by the share of the length that it starts and ends at (upper) and its own colour (upperColor), a railed terrace there
-   *   (hasTerrace), and awnings over that (hasAwning).
+   *   (hasTerrace), awnings over that (hasAwning), and a colour for the rails and for posts down its sides (trim).
    * @returns {{geometry: THREE.BufferGeometry, color: number}[]} The parts.
    */
-  function cabinParts({ length, kind, color, roof, upper, upperColor, hasTerrace, hasAwning }) {
+  function cabinParts({
+    length,
+    kind,
+    color,
+    roof,
+    upper,
+    upperColor,
+    hasTerrace,
+    hasAwning,
+    trim,
+  }) {
     const beam = BEAMS[kind];
     const [deck, storey] = [0.62, 2.25];
     const [from, to] = [-length / 2 + 0.4, length / 2 - 0.9];
@@ -141,7 +160,13 @@ WeirPool.houseboats = (() => {
       geometry: rodBetween([0.6, top, pipeAt], [0.6, top + 0.8, pipeAt], 0.08, 6),
       color: TAR,
     });
-    const terrace = { from: from + 0.1, to: to - 0.1, half: beam / 2 - 0.1, height: roofTop };
+    const terrace = { from: from + 0.1, to: to - 0.1, half: beam / 2 - 0.1, height: roofTop, trim };
+    if (trim)
+      for (let post = 0; post <= 4; post++)
+        parts.push({
+          geometry: boxAt(beam - 0.2, storey, 0.14, 0, deck + storey / 2, from + (long * post) / 4),
+          color: trim,
+        });
     if (hasTerrace) parts.push(...terraceParts(terrace));
     if (hasAwning) parts.push(...awningParts(terrace));
     return parts;
@@ -317,6 +342,65 @@ WeirPool.houseboats = (() => {
     return parts;
   }
 
+  /** Build an old barge turned into a home: a dark hull with a long white cabin, a wheelhouse aft and a tall varnished mast. */
+  function liveaboardParts({ length, color, roof }) {
+    const half = BEAMS.liveaboard / 2;
+    const { sheer, band, deck } = bargeHull(half, length);
+    const [stern, bow] = [-length / 2, length / 2];
+    const below = (drop) => (z) => sheer(z) - drop;
+    const [from, to, house] = [stern + 5, bow - 4, stern + 3.4];
+    const [middle, long, mast] = [(from + to) / 2, to - from, bow - 3.5];
+    return [
+      band([0, () => -0.6], [0, () => 0.1], TAR),
+      band([0, () => 0.1], [0, sheer], color),
+      band([0, below(0.34)], [0.08, below(0.28)], WHITE),
+      band([0.08, below(0.28)], [0, below(0.2)], WHITE),
+      deck(below(0.1), 0x9aa09c),
+      { geometry: boxAt(half * 1.6, 1.4, long, 0, 1.55, middle), color: WHITE },
+      { geometry: boxAt(half * 1.66, 0.08, long + 0.2, 0, 2.28, middle), color: roof },
+      ...windowParts({ from, to, half: half * 0.8, middle: 1.78, height: 0.42, count: 5 }),
+      { geometry: boxAt(half * 1.4, 2.1, 2.6, 0, 1.95, house), color: WHITE },
+      { geometry: boxAt(half * 1.42, 0.7, 2.64, 0, 2.45, house), color: GLASS },
+      { geometry: boxAt(half * 1.55, 0.1, 3, 0, 3.03, house), color: roof },
+      { geometry: rodBetween([0, 1, mast], [0, 12, mast], 0.13, 7, 0.07), color: 0xb5713a },
+      { geometry: rodBetween([0, 11.4, mast], [0, 1.6, bow - 0.3], 0.02, 3), color: STEEL },
+      ...[-1, 1].map((side) => ({
+        geometry: rodBetween([0, 11, mast], [side * half * 0.9, 1.4, mast - 1.4], 0.02, 3),
+        color: STEEL,
+      })),
+    ];
+  }
+
+  /** Build an open plastic workboat with a rubbing strake, a console, a steel frame aft and an outboard. */
+  function launchParts({ length, color, roof }) {
+    const half = BEAMS.launch / 2;
+    const slab = hullSlicer(half, length, length * 0.3);
+    const aft = -length / 2 + 0.45;
+    const [frameHalf, frameTop] = [half * 0.62, 1.75];
+    return [
+      { geometry: slab(-0.2, 0.55, 0.92), color },
+      { geometry: slab(0.35, 0.16, 1), color },
+      { geometry: slab(0.5, 0.2, 0.95), color },
+      { geometry: slab(0.69, 0.03, 0.84), color: 0x6b4a40 },
+      { geometry: boxAt(0.7, 0.65, 0.5, 0, 1, -length * 0.08), color: TAR },
+      ...[-1, 1].map((side) => ({
+        geometry: rodBetween(
+          [side * frameHalf, 0.6, aft],
+          [side * frameHalf, frameTop, aft],
+          0.035,
+          5,
+        ),
+        color: roof,
+      })),
+      {
+        geometry: rodBetween([-frameHalf, frameTop, aft], [frameHalf, frameTop, aft], 0.035, 5),
+        color: roof,
+      },
+      { geometry: boxAt(0.36, 0.5, 0.5, 0, 0.95, -length / 2 - 0.15), color: 0x7a2630 },
+      { geometry: boxAt(0.16, 0.8, 0.2, 0, 0.3, -length / 2 - 0.12), color: TAR },
+    ];
+  }
+
   /** Build a narrowboat with a long low cabin, whose roof carries a few boxes, and an open stern with a tiller. */
   function narrowboatParts({ length, color, roof }) {
     const half = BEAMS.narrowboat / 2;
@@ -388,6 +472,8 @@ WeirPool.houseboats = (() => {
     narrowboat: narrowboatParts,
     workboat: workboatParts,
     dinghy: dinghyParts,
+    liveaboard: liveaboardParts,
+    launch: launchParts,
   };
 
   /**

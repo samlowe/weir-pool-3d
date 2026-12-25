@@ -109,6 +109,21 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
       trace(lake, { isWalledAt: (i, x, z) => design.isLakeWalledAt(x, z) }, lakeside);
   }
 
+  /**
+   * Trace the river's bank as it is where the reach is the last one, for its plants to follow, so that they stay as they are when another
+   * is added past it.
+   */
+  function traceBanksToPlant() {
+    const { stub } = map;
+    const steps = banks[0].steps.map((step) => ({ ...step }));
+    const isWalledAt = design.isStubWalledAt;
+    riverBanks.joinReaches(
+      steps,
+      riverBanks.traceBank(stub.water, { cuts: stub.cuts, isWater, isWalledAt }),
+    );
+    return [{ ...banks[0], steps }, ...banks.slice(1)];
+  }
+
   /** Find the paths that the weir's reach does not have too, as it paints its own and a second coat would cover what crosses them. */
   function pathsOnlyHere() {
     const paintedAlready = new Set(
@@ -151,6 +166,7 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
   /** Plant the reach. */
   function createVegetation({ species, foliage }) {
     const plan = createPlantingMap();
+    const clearance = world.clearanceAsLast(id);
     const isWithin = ({ x, z }) =>
       x >= bounds.minX && x < bounds.maxX && z >= bounds.minZ && z < bounds.maxZ;
     const landings = [...map.piers, ...bridges].flatMap((line) => [line[0], line[line.length - 1]]);
@@ -176,9 +192,14 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
         return closestOnPolyline(x, z, [...outline, outline[0]]).distance < 2;
       });
     const plants = [
-      ...planting.placeTrees(plan, bounds, random, design.isBuiltUp),
+      ...planting.placeTrees(plan, bounds, random, design.isBuiltUp, clearance),
       ...planting
-        .placeBankPlants(plan, banks, random, { isWater, crossings: bridges, isBareAt: isLanding })
+        .placeBankPlants(plan, traceBanksToPlant(), random, {
+          isWater,
+          crossings: bridges,
+          isBareAt: isLanding,
+          clearance,
+        })
         .filter((plant) => !isOnBuilding(plant) && !isKeptClear(plant)),
       ...design.listPlants(),
     ].filter((plant) => isWithin(plant) && !isInView(plant));

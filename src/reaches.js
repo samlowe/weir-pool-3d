@@ -34,8 +34,8 @@ WeirPool.reaches = (() => {
 
   /**
    * Add a reach to the river. Those past the weir's are added in order downstream, and each needs its map data from
-   * src/map-data/ to be loaded first: a reach without it is left out, so the river stops short of there. The data is
-   * described in tools/build_reach_data.py, and is kept with the reach as its map, with points as [x, z] pairs.
+   * src/map-data/ to be loaded first: a reach without it is left out, and so are any past it, so the river stops short of there.
+   * The data is described in tools/build_reach_data.py, and is kept with the reach as its map, with points as [x, z] pairs.
    * @param {object} reach What it consists of.
    * @param {string} reach.id A short name, unlike any other reach's.
    * @param {{minX: number, maxX: number, minZ: number, maxZ: number}} [reach.bounds] The rectangle it covers, in metres, if
@@ -58,6 +58,8 @@ WeirPool.reaches = (() => {
       return;
     }
     const map = readMap(data);
+    const { neighbour } = map.cuts.find(({ direction }) => direction === "upstream");
+    if (!listed.some(({ id }) => id === neighbour)) return;
     listed.push({ bounds: data.bounds, map, course: map.centreLine, ...reach });
   };
 
@@ -131,5 +133,71 @@ WeirPool.defineReach({
       [-592.8, -882.2],
     ]);
     context.stroke();
+  },
+});
+
+/**
+ * The two piers of the footbridge to Eel Pie Island that stand in the water, each as the ends of a line along the middle of it, across
+ * the bridge. How far along the bridge they are is judged from photographs.
+ */
+WeirPool.EEL_PIE_BRIDGE_PIERS = [
+  [
+    [-474.4, -1712.2],
+    [-476.1, -1710.3],
+  ],
+  [
+    [-463.65, -1703.1],
+    [-465.35, -1701.1],
+  ],
+];
+
+WeirPool.defineReach({
+  id: "eel-pie",
+  limit: [
+    [30, -1850],
+    [30, -1720],
+  ],
+  /* The main channel, along the Ham side of the island. */
+  course: [
+    [-560, -1524],
+    [-494, -1555],
+    [-402, -1597],
+    [-310, -1638],
+    [-186, -1700],
+    [-62, -1758],
+    [-14, -1778],
+    [26, -1784],
+  ],
+  onward: [
+    [80, -1786],
+    [160, -1788],
+    [270, -1808],
+    [400, -1857],
+    [507, -1896],
+    [620, -1940],
+    [700, -1976],
+  ],
+  /**
+   * Draw the footbridge's piers and Twickenham Yacht Club's pontoon, both thicker than they are so that no part of a hull gets into
+   * them, and the boats moored about the island if src/eel-pie-moorings.js is loaded.
+   */
+  drawObstacles(sheet) {
+    const { context, trace } = sheet;
+    const yachtClubPontoon = [
+      [-163.6, -1859.4],
+      [-172.7, -1859.2],
+      [-185, -1858.6],
+      [-198.1, -1858],
+      [-209.1, -1856.9],
+      [-216.7, -1855.6],
+    ];
+    context.lineWidth = 3;
+    context.lineCap = "square";
+    for (const line of [...WeirPool.EEL_PIE_BRIDGE_PIERS, yachtClubPontoon]) {
+      trace(line);
+      context.stroke();
+    }
+    context.lineCap = "butt";
+    WeirPool.eelPieMoorings?.draw(sheet);
   },
 });

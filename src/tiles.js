@@ -156,5 +156,17 @@ WeirPool.tiles = (() => {
     });
   }
 
-  return { SIZE, ORIGIN, WATER_MARGIN, at, key, boundsOf, covering, neededIn, around, grow };
+  return {
+    SIZE,
+    ORIGIN,
+    WATER_MARGIN,
+    at,
+    key,
+    boundsOf,
+    covering,
+    neededIn,
+    around,
+    grow,
+    overlapOf,
+  };
 })();
