@@ -74,8 +74,10 @@
   const REFLECTION_HAZE_SHARE = 0.85;
   const MAX_PIXEL_RATIO = window.matchMedia("(pointer: coarse)").matches ? 1.5 : 2;
   const element = (id) => document.getElementById(id);
+  const loading = element("loading");
+  const resumedOptions = WeirPool.resume.take();
   const options =
-    WeirPool.resume.take() ??
+    resumedOptions ??
     new URLSearchParams([
       ...new URLSearchParams(location.hash.slice(1)),
       ...new URLSearchParams(location.search),
@@ -183,7 +185,6 @@
 
   /** Say on the loading screen that the browser lacks WebGL 2, without which the water cannot be drawn. */
   function explainMissingWebGL2() {
-    const loading = element("loading");
     loading.querySelector(".spinner").hidden = true;
     loading.querySelector(".message").textContent =
       "This needs WebGL 2, which your browser or device doesn't offer. Try an up-to-date browser.";
@@ -299,6 +300,7 @@
   function showMove() {
     water.liftBoat();
     cameras.cut();
+    chartDrawnAt = -Infinity;
   }
 
   /** Put the boat back on its route. */
@@ -610,17 +612,51 @@
     return trip;
   }
 
+  /** Cover the scene, which can no longer be drawn, with the loading screen and a message. */
+  function showInterruption(message, { isWaiting, canRetry }) {
+    loading.querySelector(".spinner").hidden = !isWaiting;
+    loading.querySelector(".message").textContent = message;
+    loading.querySelector(".retry").hidden = !canRetry;
+    canvas.after(loading);
+  }
+
+  /** Reload the page once there is a connection to load it over, unless that keeps happening. */
+  function reloadWhenPossible() {
+    if (!navigator.onLine && location.protocol !== "file:") {
+      window.addEventListener("online", reloadWhenPossible, { once: true });
+      showInterruption("You're offline. The scene will carry on when you're connected again.", {
+        isWaiting: true,
+        canRetry: false,
+      });
+    } else if (WeirPool.resume.claimReload()) {
+      location.reload();
+    } else {
+      showInterruption(
+        "The 3D scene keeps stopping. Your device may be short of memory; closing other tabs or apps may help.",
+        { isWaiting: false, canRetry: true },
+      );
+    }
+  }
+
   /** Carry on from the same place in a fresh page if the browser drops the scene's graphics, once it can draw again. */
   function reloadAfterContextLoss() {
-    canvas.addEventListener("webglcontextlost", () => WeirPool.resume.keep(describeTrip()));
-    canvas.addEventListener("webglcontextrestored", () => location.reload());
+    loading.querySelector(".retry").addEventListener("click", () => location.reload());
+    canvas.addEventListener("webglcontextlost", () => {
+      WeirPool.resume.keep(describeTrip());
+      renderer.setAnimationLoop(null);
+      showInterruption("Your browser stopped the 3D scene. Picking up where you left off…", {
+        isWaiting: true,
+        canRetry: true,
+      });
+    });
+    canvas.addEventListener("webglcontextrestored", reloadWhenPossible);
   }
 
   /** Draw the opening frame behind the loading screen, then reveal it and start the frame loop. */
   function revealFirstFrame(now) {
     frame(now);
-    element("loading").remove();
-    WeirPool.usage.countVisit();
+    loading.remove();
+    if (!resumedOptions) WeirPool.usage.countVisit();
     renderer.setAnimationLoop(frame);
   }
 
@@ -630,7 +666,7 @@
   resize();
   const addressedPlace = places.fromAddress(options);
   const isPlaced = addressedPlace !== undefined && goTo(addressedPlace);
-  if (isPlaced && options.has("autopilot")) setAutopilot(true);
+  if (isPlaced && options.get("autopilot") === "on") setAutopilot(true);
   const skip = places.readNumber(options, "skip") ?? 0;
   if (!isPlaced && skip > 0) skipAhead(Math.min(skip, LONGEST_SKIP));
   if (options.has("view")) cameras.select(options.get("view"));
