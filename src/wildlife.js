@@ -1,6 +1,6 @@
 /* Wildlife: swans and ducks that keep out of the lifeboat's way, and a seal that now and then comes up for a look. */
 WeirPool.createWildlife = ({ random = Math.random } = {}) => {
-  const { world, util } = WeirPool;
+  const { world, util, reaches, riverFlow } = WeirPool;
   const { clamp, lerp, smoothstep, wrapAngle } = util;
   const damp = THREE.MathUtils.damp;
   const { swimRoom, wayOffBank, chopAt, isClearWay } = createHabitat();
@@ -18,7 +18,17 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
     { kind: "duck", x: -350, z: -128, counts: [2, 2] },
     { kind: "duck", x: -258, z: -109, counts: [1, 3] },
     { kind: "duck", x: -512, z: -310, counts: [3, 1] },
-  ];
+    { kind: "swan", x: -742, z: -961, counts: [2, 2] },
+    { kind: "duck", x: -712, z: -1120, counts: [2, 2] },
+    { kind: "duck", x: -796, z: -1235, counts: [2, 1] },
+    { kind: "swan", x: -457, z: -1745, counts: [2, 1] },
+    { kind: "duck", x: -478, z: -1737, counts: [3, 2] },
+    { kind: "duck", x: -330, z: -1610, counts: [2, 2] },
+    { kind: "swan", x: -150, z: -1845, counts: [2, 0] },
+    { kind: "duck", x: 130, z: -1752, counts: [2, 2] },
+    { kind: "swan", x: 190, z: -1826, counts: [2, 0] },
+    { kind: "duck", x: 530, z: -1858, counts: [2, 1] },
+  ].filter(({ x, z }) => reaches.at(x, z));
 
   /**
    * How each kind of bird behaves. Speeds are in metres per second, sizes and distances in metres and times in seconds.
@@ -116,7 +126,6 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
   };
 
   /** Share of the surface current that carries things along, matching the lifeboat in dynamics.js. */
-  const CURRENT_SHARE = 0.25;
 
   const models = WeirPool.createWildlifeModels();
   const ripples = models.createRipples();
@@ -178,7 +187,8 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
   /** Describe where animals can swim: clear of land, moorings, the slipway and the weir's rough water. */
   function createHabitat() {
     const WEIR_ROOM = 50;
-    const DOWNSTREAM_END = world.DOWNSTREAM_LIMIT + 6;
+    /** Metres short of the lifeboat's limit downstream that animals keep. */
+    const LIMIT_MARGIN = 6;
     const { SLIPWAY, turbulenceField, weir, locks } = world;
     const LOCK_AREA = { minX: -390, maxX: -210, minZ: -272, maxZ: -100 };
 
@@ -204,7 +214,12 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
     /** Metres of water an animal has around a point; zero or less where it cannot swim. */
     function room(x, z) {
       if (isInLock(x, z)) return -1;
-      let metres = Math.min(world.clearance(x, z), z - DOWNSTREAM_END, world.lockPostRoom(x, z));
+      let metres = Math.min(
+        world.clearance(x, z),
+        world.limitRoom(x, z) - LIMIT_MARGIN,
+        world.lockPostRoom(x, z),
+        world.quayRoom(x, z),
+      );
       if (x > -130) metres = Math.min(metres, weirDistance(x, z) - WEIR_ROOM);
       if (Math.hypot(x - SLIPWAY.bottom[0], z - SLIPWAY.bottom[1]) < 45)
         metres = Math.min(metres, slipwayDistance(x, z));
@@ -225,7 +240,7 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
       const { minX, minZ, cell, columns, rows, values } = turbulenceField;
       const column = clamp(Math.floor((x - minX) / cell), 0, columns - 1);
       const row = clamp(Math.floor((z - minZ) / cell), 0, rows - 1);
-      return values[(row * columns + column) * 4 + 1];
+      return riverFlow.chopAt(x, z, values[(row * columns + column) * 4 + 1]);
     }
 
     /** Test whether a straight line between two points keeps at least so many metres of room. */
@@ -1045,9 +1060,9 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
 
   /** Let the seal drift with the river at the same rate as the lifeboat, unless that would take it on to the bank. */
   function driftSeal() {
-    const { flowX, flowZ } = world.turbulence(seal.x, seal.z);
-    const x = seal.x + flowX * CURRENT_SHARE * now.dt;
-    const z = seal.z + flowZ * CURRENT_SHARE * now.dt;
+    const current = riverFlow.currentAt(seal.x, seal.z);
+    const x = seal.x + current.x * now.dt;
+    const z = seal.z + current.z * now.dt;
     if (swimRoom(x, z) < 1) return;
     seal.x = x;
     seal.z = z;

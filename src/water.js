@@ -1,6 +1,6 @@
 /* River surfaces: wake simulation, planar reflections, and the water shaders. */
 WeirPool.createWater = (renderer, sky) => {
-  const { world, util } = WeirPool;
+  const { world, util, riverFlow } = WeirPool;
   const { seededRandom } = util;
   const { LEVELS, WAVES } = world;
   const SIM_STEP = 1 / 60;
@@ -9,14 +9,20 @@ WeirPool.createWater = (renderer, sky) => {
    * that most of it lies over the wake. Ripples are soaked up within edge metres of its sides, and what is left fades
    * from sight over the fade distance.
    */
-  const WAKE_AREA = { size: 320, cells: 800, trailSeconds: 4.5, edge: 14, fade: 30 };
+  const WAKE_AREA = { size: 320, cells: 640, trailSeconds: 4.5, edge: 14, fade: 30 };
   const WAKE_CELL = WAKE_AREA.size / WAKE_AREA.cells;
   /** Speed of the simulated ripples in m/s, and the m/s² that a push of 1 gives the surface. */
   const RIPPLE_SPEED = 3.48;
   const PUSH_ACCELERATION = 360;
+  /** Wave stiffness derived from RIPPLE_SPEED and WAKE_CELL so ripples keep the same physical speed. */
+  const WAKE_STIFFNESS = RIPPLE_SPEED ** 2 / (PUSH_ACCELERATION * WAKE_CELL ** 2);
   /** Metres in one frame beyond which a hull must have been lifted and put down, not driven. */
   const JUMP_DISTANCE = 4;
   const MAX_HULLS = 12;
+  /** Metres that waves may move the surface, at most, when finding whether it is in view. */
+  const WAVE_ALLOWANCE = 2;
+  /** Longest side in pixels of the reflection image, since ripples and smear soften finer detail. */
+  const MAX_REFLECTION_EDGE = 640;
   /**
    * Wakes of other craft, by the first word of their names, at their usual speed in m/s: half the hull's beam, height of
    * the wave crests, how far they reach astern and how much they spread per metre of it, and the froth left behind (0 to 1).
@@ -26,6 +32,8 @@ WeirPool.createWater = (renderer, sky) => {
     coach: { speed: 4.5, halfBeam: 0.8, height: 0.03, tail: 12, spread: 0.3, froth: 0.19 },
     eight: { speed: 4.5, halfBeam: 0.3, height: 0.012, tail: 14, spread: 0.1, froth: 0.17 },
     scull: { speed: 3.5, halfBeam: 0.3, height: 0.008, tail: 9, spread: 0.1, froth: 0.12 },
+    ferry: { speed: 2, halfBeam: 1.3, height: 0.018, tail: 11, spread: 0.3, froth: 0.14 },
+    kayak: { speed: 1.5, halfBeam: 0.35, height: 0.005, tail: 4, spread: 0.18, froth: 0 },
     paddleboarder: { speed: 1.2, halfBeam: 0.4, height: 0.004, tail: 3, spread: 0.2, froth: 0 },
   };
 
@@ -43,7 +51,7 @@ WeirPool.createWater = (renderer, sky) => {
     texture.magFilter = THREE.LinearFilter;
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.generateMipmaps = true;
-    texture.anisotropy = 8;
+    texture.anisotropy = 4;
     return texture;
   }
 
@@ -162,28 +170,7 @@ WeirPool.createWater = (renderer, sky) => {
     );
     texture.magFilter = texture.minFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
-    return texture;
-  }
-
-  /** Resample the clearance field over the whole map so ripples stop at banks and boats, with the shallows off the beach beside it. */
-  function createClearanceTexture() {
-    const { bounds, width: columns, depth: rows } = world;
-    const lockCorners = world.lockPools.flatMap(({ outline }) => outline);
-    const [xs, zs] = [0, 1].map((axis) => lockCorners.map((corner) => corner[axis]));
-    const [west, east] = [Math.min(...xs) - 4, Math.max(...xs) + 4];
-    const [north, south] = [Math.min(...zs) - 4, Math.max(...zs) + 4];
-    const values = new Float32Array(columns * rows * 4);
-    for (let r = 0; r < rows; r++) {
-      const z = bounds.minZ + r + 0.5;
-      for (let c = 0; c < columns; c++) {
-        const x = bounds.minX + c + 0.5;
-        const isNearLocks = x > west && x < east && z > north && z < south;
-        const i = (r * columns + c) * 4;
-        values[i] = (isNearLocks ? world.surfaceRoom : world.clearance)(x, z);
-        values[i + 1] = WeirPool.footbridgeBeach.shallowsAt(x, z);
-      }
-    }
-    return gridTexture(values, columns, rows);
+    return util.releaseAfterUpload(texture);
   }
 
   /** Soften the seams between stretches of weir in the white water and current, leaving the wave height exact. */
@@ -214,8 +201,10 @@ WeirPool.createWater = (renderer, sky) => {
 
   const rippleTexture = createRippleTexture();
   const foamTexture = createFoamTexture();
-  const clearanceTexture = createClearanceTexture();
+  const field = WeirPool.createWaterField();
   const turbulenceTexture = createTurbulenceTexture();
+  /** How strongly the river runs now, shared by every shader that needs it. */
+  const streamUniforms = { streamScale: { value: 0 }, weirVigour: { value: 1 } };
   const { turbulenceField } = world;
   const weirArea = new THREE.Vector4(
     turbulenceField.minX,
@@ -223,13 +212,6 @@ WeirPool.createWater = (renderer, sky) => {
     turbulenceField.width,
     turbulenceField.depth,
   );
-  const clearanceArea = new THREE.Vector4(
-    world.bounds.minX,
-    world.bounds.minZ,
-    world.width,
-    world.depth,
-  );
-
   /** Draw the wakes of craft other than the lifeboat over the simulation, as one patch of water for each. */
   function createHullWakes(area) {
     const geometry = new THREE.InstancedBufferGeometry();
@@ -256,8 +238,7 @@ WeirPool.createWater = (renderer, sky) => {
       blendSrc: THREE.OneFactor,
       blendDst: THREE.OneFactor,
       uniforms: {
-        clearanceMap: { value: clearanceTexture },
-        clearanceArea: { value: clearanceArea },
+        ...field.uniforms,
         area: { value: area },
         progress: { value: 1 },
       },
@@ -281,12 +262,11 @@ WeirPool.createWater = (renderer, sky) => {
           gl_Position = vec4((vWorld - area.xy) / area.zw * 2.0 - 1.0, 0.0, 1.0);
         }`,
       fragmentShader: /* glsl */ `
-        uniform sampler2D clearanceMap;
-        uniform vec4 clearanceArea;
         varying vec2 vWorld, vLocal, vHull; // vLocal: x to port, y forward. vHull: half length, half beam.
         varying vec4 vWash;
         varying float vSpread;
         ${NOISE_GLSL}
+        ${field.glsl}
         void main() {
           float side = abs(vLocal.x), aft = vHull.x - vLocal.y;
           float wavelength = vWash.y, turn = 6.2832 / wavelength;
@@ -300,7 +280,7 @@ WeirPool.createWater = (renderer, sky) => {
           crests *= 0.6 + 0.8 * noise(vWorld * 0.45);
           vec2 churn = vec2(side / (vHull.y * 0.75), (vLocal.y + vHull.x + 0.4) / (0.7 + vHull.y * 0.5));
           float froth = vWash.w * exp(-dot(churn, churn)) * (0.4 + 0.9 * noise(vWorld * 2.3));
-          float open = smoothstep(-0.6, 0.6, texture2D(clearanceMap, (vWorld - clearanceArea.xy) / clearanceArea.zw).r);
+          float open = smoothstep(-0.6, 0.6, fieldAt(vWorld).r);
           gl_FragColor = vec4(0.0, vWash.x * crests * open, 0.0, froth * open);
         }`,
     });
@@ -404,30 +384,34 @@ WeirPool.createWater = (renderer, sky) => {
       uniforms: {
         state: { value: null },
         shift: { value: new THREE.Vector2() },
-        clearanceMap: { value: clearanceTexture },
-        clearanceArea: { value: clearanceArea },
         area: { value: area },
         boat: { value: new THREE.Vector4() },
         drive: { value: new THREE.Vector4() },
+        ...streamUniforms,
+        ...field.uniforms,
       },
       vertexShader: FULL_SCREEN_VERTEX,
       fragmentShader: /* glsl */ `
-        uniform sampler2D state, clearanceMap;
+        uniform sampler2D state;
+        uniform float streamScale;
         uniform vec2 shift; // how far the area has moved since the last step, as a fraction of its size
-        uniform vec4 clearanceArea, area, boat, drive; // boat: x, z, forward x, forward z. drive: speed ratio, throttle, contact, slide.
+        uniform vec4 area, boat, drive; // boat: x, z, forward x, forward z. drive: speed ratio, throttle, contact, slide.
         varying vec2 vUv;
         const float TEXEL = ${(1 / WAKE_AREA.cells).toFixed(8)};
         ${NOISE_GLSL}
+        ${field.glsl}
         float blob(vec2 p, vec2 centre, vec2 size) { vec2 d = (p - centre) / size; return exp(-dot(d, d)); }
         void main() {
           vec2 uv = vUv + shift;
+          vec2 p = area.xy + vUv * area.zw;
+          vec4 place = fieldAt(p);
+          vec2 stream = place.ba * streamScale;
           vec4 here = texture2D(state, uv);
           vec4 l = texture2D(state, uv - vec2(TEXEL, 0)), r = texture2D(state, uv + vec2(TEXEL, 0));
           vec4 d = texture2D(state, uv - vec2(0, TEXEL)), u = texture2D(state, uv + vec2(0, TEXEL));
-          float height = here.r, velocity = here.g, foam = here.a;
-          velocity += (l.r + r.r + d.r + u.r - 4.0 * height) * 0.21;
+          float height = here.r, velocity = here.g, foam = texture2D(state, uv - stream * ${SIM_STEP.toFixed(8)} / area.zw).a;
+          velocity += (l.r + r.r + d.r + u.r - 4.0 * height) * ${WAKE_STIFFNESS.toFixed(6)};
           velocity *= 0.988;
-          vec2 p = area.xy + vUv * area.zw;
           vec2 offset = p - boat.xy;
           float fresh = 0.0;
           if (dot(offset, offset) < 81.0) {
@@ -444,12 +428,11 @@ WeirPool.createWater = (renderer, sky) => {
             fresh = clamp((wash * 1.5 + bowWave * 0.95 + scuff * 0.7) * speckle + wash * 0.3, 0.0, 1.0);
           }
           height = clamp(height + velocity * ${(SIM_STEP * 6).toFixed(4)}, -0.4, 0.4) * 0.998;
-          float breaking = smoothstep(0.17, 0.42, length(vec2(r.r - l.r, u.r - d.r)) * 1.25);
+          float breaking = smoothstep(0.17, 0.42, length(vec2(r.r - l.r, u.r - d.r)) * ${(0.5 / WAKE_CELL).toFixed(4)});
           if (breaking > 0.0) breaking *= noise(p * 3.1 + 7.0);
           foam = mix(foam, 0.25 * (l.a + r.a + d.a + u.a), 0.03) * 0.9945;
           foam = max(foam, max(fresh, breaking * 0.45));
-          vec2 shore = texture2D(clearanceMap, (p - clearanceArea.xy) / clearanceArea.zw).rg;
-          float open = smoothstep(-0.6, 0.6, shore.r) * (1.0 - 0.07 * shore.g); // waves die away up the beach
+          float open = smoothstep(-0.6, 0.6, place.r) * (1.0 - 0.07 * place.g); // waves die away up the beach
           vec2 fromEdge = min(vUv, 1.0 - vUv) * area.zw;
           float soaked = 1.0 - clamp(min(fromEdge.x, fromEdge.y) / ${WAKE_AREA.edge.toFixed(1)}, 0.0, 1.0);
           open *= 1.0 - 0.12 * soaked * soaked;
@@ -534,7 +517,7 @@ WeirPool.createWater = (renderer, sky) => {
 
   /** Build the mirrored camera that renders reflections in the tidal river. */
   function createReflection() {
-    const target = new THREE.WebGLRenderTarget(1024, 1024, {
+    const target = new THREE.WebGLRenderTarget(1, 1, {
       type: THREE.HalfFloatType,
       samples: 0,
     });
@@ -544,10 +527,16 @@ WeirPool.createWater = (renderer, sky) => {
     const clip = new THREE.Vector4();
     const corner = new THREE.Vector4();
     const flip = new THREE.Matrix4().makeScale(1, -1, 1);
+    const upAxis = new THREE.Vector3(0, 1, 0);
+    const viewerPosition = new THREE.Vector3();
+    const viewerForward = new THREE.Vector3();
+    const viewerUp = new THREE.Vector3();
+    const viewerRotation = new THREE.Quaternion();
+    const lookTarget = new THREE.Vector3();
 
     /** Replace the near plane so nothing under the water is drawn in the reflection. */
     function clipBelowSurface() {
-      plane.set(new THREE.Vector3(0, 1, 0), 0.03).applyMatrix4(camera.matrixWorldInverse);
+      plane.set(upAxis, 0.03).applyMatrix4(camera.matrixWorldInverse);
       clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
       const e = camera.projectionMatrix.elements;
       corner.set(
@@ -566,15 +555,13 @@ WeirPool.createWater = (renderer, sky) => {
     /** Render the scene as seen from below the surface, hiding the given objects. */
     function update(scene, viewer, hidden) {
       viewer.updateMatrixWorld();
-      const position = new THREE.Vector3().setFromMatrixPosition(viewer.matrixWorld);
-      const forward = viewer.getWorldDirection(new THREE.Vector3());
-      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(
-        viewer.getWorldQuaternion(new THREE.Quaternion()),
-      );
-      const mirrored = (v) => v.clone().applyMatrix4(flip);
-      camera.position.copy(mirrored(position));
-      camera.up.copy(mirrored(up));
-      camera.lookAt(mirrored(position.clone().add(forward)));
+      viewerPosition.setFromMatrixPosition(viewer.matrixWorld);
+      viewer.getWorldDirection(viewerForward);
+      viewerUp.copy(upAxis).applyQuaternion(viewer.getWorldQuaternion(viewerRotation));
+      lookTarget.copy(viewerPosition).add(viewerForward).applyMatrix4(flip);
+      camera.position.copy(viewerPosition).applyMatrix4(flip);
+      camera.up.copy(viewerUp).applyMatrix4(flip);
+      camera.lookAt(lookTarget);
       camera.near = viewer.near;
       camera.far = viewer.far;
       camera.updateMatrixWorld();
@@ -600,22 +587,24 @@ WeirPool.createWater = (renderer, sky) => {
   const reflection = createReflection();
 
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { time: { value: 0 } }]);
-  Object.assign(uniforms, sky.uniforms, {
+  Object.assign(uniforms, sky.uniforms, streamUniforms, field.uniforms, {
     ripples: { value: rippleTexture },
     froth: { value: foamTexture },
     turbulenceMap: { value: turbulenceTexture },
-    clearanceMap: { value: clearanceTexture },
     wakeMap: { value: null },
     reflectionMap: { value: reflection.target.texture },
     reflectionMatrix: { value: reflection.matrix },
     weirArea: { value: weirArea },
-    clearanceArea: { value: clearanceArea },
     wakeArea: { value: wake.area },
     boat: { value: new THREE.Vector4() },
   });
 
-  /** Create the detailed tidal river material, or the simpler calm one used above the weir. */
-  function createWaterMaterial(isTidal) {
+  /**
+   * Create a material for flat water.
+   * @param {Object<string, number>} [defines] What it has: nothing for the calm water above the weir, TIDAL for the detail of the
+   *   tidal river, and BANKS too for a line of scum along the banks, which the river past the last reach goes without.
+   */
+  function createWaterMaterial(defines = {}) {
     const waves = WAVES.map(
       (w) =>
         `h += sin(p.x * ${w.x.toFixed(3)} + p.y * ${w.z.toFixed(3)} + time * ${w.speed.toFixed(3)}) * ${w.height.toFixed(4)};`,
@@ -623,19 +612,23 @@ WeirPool.createWater = (renderer, sky) => {
     return new THREE.ShaderMaterial({
       uniforms,
       fog: true,
-      defines: isTidal ? { TIDAL: 1 } : {},
+      defines,
       vertexShader: /* glsl */ `
         uniform float time;
+        uniform float streamScale, weirVigour;
         uniform sampler2D turbulenceMap;
         uniform vec4 weirArea;
         varying vec3 vWorld;
         #include <fog_pars_vertex>
+        ${field.glsl}
         float waveHeight(vec2 p) { float h = 0.0; ${waves} return h; }
         void main() {
           vec4 world = modelMatrix * vec4(position, 1.0);
           #ifdef TIDAL
             vec2 mapUv = clamp((world.xz - weirArea.xy) / weirArea.zw, 0.0, 1.0);
-            world.y += waveHeight(world.xz) * texture2D(turbulenceMap, mapUv).g;
+            vec2 stream = fieldAt(world.xz).ba * streamScale;
+            float chop = 1.0 + (texture2D(turbulenceMap, mapUv).g - 1.0) * weirVigour + length(stream) * ${riverFlow.CHOP_PER_SPEED.toFixed(2)};
+            world.y += waveHeight(world.xz) * chop;
           #endif
           vWorld = world.xyz;
           vec4 mvPosition = viewMatrix * world;
@@ -644,25 +637,44 @@ WeirPool.createWater = (renderer, sky) => {
         }`,
       fragmentShader: /* glsl */ `
         uniform float time;
+        uniform float streamScale, weirVigour;
         uniform vec3 sunGlint, waterLight;
-        uniform sampler2D ripples, froth, turbulenceMap, clearanceMap, wakeMap, reflectionMap;
-        uniform vec4 weirArea, clearanceArea, wakeArea, boat;
+        uniform sampler2D ripples, froth, turbulenceMap, wakeMap, reflectionMap;
+        uniform vec4 weirArea, wakeArea, boat;
         uniform mat4 reflectionMatrix;
         varying vec3 vWorld;
         #include <common>
         #include <fog_pars_fragment>
         ${NOISE_GLSL}
+        ${field.glsl}
         ${sky.glsl}
 
         const vec2 CURRENT = vec2(-0.42, -0.2);
         const float WAKE_TEXEL = ${(1 / WAKE_AREA.cells).toFixed(8)}, FADE = ${WAKE_AREA.fade.toFixed(1)};
 
-        /* Sample one froth layer carried by the current, cross-fading two phases to hide the loop. */
-        vec4 driftingFroth(vec2 p, vec2 flow, float scale, float rate) {
+        /* Sample one froth layer carried by the current, cross-fading two phases with explicit gradients for branched use. */
+        vec4 driftingFroth(vec2 p, vec2 flow, float scale, float rate, vec2 dpdx, vec2 dpdy) {
           float a = fract(time * rate), b = fract(time * rate + 0.5);
-          vec4 first = texture2D(froth, (p - flow * a / rate) * scale);
-          vec4 second = texture2D(froth, (p - flow * b / rate + 3.7) * scale);
+          vec2 gx = dpdx * scale, gy = dpdy * scale;
+          vec4 first = textureGrad(froth, (p - flow * a / rate) * scale, gx, gy);
+          vec4 second = textureGrad(froth, (p - flow * b / rate + 3.7) * scale, gx, gy);
           return mix(first, second, abs(a * 2.0 - 1.0));
+        }
+
+        /* Sum three sizes of ripple, for a patch of water that drifts on the wind. */
+        vec2 rippleSlope(vec2 drifted) {
+          vec2 slope = texture2D(ripples, drifted * 0.045 + time * 0.004).rg * 0.5;
+          slope += texture2D(ripples, drifted * 0.13 - time * vec2(0.011, -0.007)).rg * 0.45;
+          return slope + texture2D(ripples, drifted * 0.41 + time * vec2(-0.02, 0.026)).rg * 0.4;
+        }
+
+        /* Carry ripples along on the stream, cross-fading two phases to hide the loop and keeping them as steep throughout. */
+        vec2 carriedRipples(vec2 drifted, vec2 stream) {
+          const float RATE = 0.3;
+          float a = fract(time * RATE), b = fract(time * RATE + 0.5);
+          float fade = abs(a * 2.0 - 1.0);
+          vec2 sum = rippleSlope(drifted - stream * a / RATE) * (1.0 - fade) + rippleSlope(drifted - stream * b / RATE + 17.3) * fade;
+          return sum / length(vec2(fade, 1.0 - fade));
         }
 
         /* Cap a slope's steepness smoothly, keeping its direction. */
@@ -682,43 +694,54 @@ WeirPool.createWater = (renderer, sky) => {
 
         void main() {
           vec2 p = vWorld.xz;
+          vec2 dpdx = dFdx(p), dpdy = dFdy(p);
           vec3 toEye = cameraPosition - vWorld;
           float distanceToEye = length(toEye);
           toEye /= distanceToEye;
           float chop = 1.0, whiteWater = 0.0, wakeFoam = 0.0, shoreline = 0.0, shallows = 0.0;
-          vec2 flow = CURRENT, wakeSlope = vec2(0.0);
+          vec2 flow = CURRENT, stream = vec2(0.0), wakeSlope = vec2(0.0);
           #ifdef TIDAL
             vec2 mapUv = (p - weirArea.xy) / weirArea.zw;
             vec4 rough = texture2D(turbulenceMap, clamp(mapUv, 0.0, 1.0));
-            whiteWater = min(rough.r * 1.12, 1.0);
-            chop = rough.g;
-            flow = rough.ba;
-            if (mapUv.x < 1.0 && mapUv.y < 1.0 && p.y > clearanceArea.y) {
-              vec2 shore = texture2D(clearanceMap, (p - clearanceArea.xy) / clearanceArea.zw).rg;
-              shallows = shore.g;
-              shoreline = (1.0 - smoothstep(0.0, 1.3, abs(shore.r - 0.3))) * (1.0 - 0.45 * shallows);
-            }
+            vec4 place = fieldAt(p);
+            stream = place.ba * streamScale;
+            whiteWater = min(rough.r * 1.12 * weirVigour, 1.0);
+            chop = 1.0 + (rough.g - 1.0) * weirVigour + length(stream) * ${riverFlow.CHOP_PER_SPEED.toFixed(2)};
+            flow = rough.ba * weirVigour + stream;
+            #ifdef BANKS
+              if (mapUv.x < 1.0 && mapUv.y < 1.0) {
+                shallows = place.g;
+                shoreline = (1.0 - smoothstep(0.0, 1.3, abs(place.r - 0.3))) * (1.0 - 0.45 * shallows);
+              }
+            #endif
             vec2 wakeUv = (p - wakeArea.xy) / wakeArea.zw;
             vec2 fromEdge = min(wakeUv, 1.0 - wakeUv) * wakeArea.zw;
             float wakeShown = smoothstep(0.0, FADE, min(fromEdge.x, fromEdge.y));
             if (wakeShown > 0.0) {
-              wakeFoam = texture2D(wakeMap, wakeUv).a * wakeShown;
+              vec4 wakeHere = texture2D(wakeMap, wakeUv);
+              wakeFoam = wakeHere.a * wakeShown;
               wakeSlope = vec2(
-                texture2D(wakeMap, wakeUv + vec2(WAKE_TEXEL, 0.0)).r - texture2D(wakeMap, wakeUv - vec2(WAKE_TEXEL, 0.0)).r,
-                texture2D(wakeMap, wakeUv + vec2(0.0, WAKE_TEXEL)).r - texture2D(wakeMap, wakeUv - vec2(0.0, WAKE_TEXEL)).r) / 0.8 * wakeShown;
+                texture2D(wakeMap, wakeUv + vec2(WAKE_TEXEL, 0.0)).r - wakeHere.r,
+                texture2D(wakeMap, wakeUv + vec2(0.0, WAKE_TEXEL)).r - wakeHere.r) / ${WAKE_CELL.toFixed(4)} * wakeShown;
             }
           #endif
 
           wakeSlope = capSlope(wakeSlope * 1.9, 0.36);
           float disturbed = clamp(length(wakeSlope) * 4.0 + wakeFoam + whiteWater * 1.5, 0.0, 1.0);
           vec2 drifted = p - CURRENT * time * 0.35;
-          vec2 slope = texture2D(ripples, drifted * 0.045 + time * 0.004).rg * 0.5;
-          slope += texture2D(ripples, drifted * 0.13 - time * vec2(0.011, -0.007)).rg * 0.45;
-          slope += texture2D(ripples, drifted * 0.41 + time * vec2(-0.02, 0.026)).rg * 0.4;
+          #ifdef TIDAL
+            vec2 slope = streamScale > 0.1 ? carriedRipples(drifted, stream) : rippleSlope(drifted);
+          #else
+            vec2 slope = rippleSlope(drifted);
+          #endif
+          float rush = smoothstep(0.5, 2.6, length(stream));
           float gusts = 0.6 * noise(p * 0.021 + time * 0.02) + 0.4 * noise(p.yx * vec2(0.09, 0.05) - time * 0.04);
           float wind = smoothstep(0.28, 0.68, gusts);
           slope *= 0.2 * (0.55 + 0.45 * chop) * mix(0.5, 1.25, wind);
-          slope += (texture2D(ripples, drifted * 0.29 + time * vec2(0.05, -0.04)).rg + texture2D(ripples, drifted.yx * 0.93 - time * 0.07).rg) * 0.14 * disturbed;
+          if (disturbed > 0.01) {
+            slope += (textureGrad(ripples, drifted * 0.29 + time * vec2(0.05, -0.04), dpdx * 0.29, dpdy * 0.29).rg
+              + textureGrad(ripples, drifted.yx * 0.93 - time * 0.07, dpdx.yx * 0.93, dpdy.yx * 0.93).rg) * 0.14 * disturbed;
+          }
           slope += wakeSlope;
           slope = capSlope(slope / (1.0 + distanceToEye * 0.006), 0.6);
           vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
@@ -738,6 +761,7 @@ WeirPool.createWater = (renderer, sky) => {
           vec3 deep = vec3(0.034, 0.047, 0.028), silt = vec3(0.118, 0.116, 0.058);
           vec3 body = mix(deep, silt, clamp(0.34 + 0.3 * gusts + clamp(sunward * 3.0, -0.3, 0.4) + 0.25 * shoreline, 0.0, 1.0)) * light * 1.3 * waterLight;
           body = mix(body, vec3(0.135, 0.105, 0.06) * light * 1.3 * waterLight, shallows * shallows * 0.8); // wet shingle showing through
+          body = mix(body, vec3(0.17, 0.125, 0.062) * light * 1.3 * waterLight, smoothstep(0.4, 3.0, streamScale) * 0.7); // mud carried down by a spate
           body += skyColor(vec3(0.0, 1.0, 0.0)) * mix(0.018, 0.075, wind);
           float aeration = clamp(whiteWater * 1.5 + wakeFoam * 0.9, 0.0, 1.0);
           body = mix(body, vec3(0.2, 0.255, 0.2) * waterLight, aeration * 0.62);
@@ -751,19 +775,22 @@ WeirPool.createWater = (renderer, sky) => {
           vec3 halfway = normalize(toEye + sunDirection);
           color += sunGlint * (pow(max(dot(normal, halfway), 0.0), 420.0) * 7.0 + pow(max(dot(normal, halfway), 0.0), 60.0) * 0.16);
 
-          vec4 close = driftingFroth(p, flow, 0.27, 0.5);
-          vec4 wide = driftingFroth(p.yx, flow.yx, 0.071, 0.37);
-          float tongues = mix(0.45 + 0.75 * wide.a, 1.0, smoothstep(0.4, 0.75, whiteWater));
-          float amount = clamp(whiteWater * tongues + wakeFoam + shoreline * 0.12, 0.0, 1.0);
-          float pattern = close.r * 0.62 + wide.r * 0.3 + close.g * 0.22 + (wide.a - 0.5) * 0.34;
-          float blur = clamp(max(length(dFdx(p)), length(dFdy(p))) * 1.4, 0.0, 1.0);
-          float softness = mix(0.13, 0.42, blur);
-          float threshold = mix(0.92, 0.1, pow(amount, 0.8));
-          float coverage = smoothstep(threshold - softness, threshold + softness, pattern) * smoothstep(0.015, 0.14, amount);
-          float relief = close.b * 0.55 + wide.b * 0.45;
-          float brightness = 0.36 + 0.42 * smoothstep(0.32, 0.72, relief) + 0.24 * smoothstep(0.3, 0.75, close.g) + clamp(sunward * 0.7, -0.14, 0.14) + 0.1 * whiteWater;
-          vec3 foamColor = mix(vec3(0.84, 0.95, 0.93), vec3(1.0, 1.0, 0.98), clamp(brightness, 0.0, 1.0)) * brightness * (0.55 + 0.5 * light) * waterLight;
-          color = mix(color, foamColor, coverage * mix(0.8, 0.96, amount));
+          float blur = clamp(max(length(dpdx), length(dpdy)) * 1.4, 0.0, 1.0);
+          if (whiteWater * 1.2 + wakeFoam + shoreline * 0.12 + rush * 0.24 > 0.015) {
+            vec4 close = driftingFroth(p, flow, 0.27, 0.5, dpdx, dpdy);
+            vec4 wide = driftingFroth(p.yx, flow.yx, 0.071, 0.37, dpdx.yx, dpdy.yx);
+            float tongues = mix(0.45 + 0.75 * wide.a, 1.0, smoothstep(0.4, 0.75, whiteWater));
+            float scum = rush * 0.24 * smoothstep(0.45, 0.8, wide.a);
+            float amount = clamp(whiteWater * tongues + wakeFoam + shoreline * 0.12 + scum, 0.0, 1.0);
+            float pattern = close.r * 0.62 + wide.r * 0.3 + close.g * 0.22 + (wide.a - 0.5) * 0.34;
+            float softness = mix(0.13, 0.42, blur);
+            float threshold = mix(0.92, 0.1, pow(amount, 0.8));
+            float coverage = smoothstep(threshold - softness, threshold + softness, pattern) * smoothstep(0.015, 0.14, amount);
+            float relief = close.b * 0.55 + wide.b * 0.45;
+            float brightness = 0.36 + 0.42 * smoothstep(0.32, 0.72, relief) + 0.24 * smoothstep(0.3, 0.75, close.g) + clamp(sunward * 0.7, -0.14, 0.14) + 0.1 * whiteWater;
+            vec3 foamColor = mix(vec3(0.84, 0.95, 0.93), vec3(1.0, 1.0, 0.98), clamp(brightness, 0.0, 1.0)) * brightness * (0.55 + 0.5 * light) * waterLight;
+            color = mix(color, foamColor, coverage * mix(0.8, 0.96, amount));
+          }
 
           gl_FragColor = vec4(color, 1.0);
           #include <tonemapping_fragment>
@@ -773,25 +800,41 @@ WeirPool.createWater = (renderer, sky) => {
     });
   }
 
-  /** Build the tidal surface grid, leaving out squares that lie well inland. */
-  function createTidalSurface() {
-    const { bounds, width, depth } = world;
+  /**
+   * Build the grid of tidal water for a reach, leaving out squares that lie well inland. Every grid is counted from the same
+   * corner of the map, so those of neighbouring reaches share the places of their vertices.
+   */
+  function createTidalSurface({ minX, maxX, minZ, maxZ }, material) {
     const cell = 2.5;
-    const geometry = new THREE.PlaneGeometry(width, depth, width / cell, depth / cell)
-      .rotateX(-Math.PI / 2)
-      .translate((bounds.minX + bounds.maxX) / 2, 0, (bounds.minZ + bounds.maxZ) / 2);
-    const { position } = geometry.attributes;
-    const corners = geometry.index.array;
-    const kept = [];
-    for (let i = 0; i < corners.length; i += 6) {
-      const [x, z] = [position.getX(corners[i]), position.getZ(corners[i])];
-      if (world.clearance(x, z) > -9 || world.isNearTidalLock(x, z, cell * 1.5))
-        for (let k = i; k < i + 6; k++) kept.push(corners[k]);
+    const [across, down] = [(maxX - minX) / cell, (maxZ - minZ) / cell];
+    const numbers = new Int32Array((across + 1) * (down + 1)).fill(-1);
+    const positions = [];
+    const corners = [];
+    /** Find the number of a vertex, adding it if it is new. */
+    function vertexAt(column, row) {
+      const place = row * (across + 1) + column;
+      if (numbers[place] < 0) {
+        numbers[place] = positions.length / 3;
+        positions.push(minX + column * cell, 0, minZ + row * cell);
+      }
+      return numbers[place];
     }
-    geometry.setIndex(kept);
-    const mesh = new THREE.Mesh(geometry, createWaterMaterial(true));
-    mesh.frustumCulled = false;
-    return mesh;
+    for (let row = 0; row < down; row++)
+      for (let column = 0; column < across; column++) {
+        const [x, z] = [minX + column * cell, minZ + row * cell];
+        if (world.clearance(x, z) <= -9 && !world.isNearTidalLock(x, z, cell * 1.5)) continue;
+        const northWest = vertexAt(column, row);
+        const southWest = vertexAt(column, row + 1);
+        const southEast = vertexAt(column + 1, row + 1);
+        const northEast = vertexAt(column + 1, row);
+        corners.push(northWest, southWest, northEast, southWest, southEast, northEast);
+      }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(corners);
+    geometry.computeBoundingSphere();
+    geometry.boundingSphere.radius += WAVE_ALLOWANCE;
+    return new THREE.Mesh(geometry, material);
   }
 
   /** Build a calm, flat sheet of water from a map polygon. */
@@ -811,7 +854,7 @@ WeirPool.createWater = (renderer, sky) => {
       side: THREE.DoubleSide,
       vertexShader: /* glsl */ `
         attribute vec3 course; // stage (0 lip, 1 foot, 2 end of the foam pile), strength, veil
-        uniform float time;
+        uniform float time, weirVigour;
         varying vec2 vUv;
         varying vec3 vCourse;
         varying float vHeave;
@@ -820,11 +863,12 @@ WeirPool.createWater = (renderer, sky) => {
         void main() {
           vUv = uv;
           vCourse = course;
+          vCourse.y = min(course.y * weirVigour, 1.4);
           vec3 p = position;
           float pile = smoothstep(0.75, 1.15, course.x) * (1.0 - smoothstep(1.3, 2.0, course.x));
           float surge = noise(vec2(uv.x * 0.9, uv.y * 1.3 - time * 2.4)) * 0.6 + noise(vec2(uv.x * 2.7 + 9.0, uv.y * 2.1 - time * 4.1)) * 0.4;
           vHeave = surge;
-          p.y += pile * (surge * 0.8 - 0.06) * course.y + (surge - 0.5) * 0.1 * smoothstep(0.1, 0.5, course.x) * (1.0 - pile);
+          p.y += pile * (surge * 0.8 - 0.06) * vCourse.y + (surge - 0.5) * 0.1 * smoothstep(0.1, 0.5, course.x) * (1.0 - pile);
           vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
           gl_Position = projectionMatrix * mvPosition;
           #include <fog_vertex>
@@ -965,9 +1009,13 @@ WeirPool.createWater = (renderer, sky) => {
     return mesh;
   }
 
-  const calmMaterial = createWaterMaterial(false);
-  const tidal = createTidalSurface();
-  tidal.add(createFlatSurface(world.beyondWater, LEVELS.tidal, tidal.material));
+  const calmMaterial = createWaterMaterial();
+  const tidalMaterial = createWaterMaterial({ TIDAL: 1, BANKS: 1 });
+  const tidal = new THREE.Group();
+  tidal.add(
+    ...WeirPool.reaches.all().map(({ bounds }) => createTidalSurface(bounds, tidalMaterial)),
+    createFlatSurface(world.beyondWater, LEVELS.tidal, createWaterMaterial({ TIDAL: 1 })),
+  );
   const group = new THREE.Group();
   group.add(
     tidal,
@@ -977,17 +1025,20 @@ WeirPool.createWater = (renderer, sky) => {
   for (const { outline, level } of world.lockPools)
     if (level !== LEVELS.tidal) group.add(createFlatSurface(outline, level, calmMaterial));
 
-  /** Match the reflection's resolution to the window. */
+  /** Match the reflection's size to the window, capped so high-resolution screens do not overdraw rippled reflections. */
   function resize(width, height, quality) {
+    const scale = Math.min(quality, MAX_REFLECTION_EDGE / Math.max(width, height, 1));
     reflection.target.setSize(
-      Math.max(64, Math.round(width * quality)),
-      Math.max(64, Math.round(height * quality)),
+      Math.max(64, Math.round(width * scale)),
+      Math.max(64, Math.round(height * scale)),
     );
   }
 
   /** Refresh the shader inputs and the reflection for the current camera. */
   function update({ scene, camera, boat, time, hidden }) {
     uniforms.time.value = time;
+    uniforms.streamScale.value = riverFlow.scale();
+    uniforms.weirVigour.value = riverFlow.weirVigour();
     uniforms.wakeMap.value = wake.texture();
     uniforms.boat.value.set(boat.x, boat.z, Math.sin(boat.heading), Math.cos(boat.heading));
     reflection.update(scene, camera, [tidal, ...hidden]);

@@ -34,6 +34,22 @@ WeirPool.createPlaces = (start) => {
     createPlace("barge-lock", "Barge lock", 51.432476, -0.325673, 125.5),
     createPlace("jh", "JH (Boat handling)", 51.433603, -0.327979, 251),
     createPlace("mallard-place", "Mallard Place", 51.43661, -0.328688, 297),
+    ...[
+      createPlace("young-mariners", "Thames Young Mariners", 51.438201, -0.329368, 114),
+      createPlace("swan-island", "Swan Island", 51.438498, -0.330259, 310),
+      createPlace("radnor-gardens", "Radnor Gardens", 51.440431, -0.330835, 295),
+      createPlace("eel-pie-bridge", "Eel Pie Island footbridge", 51.445207, -0.327132, 40),
+      createPlace("twickenham-embankment", "Twickenham Embankment", 51.445863, -0.325979, 60),
+      createPlace("twickenham-rowing-club", "Twickenham Rowing Club", 51.445989, -0.325547, 154),
+      createPlace("richmond-yacht-club", "Richmond Yacht Club", 51.44518, -0.322882, 325),
+      createPlace("twickenham-yacht-club", "Twickenham Yacht Club", 51.446421, -0.322521, 17),
+      createPlace("orleans-house", "Orleans House", 51.446142, -0.318703, 349),
+      createPlace("ham-house-slipway", "Ham House slipway", 51.445863, -0.318386, 170),
+      createPlace("ham-house", "Ham House, down its drive", 51.446187, -0.315418, 157),
+      createPlace("hammertons-ferry", "Hammerton's Ferry", 51.446475, -0.315173, 65),
+      createPlace("marble-hill", "Marble Hill", 51.447221, -0.311715, 336),
+      createPlace("river-lane", "River Lane", 51.448786, -0.30611, 145),
+    ].filter(({ x, z }) => world.isOnMap(x, z)),
   ];
 
   /** Find a named place by id. */

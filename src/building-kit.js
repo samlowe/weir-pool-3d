@@ -266,7 +266,10 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
     }
   }
 
-  /** Raise one range, white unless told otherwise, with a steep tiled roof, its gable end facing front with black bargeboards. */
+  /**
+   * Raise one range, white unless told otherwise, with a steep tiled roof, its gable end facing front with bargeboards, black
+   * unless told otherwise. If isOpenInFront, its front wall is left out for the caller to build.
+   */
   function addGabledRange(
     frame,
     {
@@ -279,13 +282,17 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
       surface = surfaces.render,
       color = COLOR.white,
       roof = COLOR.tile,
+      trim = COLOR.black,
+      isOpenInFront = false,
     },
   ) {
     const rect = [from, from + width, front, depth];
-    const { front: gable, back } = wallsOf(frame, rect);
-    addMass(frame, rect, [0, eaves], surface, color);
+    const { front: gable, right, back, left } = wallsOf(frame, rect);
+    if (isOpenInFront)
+      for (const wall of [right, back, left]) cladStrip(wall, [0, eaves], surface, color);
+    else addMass(frame, rect, [0, eaves], surface, color);
     const half = width / 2;
-    for (const wall of [gable, back])
+    for (const wall of isOpenInFront ? [back] : [gable, back])
       clad(
         wall,
         [
@@ -339,7 +346,7 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
             [foot, drop + thickness],
           ].map(([u, y]) => frame.at(u, y, v)),
           uvs,
-          COLOR.black,
+          trim,
         );
       addPanel(
         surfaces.plain,
@@ -350,7 +357,7 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
           [front - verge, thickness],
         ].map(([v, y]) => frame.at(foot, drop + y, v)),
         uvs,
-        COLOR.black,
+        trim,
       );
     }
   }
@@ -458,6 +465,269 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
       color,
       0.05,
     );
+  }
+
+  /** List the corners of an upright shape with a round head on a wall, by its middle, foot, width and height. */
+  function archOf(middle, foot, width, height) {
+    const radius = width / 2;
+    const crown = Array.from({ length: 9 }, (_, i) => {
+      const angle = (i / 8) * Math.PI;
+      return [middle + Math.cos(angle) * radius, foot + height - radius + Math.sin(angle) * radius];
+    });
+    return [[middle - radius, foot], [middle + radius, foot], ...crown];
+  }
+
+  /**
+   * List points along the crown of an arch that is part of a circle, from right to left.
+   * @param {number} middle Metres along the wall to its middle.
+   * @param {number} spring Height that it springs from.
+   * @param {number} half Half its width.
+   * @param {number} rise How far its top is above the spring, up to half the width.
+   * @returns {number[][]} Points as [along, height] pairs.
+   */
+  function crownOf(middle, spring, half, rise) {
+    const radius = (half ** 2 + rise ** 2) / (2 * rise);
+    const spread = Math.asin(Math.min(1, half / radius));
+    return Array.from({ length: 11 }, (_, i) => {
+      const angle = spread * (1 - i / 5);
+      return [middle + Math.sin(angle) * radius, spring + rise - radius + Math.cos(angle) * radius];
+    });
+  }
+
+  /** Run a curved roof or ceiling inland between two depths, over a crown of [across, height] points. */
+  function addVault(frame, crown, [v0, v1], surface, color) {
+    crown.slice(1).forEach(([u1, y1], i) => {
+      const [u0, y0] = crown[i];
+      addPanel(
+        surface,
+        [frame.at(u0, y0, v0), frame.at(u0, y0, v1), frame.at(u1, y1, v1), frame.at(u1, y1, v0)],
+        [
+          [0, 0],
+          [v1 - v0, 0],
+          [v1 - v0, 0.4],
+          [0, 0.4],
+        ],
+        color,
+      );
+    });
+  }
+
+  /** Glaze an opening, by its left edge, foot, width and height, in so many tall panes between pale frames. */
+  function addTallPanes(wall, [from, bottom, width, height], panes, color = COLOR.white) {
+    const [top, bar] = [bottom + height, 0.045];
+    addOpening(wall, "glazing", [from, bottom, width, height], 0.03);
+    for (let i = 0; i <= panes; i++) {
+      const s = from + (width * i) / panes;
+      addBar(wall, [s - bar, s + bar], [bottom, top], [0.02, 0.09], color);
+    }
+    for (const y of [bottom, top])
+      addBar(wall, [from - bar, from + width + bar], [y - bar, y + bar], [0.02, 0.1], color);
+  }
+
+  /** Clad a rectangle on a wall, by its left edge, foot, width and height. */
+  const addPatch = (wall, [from, foot, width, height], surface, color, out = 0) =>
+    clad(
+      wall,
+      [
+        [from, foot],
+        [from + width, foot],
+        [from + width, foot + height],
+        [from, foot + height],
+      ],
+      surface,
+      color,
+      out,
+    );
+
+  /**
+   * Fix a framed window with glazing bars to a wall.
+   * @param {object} wall From createWall.
+   * @param {number[]} place Its left edge, foot, width and height in metres.
+   * @param {number[]} panes How many across and up.
+   * @param {{frame: number, glass: number, edge: number}} [look] Colours, and the width of the frame about the glass.
+   */
+  function addBarredWindow(
+    wall,
+    [from, foot, width, height],
+    [across, up],
+    { frame = 0xf3f2ec, glass = 0x4b5a63, edge = 0.1 } = {},
+  ) {
+    const { plain } = surfaces;
+    const surround = [from - edge, foot - edge, width + edge * 2, height + edge * 2];
+    addPatch(wall, surround, plain, frame, 0.06);
+    addPatch(wall, [from, foot, width, height], plain, glass, 0.11);
+    const bar = 0.07;
+    for (let i = 1; i < across; i++) {
+      const s = from + (width * i) / across - bar / 2;
+      addPatch(wall, [s, foot, bar, height], plain, frame, 0.16);
+    }
+    for (let i = 1; i < up; i++)
+      addPatch(wall, [from, foot + (height * i) / up - bar / 2, width, bar], plain, frame, 0.16);
+  }
+
+  /** Raise a brick chimney with a cap, and so many pots standing in a row on it. */
+  function addChimney(
+    frame,
+    [u0, u1, v0, v1],
+    [low, high],
+    { pots, color, potColor, surface = surfaces.brick },
+  ) {
+    const [lip, half] = [0.08, 0.14];
+    addMass(frame, [u0, u1, v0, v1], [low, high], surface, color);
+    const cap = [u0 - lip, u1 + lip, v0 - lip, v1 + lip];
+    addMass(frame, cap, [high - 0.3, high - 0.12], surface, color);
+    for (let i = 0; i < pots; i++) {
+      const [u, v] = [(u0 + u1) / 2, v0 + ((i + 0.5) / pots) * (v1 - v0)];
+      const pot = [u - half, u + half, v - half, v + half];
+      addMass(frame, pot, [high, high + 0.6], surfaces.plain, potColor);
+    }
+  }
+
+  /** Put up a parasol of eight panels at a [u, v] place. */
+  function addParasol(frame, [u, v], color) {
+    const [rim, crown, radius] = [2.15, 2.75, 1.45];
+    const pole = [u - 0.03, u + 0.03, v - 0.03, v + 0.03];
+    addMass(frame, pole, [0.05, crown], surfaces.plain, 0x2f3331);
+    const cornerAt = (i) => {
+      const angle = (i / 8) * Math.PI * 2;
+      return frame.at(u + Math.cos(angle) * radius, rim, v + Math.sin(angle) * radius);
+    };
+    const uvs = [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+    ];
+    for (let i = 0; i < 8; i++)
+      addPanel(surfaces.plain, [cornerAt(i), cornerAt(i + 1), frame.at(u, crown, v)], uvs, color);
+  }
+
+  /** Set out a picnic table with its two benches, by the [u, v] of its middle. */
+  function addPicnicTable(frame, [u, v], color) {
+    for (const [away, half, top] of [
+      [0, 0.35, 0.77],
+      [-0.7, 0.13, 0.46],
+      [0.7, 0.13, 0.46],
+    ])
+      addMass(
+        frame,
+        [u - 0.75, u + 0.75, v + away - half, v + away + half],
+        [top - 0.07, top],
+        surfaces.timber,
+        color,
+      );
+  }
+
+  /** Clad a whole wall from one height to another. */
+  const cladStrip = (wall, [low, high], surface, color, out = 0) =>
+    clad(
+      wall,
+      [
+        [0, low],
+        [wall.length, low],
+        [wall.length, high],
+        [0, high],
+      ],
+      surface,
+      color,
+      out,
+    );
+
+  /** Lay a rooflight on a slope, by its middle, the angle that the roof climbs at across the frame and the colour of its glass. */
+  function addRooflight(frame, [u, y, v], tilt, color = 0x8b9a94) {
+    const [half, rise] = [0.7, 0.7 * Math.tan(tilt)];
+    const corners = [
+      [u - half, y - rise, v - 0.45],
+      [u + half, y + rise, v - 0.45],
+      [u + half, y + rise, v + 0.45],
+      [u - half, y - rise, v + 0.45],
+    ];
+    addPanel(
+      surfaces.plain,
+      corners.map((corner) => frame.at(...corner)),
+      corners.map(([across, , along]) => [across, along]),
+      color,
+    );
+  }
+
+  /** Cover a gabled shed's roof tiles with ribbed metal sheet, given the shape that the shed was raised with. */
+  function addSheetRoof(
+    frame,
+    { from = 0, width, front = 0, depth, eaves, ridge },
+    color,
+    ribColor,
+  ) {
+    const [half, reach, verge, lift] = [width / 2, 0.57, 0.47, 0.34];
+    const drop = eaves - (reach * (ridge - eaves)) / half;
+    for (const side of [-1, 1]) {
+      const foot = from + half + side * (half + reach);
+      const strip = ([v0, v1], raised, tint) => {
+        const corners = [
+          [foot, drop + raised, v0],
+          [from + half, ridge + raised, v0],
+          [from + half, ridge + raised, v1],
+          [foot, drop + raised, v1],
+        ];
+        addPanel(
+          surfaces.plain,
+          corners.map((corner) => frame.at(...corner)),
+          corners.map(([u, , v]) => [u, v]),
+          tint,
+        );
+      };
+      strip([front - verge, depth + verge], lift, color);
+      for (let v = front; v < depth; v += 0.9) strip([v, v + 0.1], lift + 0.025, ribColor);
+    }
+  }
+
+  /**
+   * Fix a name board to a wall, with letters as large as fit without squeezing them.
+   * @param {object} wall From createWall.
+   * @param {number[]} place Its left edge, foot, width and height in metres.
+   * @param {string} text What it says, a line for each row.
+   * @param {{board: string, ink: string, font: string}} look Colours of the board and its letters, and the letters' font, with SIZE
+   *   where its size goes.
+   */
+  function addSign(wall, [from, bottom, width, height], text, { board, ink, font }) {
+    const lines = text.split("\n");
+    const across = height * 4 > width ? 512 : 1024;
+    const down = Math.round((across * height) / width);
+    const map = canvasTexture(across, down, (context, w, h) => {
+      const setSize = (size) => (context.font = font.replace("SIZE", `${size}px`));
+      const largest = (h / lines.length) * 0.72;
+      context.fillStyle = board;
+      context.fillRect(0, 0, w, h);
+      setSize(largest);
+      const widest = Math.max(...lines.map((line) => context.measureText(line).width));
+      const size = largest * Math.min(1, (w * 0.9) / widest);
+      setSize(size);
+      context.fillStyle = ink;
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      const spacing = Math.min(h / lines.length, size * 1.6);
+      lines.forEach((line, i) =>
+        context.fillText(line, w / 2, h / 2 + (i - (lines.length - 1) / 2) * spacing + size * 0.04),
+      );
+    });
+    const surface = createSurface();
+    addPanel(
+      surface,
+      [
+        [from, bottom],
+        [from + width, bottom],
+        [from + width, bottom + height],
+        [from, bottom + height],
+      ].map(([s, y]) => wall.at(s, y, 0.07)),
+      [
+        [0.002, 0.01],
+        [0.998, 0.01],
+        [0.998, 0.99],
+        [0.002, 0.99],
+      ],
+      0xffffff,
+    );
+    const mesh = createSurfaceMesh(surface, { map, roughness: 0.7 });
+    mesh.name = `${kitName}-sign`;
+    group.add(mesh);
   }
 
   /** Paint pale brick courses that take their colour from the wall they cover. */
@@ -659,6 +929,22 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
       context.fill();
     });
 
+  /** Build a mesh from a surface, with the settings of its material. */
+  function createSurfaceMesh({ positions, normals, uvs, colors }, settings) {
+    const geometry = new THREE.BufferGeometry();
+    for (const [attribute, array, size] of [
+      ["position", positions, 3],
+      ["normal", normals, 3],
+      ["uv", uvs, 2],
+      ["color", colors, 3],
+    ])
+      geometry.setAttribute(attribute, new THREE.Float32BufferAttribute(array, size));
+    return new THREE.Mesh(
+      geometry,
+      new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, ...settings }),
+    );
+  }
+
   /** Merge each surface into one mesh with its own material. */
   function addMeshes() {
     /** Set how many metres one repeat of a texture covers. */
@@ -677,19 +963,7 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
       foliage: { map: spread(createLeafTexture(), 1.6), roughness: 1 },
     };
     for (const [name, settings] of Object.entries(kinds)) {
-      const { positions, normals, uvs, colors } = surfaces[name];
-      const geometry = new THREE.BufferGeometry();
-      for (const [attribute, array, size] of [
-        ["position", positions, 3],
-        ["normal", normals, 3],
-        ["uv", uvs, 2],
-        ["color", colors, 3],
-      ])
-        geometry.setAttribute(attribute, new THREE.Float32BufferAttribute(array, size));
-      const mesh = new THREE.Mesh(
-        geometry,
-        new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, ...settings }),
-      );
+      const mesh = createSurfaceMesh(surfaces[name], settings);
       mesh.name = `${kitName}-${name}`;
       mesh.castShadow = !["openings", "rails"].includes(name);
       mesh.receiveShadow = true;
@@ -718,6 +992,19 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
     addHedge,
     addTopiary,
     addBrace,
+    archOf,
+    crownOf,
+    addVault,
+    addTallPanes,
+    addPatch,
+    addBarredWindow,
+    addChimney,
+    addParasol,
+    addPicnicTable,
+    cladStrip,
+    addRooflight,
+    addSheetRoof,
+    addSign,
     addMeshes,
   };
 };

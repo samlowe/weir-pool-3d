@@ -9,12 +9,15 @@
 /**
  * Create the layout of the reach's routes. Each kind of craft is given as in createRiverTraffic: its size, speeds,
  * turn rate and bank margin decide how far to either side it may move and how fast it may go.
- * @returns {object} The limits MAX_SHIFT, in metres, and SHIFT_SLOPE, in metres across for each metre along, and
+ * @returns {object} The limits MAX_SHIFT, in metres, and SHIFT_SLOPE, in metres across for each metre along;
  *   functions that lay out routes: rowing(name, kind) for laps, paddling(side, kind) for a paddle along one bank,
- *   turning(kind) for a visit up the reach and back, and lock(isInbound, kind) for one that starts or ends in the lock.
+ *   turning(kind) for a visit up the reach and back, lock(isInbound, kind) for one that starts or ends in the lock, and
+ *   ferry(isOutward, kind) for Hammerton's Ferry's crossing and pottering(plan, kind) for a paddle about the slipway by Ham House's
+ *   car park, either of them null if the river stops short of there;
+ *   and usualStretch(route), which finds the part of a visit's route to use while the lifeboat is not near its downstream end.
  */
 WeirPool.createRiverRoutes = () => {
-  const { world, util } = WeirPool;
+  const { world, util, reaches } = WeirPool;
   const { clamp, lerp, smoothstep, wrapAngle } = util;
 
   /** Furthest that a craft may be from its route in metres, and the most it moves across for each metre along. */
@@ -42,13 +45,17 @@ WeirPool.createRiverRoutes = () => {
     [-694, -950],
     [-712, -985],
   ];
+  /** Where the course through the reaches further down, if there are any, takes over from the line above: at one of its points. */
+  const TAKEOVER_Z = -865;
+  /** Metres past the takeover from which it goes by those reaches' own courses. */
+  const TAKEOVER_RUN = 60;
   const BANK_PROBE_STEP = 0.5;
   /** Route points, about a metre apart, from one measurement of the banks to the next; each covers those around it. */
   const REACH_INTERVAL = 3;
   const HULL_BANK_MARGIN = 0.8;
   const BANK_MARGIN = 1.2;
-  /** Where visiting craft come and go: well past the furthest that the lifeboat can follow them. */
-  const DOWNSTREAM_END_Z = -965;
+  /** Where visiting craft come and go while nobody is near: well past the furthest that can be seen from about the locks. */
+  const USUAL_END_Z = -965;
   const ROWING = {
     eight: { offset: 12, upstreamZ: -215, downstreamZ: -785 },
     scull: { offset: 19.5, upstreamZ: -255, downstreamZ: -705 },
@@ -73,16 +80,106 @@ WeirPool.createRiverRoutes = () => {
     speed: 1,
     creep: 0.15,
   };
+  /**
+   * Hammerton's Ferry's crossings from the Twickenham landing to the Ham one (outward) and back, as [x, z] points between those of
+   * WeirPool.FERRY_LANDINGS. It faces upstream at both. Going out it turns down the river as it leaves, and up again to come in; coming
+   * back it first goes astern from the bank. In metres: how near a landing it can no longer step aside, the most that it steps aside
+   * further out, and the room that others leave about it when it lies at one; and its slowest speed in m/s, as it comes to rest or
+   * changes from astern to ahead.
+   */
+  const FERRY = {
+    outward: [
+      [377.1, -1877.7],
+      [373, -1874.1],
+      [371.4, -1867.3],
+      [376.1, -1860.9],
+      [386, -1856],
+      [410, -1850.5],
+      [438, -1844.5],
+      [460, -1841.5],
+      [470, -1840.4],
+      [475.3, -1836.9],
+      [471.8, -1833.2],
+      [465.9, -1829.85],
+    ],
+    astern: [
+      [465.4, -1829.7],
+      [470.2, -1832.4],
+      [475.2, -1835.2],
+    ],
+    inward: [
+      [470.5, -1834.6],
+      [464, -1836.3],
+      [455, -1841],
+      [435, -1853.5],
+      [412, -1868.5],
+      [402, -1875],
+      [394, -1879.5],
+      [387.6, -1880.95],
+    ],
+    straight: 22,
+    sway: 9,
+    berthRoom: 1,
+    creep: 0.15,
+  };
+  /**
+   * Paddling about the slipway by Ham House's car park: where the middle of the craft nearest the bank lies on the slipway's foot, facing
+   * down the river; and in metres: how far those who go from there back away up the river, and how much further for each metre nearer the
+   * bank, so as to come out past the quay; how far apart along the river leaving the lanes and joining them is spread; the insets from the
+   * edge of the bank's shallows of the lanes down and up the river, how much further out the first is past the slipway and over what
+   * distance, and how near the slipway they no longer step aside for others; and the slowest speed in m/s.
+   */
+  const POTTERING = {
+    slip: [110.4, -1743],
+    backing: { least: 6.5, more: 0.95, outermost: 5.1 },
+    spread: { leaving: 15, joining: 17 },
+    lanes: { down: 4.5, up: 11 },
+    pastSlip: { further: 0.5, before: 18, after: 34 },
+    straight: 6,
+    creep: 0.15,
+  };
+  /** Where the ferry crosses, if the river goes on that far. */
+  const ferryLandings = reaches.find("ham-house")?.map && WeirPool.FERRY_LANDINGS;
 
   const centre = createCentreLine();
+  let potteringBanks = null;
+  /** Metres downstream at which visits' routes start and end. */
+  const downstreamEnd = reaches.all().some(({ map }) => map)
+    ? centre.length - 1
+    : distanceDownstream(USUAL_END_Z);
 
-  /** Sample the centre line every metre, with its unit normal towards the right bank looking downstream. */
+  /**
+   * Sample the centre line every metre, on through the reaches further down to where craft come and go. The part about the
+   * locks is sampled by itself, so that nothing added further down can move the courses there.
+   */
   function createCentreLine() {
+    const usual = sampleLine(CENTRE_LINE);
+    const lower = reaches.all().filter(({ map }) => map);
+    if (!lower.length) return usual;
+    const further = [
+      ...lower.flatMap(({ course }) => course),
+      ...lower[lower.length - 1].onward,
+    ].filter(([, z]) => z < TAKEOVER_Z - TAKEOVER_RUN);
+    const takeover = CENTRE_LINE.findIndex(([, z]) => z === TAKEOVER_Z);
+    const onward = sampleLine([...CENTRE_LINE.slice(takeover - 1, takeover + 2), ...further]);
+    return [
+      ...usual.filter(({ z }) => z > TAKEOVER_Z),
+      ...onward.slice(onward.findIndex(({ z }) => z <= TAKEOVER_Z)),
+    ];
+  }
+
+  /**
+   * Sample a smooth curve through some points every metre.
+   * @returns {Array<{x: number, z: number, normalX: number, normalZ: number}>} The samples, each with the unit normal towards the
+   *   right bank looking downstream.
+   */
+  function sampleLine(line) {
     const curve = new THREE.CatmullRomCurve3(
-      CENTRE_LINE.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+      line.map(([x, z]) => new THREE.Vector3(x, 0, z)),
       false,
       "centripetal",
     );
+    curve.arcLengthDivisions = Math.max(curve.arcLengthDivisions, line.length * 10);
     const length = Math.floor(curve.getLength());
     const points = curve.getSpacedPoints(length);
     return points.map(({ x, z }, i) => {
@@ -93,20 +190,46 @@ WeirPool.createRiverRoutes = () => {
     });
   }
 
-  /** Metres downstream along the centre line at which it reaches a map z. */
+  /** Metres downstream along the centre line at which it first reaches a map z. It runs steadily north as far as any z that is asked for. */
   function distanceDownstream(z) {
     const index = centre.findIndex((point) => point.z <= z);
     return index < 0 ? centre.length - 1 : index;
   }
 
   /**
-   * Metres of open water around a point, counting the posts outside the barge lock and the boat test moorings as banks.
-   * The moorings are only measured nearby, being slow to search.
+   * Metres of open water around a point, counting quays, the posts outside the barge lock, the boat test moorings and the ferry's
+   * landings as banks. The moorings are only measured nearby, being slow to search.
    */
   function openWater(x, z) {
-    const clear = Math.min(world.clearance(x, z), world.lockPostRoom(x, z));
+    const clear = Math.min(
+      world.clearance(x, z),
+      world.lockPostRoom(x, z),
+      ferryBerthRoom(x, z),
+      world.quayRoom(x, z),
+    );
     const isByMoorings = x < -520 && z < -350 && z > -510;
     return isByMoorings ? Math.min(clear, world.testReachRoom(x, z).distance) : clear;
+  }
+
+  /** Metres from a point to where the ferry would lie at the nearer of its landings, so that others pass outside it. */
+  function ferryBerthRoom(x, z) {
+    if (!ferryLandings || x < 300 || x > 540) return Infinity;
+    const { halfLength, halfWidth } = WeirPool.HAMMERTONS_FERRY;
+    const half = halfLength - halfWidth;
+    const { twickenham, ham } = ferryLandings;
+    return (
+      Math.min(
+        ...[twickenham, ham].map((berth) => {
+          const [dx, dz] = [Math.sin(berth.heading) * half, Math.cos(berth.heading) * half];
+          return util.distanceToPolyline(x, z, [
+            [berth.x - dx, berth.z - dz],
+            [berth.x + dx, berth.z + dz],
+          ]);
+        }),
+      ) -
+      halfWidth -
+      FERRY.berthRoom
+    );
   }
 
   /**
@@ -261,18 +384,23 @@ WeirPool.createRiverRoutes = () => {
    * @param {Array<number[]>} turnBack Points of the downstream turn that closes the route into laps; empty
    *   for a single visit.
    * @param {object} kind Handling of the craft, from createRiverTraffic.
+   * @param {number} [asternRun] Metres from the start of a single visit that the craft goes backwards.
    * @returns {object} Evenly spaced positions, headings, how far the craft may move to either side of each,
    *   and the speed it may carry there.
    */
-  function createRoute(upstream, turnBack, kind) {
+  function createRoute(upstream, turnBack, kind, asternRun = 0) {
     const isLoop = turnBack.length > 0;
     const { points, step } = resample([...upstream, ...turnBack], isLoop);
     const count = points.length;
     const wrap = (i) => (isLoop ? (i + count) % count : clamp(i, 0, count - 1));
+    const turnAt = Math.round(asternRun / step);
     const headings = points.map((_, i) => {
-      const before = points[wrap(i - 2)];
-      const after = points[wrap(i + 2)];
-      return Math.atan2(after[0] - before[0], after[1] - before[1]);
+      const isAstern = i < turnAt;
+      const before = points[isAstern ? wrap(i - 2) : Math.max(wrap(i - 2), isLoop ? 0 : turnAt)];
+      const after = points[isAstern ? Math.min(i + 2, turnAt) : wrap(i + 2)];
+      return isAstern
+        ? Math.atan2(before[0] - after[0], before[1] - after[1])
+        : Math.atan2(after[0] - before[0], after[1] - before[1]);
     });
     const sideLimits = (side) => {
       const reaches = windowedMinimum(
@@ -335,7 +463,7 @@ WeirPool.createRiverRoutes = () => {
     const upOffset = insetOffset(side < 0 ? PADDLING.nearInset : PADDLING.farInset);
     const downOffset = insetOffset(side < 0 ? PADDLING.farInset : PADDLING.nearInset);
     const top = distanceDownstream(PADDLING.upstreamZ);
-    const bottom = distanceDownstream(DOWNSTREAM_END_Z);
+    const bottom = downstreamEnd;
     return createRoute(
       [
         ...lane(bottom, top, upOffset),
@@ -351,7 +479,7 @@ WeirPool.createRiverRoutes = () => {
   function turning(kind) {
     const { z, radius, lane: offset, swing } = BELLE_TURN;
     const top = distanceDownstream(z);
-    const bottom = distanceDownstream(DOWNSTREAM_END_Z);
+    const bottom = downstreamEnd;
     const widen = (side) => (s) => side * lerp(radius, offset, smoothstep(top, top + swing, s));
     return createRoute(
       [
@@ -401,7 +529,7 @@ WeirPool.createRiverRoutes = () => {
     const lined = onAxis(-lineUp);
     const handle = Math.hypot(lined[0] - laneStart[0], lined[1] - laneStart[1]) / 3;
     const approach = [
-      ...lane(distanceDownstream(DOWNSTREAM_END_Z), join + 1, () => n).map(toMap),
+      ...lane(downstreamEnd, join + 1, () => n).map(toMap),
       ...curvePoints(
         laneStart,
         [
@@ -428,7 +556,7 @@ WeirPool.createRiverRoutes = () => {
         route.speed[i],
         Math.sqrt(route.speed[i + 1] ** 2 + kind.acceleration * 2 * route.step),
       );
-    const laneLength = distanceDownstream(DOWNSTREAM_END_Z) - join;
+    const laneLength = downstreamEnd - join;
     route.crossing = isInbound
       ? [laneLength, route.length - route.step - berth]
       : [berth, route.length - laneLength];
@@ -437,5 +565,135 @@ WeirPool.createRiverRoutes = () => {
     return route;
   }
 
-  return { MAX_SHIFT, SHIFT_SLOPE, rowing, paddling, turning, lock };
+  /**
+   * Lay out one of the ferry's crossings. The further it is from a landing, the further it may step aside for others.
+   * @param {boolean} isOutward True from the Twickenham landing to the Ham one, false to come back.
+   * @param {object} kind Its handling, from createRiverTraffic.
+   * @returns {object|null} The route, which starts and ends exactly at the landings; or null if the river stops short of there.
+   */
+  function ferry(isOutward, kind) {
+    if (!ferryLandings) return null;
+    const [twickenham, ham] = [ferryLandings.twickenham, ferryLandings.ham].map(({ x, z }) => [
+      x,
+      z,
+    ]);
+    const { outward, astern, inward, straight, sway, creep } = FERRY;
+    const along = (line) => sampleLine(line).map(({ x, z }) => [x, z]);
+    const back = isOutward ? [] : along([ham, ...astern]);
+    const ahead = along(
+      isOutward
+        ? [twickenham, ...outward, ham]
+        : [astern[astern.length - 1], ...inward, twickenham],
+    );
+    const lengthOf = (line) =>
+      line.reduce(
+        (sum, [x, z], i) => sum + (i && Math.hypot(x - line[i - 1][0], z - line[i - 1][1])),
+        0,
+      );
+    const asternRun = lengthOf(back);
+    const route = createRoute([...back.slice(0, -1), ...ahead], [], kind, asternRun);
+    return berthed(route, asternRun, { straight, sway, creep }, kind);
+  }
+
+  /**
+   * Fit a route to start and end at rest at a berth, having perhaps gone astern at first. The further it is from there, the further the
+   * craft may step aside for others.
+   * @param {object} route From createRoute. It is changed.
+   * @param {number} asternRun Metres that it goes astern.
+   * @param {{straight: number, sway: number, creep: number}} limits How near a berth it cannot step aside and the most that it does further
+   *   off, in metres, and its slowest speed in m/s.
+   * @param {object} kind Handling of the craft, from createRiverTraffic.
+   * @returns {object} The route.
+   */
+  function berthed(route, asternRun, { straight, sway, creep }, kind) {
+    route.asternRun = asternRun;
+    const end = (route.count - 1) * route.step;
+    for (let i = 0; i < route.count; i++) {
+      const at = i * route.step;
+      const fromLanding = Math.min(at - asternRun, end - at);
+      const most = clamp((fromLanding - straight) * SHIFT_SLOPE * 0.8, 0, sway);
+      route.starboard[i] = clamp(route.starboard[i], 0, most);
+      route.port[i] = clamp(route.port[i], -most, 0);
+      const toStop =
+        at < asternRun ? Math.min(at, asternRun - at) : Math.min(at - asternRun, end - at);
+      route.speed[i] = Math.min(
+        route.speed[i],
+        Math.sqrt(creep ** 2 + kind.braking * 0.8 * toStop),
+      );
+    }
+    return route;
+  }
+
+  /**
+   * Lay out a paddle from the slipway by Ham House's car park: down the river close to the bank, back up further out past the slipway, and
+   * down to it again. It starts by backing up the river from beside any others there, and swings out past the quay.
+   * @param {{berth: number, down: number, up: number}} plan Metres out from the craft nearest the bank to where it starts and ends, and the x of the furthest that it goes down and up the river.
+   * @param {object} kind Handling of the craft, from createRiverTraffic.
+   * @returns {object|null} The route, or null if the river stops short of there.
+   */
+  function pottering({ berth, down, up }, kind) {
+    if (!ferryLandings) return null;
+    const { slip, backing, spread, lanes, pastSlip, straight, creep } = POTTERING;
+    const banks = (potteringBanks ??= measureBanks(1));
+    const start = centre.findIndex(({ x, z }) => z < -1500 && x >= 0);
+    const distanceTo = (x) => start + centre.slice(start).findIndex((point) => point.x >= x);
+    const slipAt = distanceTo(slip[0]);
+    const near = (s) =>
+      smoothstep(slipAt - pastSlip.after, slipAt - pastSlip.before, s) *
+      (1 - smoothstep(slipAt + pastSlip.before, slipAt + pastSlip.after, s));
+    const offset = (inset) => (s) => banks[Math.round(s)] - inset - near(s) * pastSlip.further;
+    const [downOffset, upOffset] = [offset(lanes.down), offset(lanes.up)];
+    const [bottom, top] = [distanceTo(down), distanceTo(up)];
+    const from = [slip[0], slip[1] - berth];
+    const back = backing.least + (backing.outermost - berth) * backing.more;
+    const away = [from[0] - back, from[1]];
+    const swing = [0, 0.35, 0.7, 1].map((share) => [from[0] - back * share, from[1]]);
+    const lead = distanceTo(away[0]) + spread.leaving;
+    const home = distanceTo(from[0]) - spread.joining;
+    const asternLine = sampleLine(swing).map(({ x, z }) => [x, z]);
+    const laps = [
+      ...lane(lead, bottom, downOffset),
+      ...halfTurn(bottom, downOffset(bottom), upOffset(bottom), 1),
+      ...lane(bottom, top, upOffset),
+      ...halfTurn(top, upOffset(top), downOffset(top), -1),
+      ...lane(top, home, downOffset),
+    ].map(toMap);
+    const [leaving, joining] = [laps[0], laps[laps.length - 1]];
+    const ahead = [
+      ...curvePoints(away, [away[0] + 5, away[1]], [leaving[0] - 6, leaving[1]], leaving),
+      ...laps.slice(1, -1),
+      ...curvePoints(joining, [joining[0] + 5, joining[1]], [from[0] - 7, from[1]], from),
+    ];
+    const asternRun = asternLine.reduce(
+      (sum, [x, z], i) =>
+        sum + (i && Math.hypot(x - asternLine[i - 1][0], z - asternLine[i - 1][1])),
+      0,
+    );
+    const route = createRoute([...asternLine.slice(0, -1), ...ahead], [], kind, asternRun);
+    return berthed(route, asternRun, { straight, sway: kind.sway, creep }, kind);
+  }
+
+  /**
+   * Find the part of a visit's route upstream of where craft usually come and go. The rest is only for when the lifeboat is about there.
+   * @returns {{from: number, to: number}} Where it starts and ends, in metres along the route.
+   */
+  function usualStretch({ count, length, step, z }) {
+    if (downstreamEnd < centre.length - 1) return { from: 0, to: length };
+    let [first, last] = [0, count - 1];
+    while (z[first] < USUAL_END_Z) first++;
+    while (z[last] < USUAL_END_Z) last--;
+    return { from: first * step, to: last < count - 1 ? last * step : length };
+  }
+
+  return {
+    MAX_SHIFT,
+    SHIFT_SLOPE,
+    rowing,
+    paddling,
+    turning,
+    lock,
+    ferry,
+    pottering,
+    usualStretch,
+  };
 };

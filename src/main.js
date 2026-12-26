@@ -1,5 +1,6 @@
 /* Sets the scene up, reads the controls and runs the frame loop. */
 (() => {
+  const { riverFlow } = WeirPool;
   const PHYSICS_STEP = 1 / 120;
   const MAX_FRAME = 0.1;
   const LONGEST_SKIP = 600;
@@ -13,6 +14,7 @@
     ArrowRight: "starboard",
     KeyD: "starboard",
   };
+  const SLIDER_KEYS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
   const VIEW_KEYS = [
     "Digit1",
     "Digit2",
@@ -26,6 +28,29 @@
     "Digit0",
     "Minus",
     "Equal",
+  ];
+  /** Colours of those who paddle about the slipway by Ham House's car park. */
+  const HAM_PADDLEBOARDERS = [
+    { board: 0xd9477a, vest: 0x2458a6, top: 0x20242b, hair: 0x17120f, skin: 0x8d5a3c },
+    {
+      board: 0x5fae4d,
+      pad: 0x3a4a3c,
+      vest: 0xe9c22e,
+      top: 0x6d3a55,
+      hair: 0xa9824f,
+      hasPonytail: true,
+    },
+  ];
+  const KAYAKERS = [
+    { hull: 0xe07b1c, blade: 0xf0d23c, vest: 0xc92a24, top: 0x2f4a5c, cap: 0x24405c },
+    {
+      hull: 0x2f8fc4,
+      blade: 0xf1f1ec,
+      vest: 0xe8641e,
+      top: 0x3f6f5a,
+      hair: 0x6b4a2c,
+      hasPonytail: true,
+    },
   ];
   const PADDLEBOARDERS = [
     { board: 0x1f9aa8, vest: 0xe8641e, top: 0x31475c, hair: 0x4a3222 },
@@ -43,6 +68,8 @@
   ];
   const STATUS_SECONDS = 1;
   const WARM_UP_SECONDS = 5;
+  /** Share of the haze distance beyond which scenery is omitted from rippled water reflections. */
+  const REFLECTION_HAZE_SHARE = 0.85;
   const MAX_PIXEL_RATIO = window.matchMedia("(pointer: coarse)").matches ? 1.5 : 2;
   const element = (id) => document.getElementById(id);
   const options = new URLSearchParams([
@@ -56,6 +83,10 @@
     antialias: true,
     powerPreference: "high-performance",
   });
+  if (!renderer.capabilities.isWebGL2) {
+    explainMissingWebGL2();
+    return;
+  }
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -77,6 +108,11 @@
     coach: WeirPool.createCoachLaunch(),
     paddleboarders: PADDLEBOARDERS.map((colors) => WeirPool.createPaddleboarder({ colors })),
     belle: WeirPool.createYarmouthBelle(),
+    ferry: WeirPool.createHammertonsFerry(),
+    locals: {
+      paddleboarders: HAM_PADDLEBOARDERS.map((colors) => WeirPool.createPaddleboarder({ colors })),
+      kayaks: KAYAKERS.map((colors) => WeirPool.createKayak({ colors })),
+    },
   });
   const wildlife = WeirPool.createWildlife();
   const launch = WeirPool.createLaunch();
@@ -91,15 +127,11 @@
   const pontoonWatcher = WeirPool.createPontoonWatcher();
   const { boat } = dynamics;
   lifeboat.root.rotation.order = "YXZ";
-  addToScene([
-    structures.group,
-    footbridgePeople.group,
-    lockPeople.group,
-    pontoonWatcher.mesh,
-    traffic.group,
-    wildlife.group,
-    slipway.group,
-  ]);
+  const unreflectedActors = [footbridgePeople.group, lockPeople.group];
+  const unreflected = [spray.group, ...unreflectedActors];
+  addToScene([structures.group, pontoonWatcher.mesh, traffic.group, wildlife.group, slipway.group]);
+  addToScene(unreflectedActors, { isReflected: false });
+  const fixedScenery = [structures.group];
   for (const createScenery of [
     WeirPool.createFerryRoad,
     WeirPool.createFerrySlipway,
@@ -115,9 +147,14 @@
     WeirPool.createLockIslands,
     WeirPool.createLandscape,
     WeirPool.createObelisk,
-  ])
-    addToScene([createScenery()]);
+    ...(WeirPool.createRadnor ? [WeirPool.createRadnor] : []),
+  ]) {
+    const scenery = createScenery();
+    addToScene([scenery]);
+    fixedScenery.push(scenery);
+  }
   reflectionStandIn.dispose();
+  const hazyScenery = findHazyScenery(fixedScenery);
 
   const held = new Set();
   const touch = WeirPool.createTouchControls(takeHelm);
@@ -137,6 +174,15 @@
   let time = 0;
   let lastFrame = performance.now();
 
+  /** Say on the loading screen that the browser lacks WebGL 2, without which the water cannot be drawn. */
+  function explainMissingWebGL2() {
+    const loading = element("loading");
+    loading.querySelector(".spinner").hidden = true;
+    loading.querySelector(".message").textContent =
+      "This needs WebGL 2, which your browser or device doesn't offer. Try an up-to-date browser.";
+    WeirPool.usage.countEvent("failed-to-start", "3D scene failed to start");
+  }
+
   /**
    * Add objects to the scene and set the browser to compile their shaders at once, so that it does so while the rest of the
    * scene is being built and the first frame need not wait. Anything missed is compiled when first drawn, as usual.
@@ -150,6 +196,44 @@
       for (const object of objects) renderer.compile(object, camera, scene);
     }
     renderer.getContext().flush();
+  }
+
+  /**
+   * Find everything in the scenery that fades into the haze, and measure each piece as it stands.
+   * @param {THREE.Object3D[]} scenery Scenery that never moves, and whose pieces nothing else shows or hides.
+   * @returns {Array<{piece: THREE.Object3D, extent: THREE.Sphere}>} The pieces, each with a sphere around it.
+   */
+  function findHazyScenery(scenery) {
+    const found = [];
+    scene.updateMatrixWorld();
+    for (const group of scenery)
+      group.traverse((piece) => {
+        if (!piece.material || ![piece.material].flat().every((material) => material.fog)) return;
+        let extent;
+        if (piece.boundingSphere && !piece.boundingSphere.isEmpty()) {
+          extent = piece.boundingSphere.clone().applyMatrix4(piece.matrixWorld);
+        } else {
+          const box = new THREE.Box3().setFromObject(piece);
+          if (box.isEmpty()) return;
+          extent = box.getBoundingSphere(new THREE.Sphere());
+        }
+        found.push({ piece, extent });
+      });
+    return found;
+  }
+
+  const cameraAhead = new THREE.Vector3();
+
+  /**
+   * Leave out each piece of scenery beyond a given distance ahead of the camera. The haze thickens with distance
+   * ahead of the camera, not distance from it, so that is what counts here.
+   * @param {number} [maxDistance] Distance ahead of the camera beyond which scenery is hidden; defaults to scene.fog.far.
+   */
+  function hideHazyScenery(maxDistance = scene.fog.far) {
+    camera.getWorldDirection(cameraAhead);
+    const limit = maxDistance + camera.position.dot(cameraAhead);
+    for (const { piece, extent } of hazyScenery)
+      piece.visible = extent.center.dot(cameraAhead) - extent.radius < limit;
   }
 
   /** Show on an icon button, and in its tooltip, whether what it controls is on. */
@@ -253,6 +337,31 @@
     element("help").setAttribute("aria-expanded", String(!keys.hidden));
   }
 
+  /** Show or hide the slider for the river's flow. */
+  function toggleFlow() {
+    const panel = element("flow-panel");
+    panel.hidden = !panel.hidden;
+    element("flow").setAttribute("aria-expanded", String(!panel.hidden));
+  }
+
+  /** Set the river's flow in cumecs, and show it beside the slider. */
+  function setFlow(cumecs) {
+    riverFlow.setCumecs(cumecs);
+    const reading = `${Math.round(riverFlow.cumecs())} cumecs`;
+    element("cumecs").value = riverFlow.cumecs();
+    element("cumecs").setAttribute("aria-valuetext", reading);
+    element("flow-reading").textContent = reading;
+  }
+
+  /** Attach the slider for the river's flow. Like the menus, it lets go of the arrow keys after it has been dragged. */
+  function bindFlow() {
+    const slider = element("cumecs");
+    slider.max = riverFlow.FLOW.most;
+    slider.addEventListener("input", () => setFlow(slider.valueAsNumber));
+    slider.addEventListener("pointerup", () => slider.blur());
+    setFlow(places.readNumber(options, "flow") ?? riverFlow.FLOW.usual);
+  }
+
   /** Show the selected view in the menu. */
   function refreshView() {
     if (cameras.currentId() === shownView) return;
@@ -265,6 +374,7 @@
     KeyV: () => cameras.cycle(-1),
     KeyP: () => (isAutopilot ? takeHelm() : setAutopilot(true)),
     KeyR: resetBoat,
+    KeyF: toggleFlow,
     KeyM: () => showToggle("sound", audio.toggle(), "M"),
     KeyH: togglePanels,
     Slash: toggleHelp,
@@ -300,11 +410,13 @@
       sky.apply(conditions.find(id));
     });
     element("sky").value = startingCondition.id;
+    bindFlow();
     window.addEventListener("keydown", (event) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const isButton =
         event.target instanceof HTMLButtonElement || event.target instanceof HTMLSelectElement;
       if (isButton && ["Space", "Enter", "ArrowUp", "ArrowDown"].includes(event.code)) return;
+      if (event.target === element("cumecs") && SLIDER_KEYS.includes(event.code)) return;
       const view = cameras.VIEWS[VIEW_KEYS.indexOf(event.code)];
       if (DRIVE_KEYS[event.code]) hold(DRIVE_KEYS[event.code], true);
       else if (event.repeat) return;
@@ -326,6 +438,7 @@
       ["next", "KeyC"],
       ["autopilot", "KeyP"],
       ["sound", "KeyM"],
+      ["flow", "KeyF"],
       ["help", "Slash"],
       ["hide", "KeyH"],
       ["show", "KeyH"],
@@ -409,18 +522,15 @@
     }
   }
 
-  /** Move the boat along with its spray and wake. */
-  function advance(dt) {
-    simulate(dt);
-    spray.update(boat, dt);
-    water.advanceWake(boat, dt, traffic.craft);
-  }
-
   /** Fast-forward on load, playing only the last few seconds (the wake option) of spray and wake. */
   function skipAhead(seconds) {
     const effects = Math.min(seconds, Math.max(0, places.readNumber(options, "wake") ?? 4));
     simulate(seconds - effects);
-    for (let i = 0; i < effects * 30; i++) advance(1 / 30);
+    for (let i = 0; i < effects * 30; i++) {
+      simulate(1 / 30);
+      spray.update(boat, 1 / 30, boat);
+      water.advanceWake(boat, 1 / 30, traffic.craft);
+    }
   }
 
   /** Advance and draw one frame, changing the resolution first if need be, never after drawing. */
@@ -429,7 +539,8 @@
     lastFrame = now;
     if (!options.has("fixed")) adaptQuality(elapsed, elapsed / 1000);
     const dt = isPaused ? 0 : Math.min(elapsed / 1000, MAX_FRAME);
-    advance(dt);
+    simulate(dt);
+    water.advanceWake(boat, dt, traffic.craft);
     lifeboat.root.position.set(boat.x, boat.y, boat.z);
     lifeboat.root.rotation.set(boat.pitch, boat.heading, boat.roll);
     lifeboat.animate(boat, time, dt);
@@ -439,17 +550,20 @@
     pontoonWatcher.update({ time, dt, boat });
     lifeboat.crew[0].person.visible = !cameras.hidesHelm();
     cameras.update(boat, Math.max(dt, 0.0001), launch);
+    spray.update(boat, dt, camera.position);
     traffic.update({
       time,
       dt,
       boat,
       camera,
-      isFairWeather: sky.isFairWeather(),
-      isSunny: sky.isSunny(),
+      isFairWeather: sky.isFairWeather() && !riverFlow.isStrong(),
+      isSunny: sky.isSunny() && !riverFlow.isStrong(),
     });
     wildlife.update({ time, dt, boat, camera, craft: traffic.craft });
     sky.update(camera, boat, time);
-    water.update({ scene, camera, boat, time, hidden: [spray.group] });
+    hideHazyScenery(scene.fog.far * REFLECTION_HAZE_SHARE);
+    water.update({ scene, camera, boat, time, hidden: unreflected });
+    hideHazyScenery();
     renderer.render(scene, camera);
     audio.update(boat, camera, isPaused, launch);
     chart.draw(boat, traffic.craft);

@@ -17,6 +17,7 @@ the panel says when it is giving way.
 | 1 to 9, 0, -, = | Pick a view, in the order of the View menu |
 | Drag, scroll | Orbit the boat and zoom |
 | R | Put the boat back on course |
+| F | Show or hide the river flow slider |
 | M | Sound |
 | Space | Pause |
 | H | Hide the panels |
@@ -42,12 +43,19 @@ river. R, the Autopilot button or another place ends the launch early.
 
 The Conditions menu changes the light and weather: a sunny afternoon, golden hour or overcast.
 
+The river flow button (wavy lines under an arrow) shows a slider for the flow over the weir, from 0 to 600 cumecs (cubic metres
+a second). It starts at 5, as in a dry spell. At the [Kingston gauge](https://environment.data.gov.uk/hydrology/station/8496ce69-482c-406a-a2f0-ac418ef8f099),
+just upstream, about 50 is typical, most years pass 300, and the highest since 1990 was 507. The current runs hardest in midstream and in
+narrows, and is slack behind pontoons and close to the banks, so the bow is swept round as you come out into it: try the JH
+pontoons at 300. The speed shown is over the ground. Above 100 cumecs the rowers, paddleboarders, passenger boat and ferry stop going out.
+The water level does not change, and there are no tides yet.
+
 Add `#view=helm` to the address to start in a view (`replay`, `chase`, `helm`, `bow`, `crew`, `waterline`, `trackside`,
 `slipway`, `weir`, `helicopter`, `drone`, `orbit`), `&skip=30` to start 30 seconds into the run, or `&fixed` to stop the resolution
 adapting to your machine.
 
 `sky=overcast` sets the conditions (`afternoon`, `golden-hour`, `overcast`). Anything else gives the usual sunny
-afternoon. Join options with `&`, as in `#sky=golden-hour&place=footbridge`.
+afternoon. `flow=300` sets the river flow in cumecs. Join options with `&`, as in `#sky=golden-hour&place=footbridge`.
 
 The options also work after a `?`, which makes a link to share: `https://weirpool.stream/?place=jh&view=chase` opens at the
 boat handling pontoons in the chase view. If an option is given in both, the one after the `#` is used.
@@ -71,11 +79,18 @@ An eight with its coach's launch, and a sculler, row below the locks. Now and th
 at the barge lock (she waits outside if you are in it), and when the sun is out a pair of paddleboarders may come by; they
 kneel if your wash is big. They all show as small dots on the map, keep out of your way where they can, and shrug off a bump. Swans and ducks keep near the banks.
 
+Below Eel Pie Island, Hammerton's Ferry goes to and fro between Marble Hill and Ham House. It waits at each side until the way is
+clear, and stays at its pontoon, with nobody aboard, when the river is too strong or the weather too poor for the others.
+
+On a fine day a few paddleboarders and kayakers also potter about by the slipway at Ham House's car park, landing there for a rest
+between paddles. They keep to the Ham side, and stay ashore when the river is too strong; without sun, only the kayaks are out.
+
 Lie still, or nearly so, for a while and a seal may put its head up nearby. It dives if you speed up or turn towards it.
 
 ## Layout
 
 - `src/world.js`: water levels, clearance from banks, weir turbulence
+- `src/river-flow.js`: how the current runs round banks, pontoons and moored boats for a given flow, and how hard the weir pours
 - `src/water.js`, `src/spray.js`, `src/sky.js`: water, wake, foam, spray and light
 - `src/conditions.js`: the settings for each choice in the Conditions menu
 - `src/lifeboat.js`, `src/people.js`: the boat, and the figures used for its crew and the tractor driver
@@ -95,14 +110,36 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/mallard-place.js`: the terraces, flats, lawns, river wall and pontoon at Mallard Place
 - `src/pontoon-watcher.js`: the white-haired man standing on that pontoon
 - `src/strawberry-vale.js`: the houses and gardens next door, mostly invented
+- `src/radnor.js`, `src/radnor-school.js`, `src/radnor-landmarks.js`: the reach past Mallard Place: its grounds and river walls, Radnor House School, and Radnor Gardens and the sheds
+- `src/radnor-cross-deep.js`: the houses, gardens and trees between Radnor House School and Thames Eyot
+- `src/radnor-school-grounds.js`, `src/radnor-villa.js`: the school's landing stage, gate and playing terrace, and the white villa next to Radnor Gardens with its lawns and steps
+- `src/radnor-cross-deep-waterside.js`: the white garden walls, gangway, kayaks and yacht along that frontage
+- `src/swan-island-yard.js`, `src/radnor-moorings.js`: the boatyard on Swan Island, and the boats moored around it
+- `src/eel-pie.js`, `src/eel-pie-landmarks.js`, `src/eel-pie-boathouses.js`, `src/eel-pie-clubs.js`, `src/eel-pie-pubs.js`, `src/eel-pie-wharf.js`, `src/eel-pie-ham-side.js`, `src/eel-pie-slipway.js`, `src/eel-pie-greenery.js`: the reach round Eel Pie Island: its grounds and trees, the boathouses, the rowing club and two yacht clubs, the two pubs across from it, the boatyard, and the houses on its main-channel side
+- `src/eel-pie-embankment.js`, `src/eel-pie-moorings.js`: the footbridge, river walls, steps and slipway there, and the pontoons and moored boats; and Thames Eyot with its lawn and the white pavilion
+- `src/eel-pie-riverside.js`, `src/eel-pie-riverside-moorings.js`: the houses, dinghies and boats on the Twickenham bank downstream of the White Swan
+- `src/mariners-entrance.js`: the Thames Young Mariners' entrance: its walls, bridge and gates, and the lake behind
+- `src/ham-house.js`: the reach past Ham House, put together from the files below
+- `src/ham-house-estate.js`, `src/ham-house-front.js`: Ham House, its forecourt, drive and grounds
+- `src/ham-house-marble-hill.js`, `src/ham-house-villa.js`, `src/ham-house-octagon.js`: Marble Hill House and its lawn, and Orleans House's Octagon
+- `src/ham-house-gardens-bank.js`: the Twickenham bank along Orleans Gardens and behind the ferry's pontoon
+- `src/ham-house-moorings.js`, `src/ham-house-boathouse.js`: the boats moored above and below the ferry, and its floating headquarters
+- `src/ham-house-car-park.js`, `src/ham-house-ice-cream-van.js`: the car park and towpath on the Ham side
+- `src/ham-house-slip.js`, `src/ham-house-bank.js`, `src/ham-house-ferry-steps.js`: the quay and slipway there, the bank, and the steps that the ferry lands at
+- `src/shaped-banks.js`: banks that change shape along their length
+- `src/houseboats.js`, `src/cruisers.js`, `src/sailing-dinghies.js`: models of moored boats
+- `src/moorings.js`: where a row of moored boats lies, and the outlines to keep clear of
 - `src/building-kit.js`: walls, windows, roofs, hedges and materials shared by the detailed buildings
 - `src/pontoons.js`: decks, floats and piles shared by the detailed pontoons
 - `src/lock-islands.js`, `src/lock-keepers.js`: the man-made island and its locks, gates and gardens, the boat rollers, and the lock-keeper's building
+- `src/lock-gates.js`: the lock gates, shared by Teddington and the Thames Young Mariners' entrance
 - `src/lock-chambers.js`: the inside of the launch and barge locks: walls, coping, ladders and chains
 - `src/lock-entrance.js`: the river entrance to the barge lock: its walls and timber posts, the island's nose, and the quay and walkway on the Ham bank
 - `src/lock-contact.js`: room for the lifeboat inside those two locks, and bumps against their walls, gates and the posts outside the barge lock
 - `src/lock-people.js`: the lock-keepers at the gate controls, visitors on the lock island and paddlers on the steps
 - `src/yarmouth-belle.js`, `src/rowing-boats.js`, `src/paddleboarders.js`: models of the other craft and the people in them
+- `src/hammertons-ferry.js`: Hammerton's Ferry, with its ferryman and passengers
+- `src/kayaks.js`: sit-on-top kayaks and their paddlers
 - `src/river-routes.js`, `src/river-traffic.js`: where the other craft go, how they give way, and how they ride the lifeboat's wash
 - `src/wildlife-models.js`, `src/wildlife.js`: the swans, ducks and seal, and how they behave
 - `src/chart.js`: the map in the corner
@@ -115,11 +152,22 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/touch.js`: the steering and throttle sliders for touch screens
 - `src/usage.js`: anonymous visit counts through [GoatCounter](https://www.goatcounter.com), sent only from the published site
 - `src/map-data.js`: generated from OpenStreetMap by `tools/build_map_data.py`
+- `src/map-data/`: one file for each reach further downstream, generated from OpenStreetMap by `tools/build_reach_data.py`
+- `src/reaches.js`, `src/tiles.js`: the stretches that the river is described in, and the squares that its fields and ground are stored in
+- `src/clearance-field.js`, `src/tiled-field.js`, `src/reach-flow.js`, `src/water-field.js`: room to the nearest bank, the current in each reach, and both as textures for the water
+- `src/reach-scenery.js`, `src/ground.js`, `src/banks.js`, `src/planting.js`, `src/ordinary-buildings.js`: the land, river banks, plants and plain buildings
+- `src/layered-scenery.js`, `src/plant-batches.js`: merging of the scenery and plants past Mallard Place, so that they are quick to draw
+- `tools/world-check.html`, `tools/world-check.js`: a page that measures the world, to compare before and after a change
 - `images/`: favicons and the social preview image shown when the site is shared
+
+## Development
+
+Playing needs nothing installed. To format and lint changed files, run `npm install` once and then `npm run check`, or
+`npm run check -- <file>` for particular files. The tools' versions are fixed in `package.json`, so they always agree.
 
 ## Licence and credits
 
-The code is under the [MIT licence](LICENSE). The map data in `src/map-data.js` is not: it keeps its own licence, below.
+The code is under the [MIT licence](LICENSE). The map data in `src/map-data.js` and `src/map-data/` is not: it keeps its own licence, below.
 
 Map data © OpenStreetMap contributors, available under the [Open Database Licence](https://www.openstreetmap.org/copyright).
 Blackbird song in `src/birdsong-recordings.js`: excerpts, filtered and re-encoded, from [Blackbird (isolated)](https://freesound.org/s/811988/) by richwise on Freesound, released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).

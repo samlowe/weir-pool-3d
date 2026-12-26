@@ -30,9 +30,11 @@ WeirPool.world = (() => {
       [-1.4, 0.9],
     ],
   };
+  /** Metres from the line across the river that the lifeboat may not pass within which it counts. */
+  const LIMIT_COUNTS_WITHIN = 150;
+  const { tiles, reaches } = WeirPool;
+  const { APRON, JOIN_REACH, createSheet, measureCoarsely } = WeirPool.clearanceField;
   const bounds = MAP_DATA.bounds;
-  const width = bounds.maxX - bounds.minX;
-  const depth = bounds.maxZ - bounds.minZ;
 
   /**
    * The public slipway at the end of Ferry Road and the low foreshore it crosses beside the footbridge.
@@ -111,11 +113,28 @@ WeirPool.world = (() => {
    * only seen from afar. They join edge to edge, and are kept apart from tidalWater so that what is laid out along its banks stays put.
    */
   const downstreamWater = withCorner(toPoints(MAP_DATA.downstream.water), MALLARD_WALL_ENDS[0]);
-  const beyondWater = toPoints(MAP_DATA.downstream.beyond);
+  /** The reaches past the weir's, in order downstream. */
+  const lowerReaches = reaches.all().filter(({ map }) => map);
+  const lastReach = lowerReaches[lowerReaches.length - 1];
+  const beyondWater = lastReach ? lastReach.map.stub.water : toPoints(MAP_DATA.downstream.beyond);
+  const beyondArea = tiles.grow(tiles.around(beyondWater), APRON);
+  /** The ends of the cut across the river where the last reach stops and what is only seen from afar begins. */
+  const beyondCut = lastReach
+    ? lastReach.map.stub.cuts.find(({ direction }) => direction === "upstream").points
+    : beyondWater.slice(0, 2);
+  const lowerIslands = [
+    ...lowerReaches.flatMap(({ map }) => map.islands),
+    ...(lastReach?.map.stub.islands ?? []),
+  ];
   const DOWNSTREAM_SEAM = Math.max(...downstreamWater.map(([, z]) => z));
-  /** The z beyond which the lifeboat may not go, short of the way into the Thames Young Mariners' lake. */
-  const DOWNSTREAM_LIMIT = -820;
-  const lowerBanks = [downstreamWater, beyondWater].flatMap(listBanks);
+  /** The line across the river beyond which the lifeboat may not go. */
+  const LIMIT_LINE = describeLimit((lastReach ?? reaches.find("weir")).limit);
+  const lowerBanks = lastReach
+    ? [lastReach.map, lastReach.map.stub].flatMap(listMappedBanks)
+    : [downstreamWater, beyondWater].flatMap(listBanks);
+  /** Width in metres of the squares that those banks are sorted into. */
+  const BANK_SQUARE = 40;
+  const banksBySquare = new Map();
   const MALLARD_PLACE = createMallardMoorings();
   /** The gates between the tidal river and the launch and barge locks, which stand open. */
   const tidalGates = lockGates.filter(
@@ -153,6 +172,14 @@ WeirPool.world = (() => {
   const isTidalPool = ({ level }) => level === LEVELS.tidal;
   const tidalPoolRims = measureTidalPools();
   const tidalShores = listTidalShores();
+  /** Outlines of all the water at the tide's level: the river, the locks open to it, and the river past the last reach. */
+  const tidalWaters = [
+    tidalWater,
+    downstreamWater,
+    ...lockPools.filter(isTidalPool).map(({ outline }) => outline),
+    ...lowerReaches.map(({ map }) => map.water),
+    beyondWater,
+  ];
   const STILL_WATER_ROOM = 2;
   const weir = toPoints(MAP_DATA.weir);
 
@@ -283,6 +310,11 @@ WeirPool.world = (() => {
       halfWidth: TEST_REACH.pileRadius,
     })),
   ].map(describeRectangle);
+  /** List the rectangles that the reaches past the weir's describe by one of their functions. */
+  const gatherRectangles = (list) =>
+    lowerReaches.flatMap((reach) => reach[list]?.() ?? []).map(describeRectangle);
+  const QUAYS = gatherRectangles("listQuays");
+  const LIFEBOAT_STOPS = [...QUAYS, ...gatherRectangles("listLifeboatStops")];
 
   const WHARF_GANGWAY = createWharfGangway();
   const BOATHOUSE_GANGWAY = createBoathouseGangway();
@@ -454,6 +486,14 @@ WeirPool.world = (() => {
       .filter(([[, startZ], [, endZ]]) => startZ !== endZ || startZ > bounds.minZ + 1);
   }
 
+  /** List the edges of a lower reach's banks and islands as pairs of corners, leaving out the cuts across the river. */
+  function listMappedBanks({ water, cuts, islands }) {
+    const edgesOf = (outline) =>
+      outline.map((start, i) => [start, outline[(i + 1) % outline.length]]);
+    const isBank = (_, i) => cuts.every(({ edge }) => edge !== i);
+    return [...edgesOf(water).filter(isBank), ...islands.flatMap(edgesOf)];
+  }
+
   /**
    * Describe Mallard Place's river wall and moorings.
    * @returns {{wall: number[][], pontoon: number[][], halfWidth: number, gangway: number[][], piles: object[],
@@ -533,19 +573,34 @@ WeirPool.world = (() => {
   }
 
   /**
+   * Find the room around a point among rectangles from describeRectangle.
+   * @returns {{distance: number, x: number, z: number}} Metres to the nearest, infinite if there are none, and the way off it.
+   */
+  function roomAmong(rectangles, x, z) {
+    let distance = Infinity;
+    let nearest = null;
+    for (const rectangle of rectangles) {
+      const room = distanceToRectangle(x, z, rectangle);
+      if (room < distance) [distance, nearest] = [room, rectangle];
+    }
+    return { distance, ...(nearest ? wayOffRectangle(x, z, nearest) : { x: 0, z: 0 }) };
+  }
+
+  /**
    * Find the room around a point among the moorings of the boat test reach. Their gap is too tight for the
    * metre-wide cells of the clearance field, so they are measured exactly instead of being drawn into it.
    * @returns {{distance: number, x: number, z: number}} Metres to the nearest pontoon, gangway or pile, and the way off it.
    */
-  function testReachRoom(x, z) {
-    let distance = Infinity;
-    let nearest = null;
-    for (const obstacle of TEST_REACH_OBSTACLES) {
-      const room = distanceToRectangle(x, z, obstacle);
-      if (room < distance) [distance, nearest] = [room, obstacle];
-    }
-    return { distance, ...wayOffRectangle(x, z, nearest) };
-  }
+  const testReachRoom = (x, z) => roomAmong(TEST_REACH_OBSTACLES, x, z);
+
+  /** Metres between a point and the nearest quay that stands in the water of a reach past the weir's. */
+  const quayRoom = (x, z) => roomAmong(QUAYS, x, z).distance;
+
+  /**
+   * Find the room around a point beside those quays, and whatever only the lifeboat has to keep off as well.
+   * @returns {{distance: number, x: number, z: number}} Metres to the nearest edge, and the way off it.
+   */
+  const lifeboatStopRoom = (x, z) => roomAmong(LIFEBOAT_STOPS, x, z);
 
   /** Metres between a point and the nearer of the posts outside the barge lock. */
   const lockPostRoom = (x, z) =>
@@ -673,16 +728,9 @@ WeirPool.world = (() => {
 
   /** Close the outlines of the lock pools that are open to the tide, and find the box around each. */
   function measureTidalPools() {
-    return lockPools.filter(isTidalPool).map(({ outline }) => {
-      const [xs, zs] = [0, 1].map((axis) => outline.map((corner) => corner[axis]));
-      return {
-        rim: [...outline, outline[0]],
-        minX: Math.min(...xs),
-        maxX: Math.max(...xs),
-        minZ: Math.min(...zs),
-        maxZ: Math.max(...zs),
-      };
-    });
+    return lockPools
+      .filter(isTidalPool)
+      .map(({ outline }) => ({ rim: [...outline, outline[0]], ...tiles.around(outline) }));
   }
 
   /** List the edges of the tidal river as pairs of corners, leaving out the open gates into the locks. */
@@ -921,41 +969,23 @@ WeirPool.world = (() => {
     );
   }
 
-  /** Trace a polygon or polyline onto a map canvas context. */
-  function tracePath(context, points, scale) {
-    context.beginPath();
-    for (const [x, z] of points)
-      context.lineTo((x - bounds.minX) * scale, (z - bounds.minZ) * scale);
-  }
-
-  /** Create a canvas covering the whole map at the given pixels per metre. */
-  function mapCanvas(scale) {
-    const canvas = document.createElement("canvas");
-    canvas.width = width * scale;
-    canvas.height = depth * scale;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    context.fillStyle = "#000";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    return { canvas, context };
-  }
-
   /** Draw every body of water in white, for cutting holes in the ground. */
   function createWaterMask() {
     const scale = 2;
-    const { canvas, context } = mapCanvas(scale);
+    const { canvas, context, trace } = createSheet(bounds, scale);
     context.fillStyle = context.strokeStyle = "#fff";
     for (const polygon of [tidalWater, upperWater, ...locks]) {
-      tracePath(context, polygon, scale);
+      trace(polygon);
       context.closePath();
       context.fill();
     }
-    tracePath(context, weir, scale);
+    trace(weir);
     context.lineWidth = 2;
     context.stroke();
-    tracePath(context, [SLIPWAY.top, SLIPWAY.bottom], scale);
+    trace([SLIPWAY.top, SLIPWAY.bottom]);
     context.lineWidth = SLIPWAY.width * scale;
     context.stroke();
-    tracePath(context, ferrySlipMouth(), scale);
+    trace(ferrySlipMouth());
     context.lineWidth = FERRY_SLIP.halfWidth.bottom * 2 * scale;
     context.stroke();
     return canvas;
@@ -1016,48 +1046,6 @@ WeirPool.world = (() => {
 
   const mooredBoats = placeMooredBoats();
 
-  /** One-dimensional squared distance transform (Felzenszwalb and Huttenlocher). */
-  function distancePass(values, start, stride, count, scratch) {
-    const { line, sites, edges } = scratch;
-    for (let i = 0; i < count; i++) line[i] = values[start + i * stride];
-    let last = 0;
-    sites[0] = 0;
-    edges[0] = -Infinity;
-    edges[1] = Infinity;
-    for (let q = 1; q < count; q++) {
-      let crossing;
-      do {
-        const p = sites[last];
-        crossing = (line[q] + q * q - (line[p] + p * p)) / (2 * (q - p));
-      } while (crossing <= edges[last] && --last >= 0);
-      last++;
-      sites[last] = q;
-      edges[last] = crossing;
-      edges[last + 1] = Infinity;
-    }
-    last = 0;
-    for (let q = 0; q < count; q++) {
-      while (edges[last + 1] < q) last++;
-      const offset = q - sites[last];
-      values[start + q * stride] = offset * offset + line[sites[last]];
-    }
-  }
-
-  /** Distance from every cell to the nearest cell accepted by a test. */
-  function distanceTo(test, columns, rows) {
-    const values = new Float64Array(columns * rows);
-    for (let i = 0; i < values.length; i++) values[i] = test(i) ? 0 : 1e9;
-    const size = Math.max(columns, rows) + 1;
-    const scratch = {
-      line: new Float64Array(size),
-      sites: new Int32Array(size),
-      edges: new Float64Array(size + 1),
-    };
-    for (let c = 0; c < columns; c++) distancePass(values, c, columns, rows, scratch);
-    for (let r = 0; r < rows; r++) distancePass(values, r * columns, 1, columns, scratch);
-    return values;
-  }
-
   /** Outline the tower and trestle that carry the suspension footbridge near the far bank; the near tower stands on the kerb. */
   function farBridgeSupport() {
     const [[ax, az], [bx, bz]] = toPoints(MAP_DATA.suspensionBridge);
@@ -1077,14 +1065,46 @@ WeirPool.world = (() => {
     ];
   }
 
-  /** Build a signed field: metres of open water around each cell, negative on land. */
-  function createClearanceField() {
-    const { canvas, context } = mapCanvas(1);
-    context.fillStyle = "#fff";
-    for (const reach of [tidalWater, downstreamWater]) {
-      tracePath(context, reach, 1);
+  /** Fill outlines on a sheet for measuring clearance: with white for water or black for what stands in it. */
+  function fillOutlines({ context, trace }, outlines, color) {
+    context.fillStyle = color;
+    for (const outline of outlines) {
+      trace(outline);
       context.fill();
     }
+  }
+
+  /** Draw the water of the weir's reach, apart from its locks. */
+  const drawWeirWater = (sheet) => fillOutlines(sheet, [tidalWater, downstreamWater], "#fff");
+
+  /** Draw all the tidal water there is, with the islands of the reaches further down. */
+  function drawAllWater(sheet) {
+    drawWeirWater(sheet);
+    fillOutlines(sheet, [...lowerReaches.map(({ map }) => map.water), beyondWater], "#fff");
+    fillOutlines(sheet, lowerIslands, "#000");
+  }
+
+  /** Draw the tidal water as it would be if some reaches were all there are past the weir's. */
+  function drawWaterAsIf(shownReaches, sheet) {
+    const maps = [
+      ...shownReaches.map(({ map }) => map),
+      shownReaches[shownReaches.length - 1].map.stub,
+    ];
+    drawWeirWater(sheet);
+    fillOutlines(
+      sheet,
+      maps.map(({ water }) => water),
+      "#fff",
+    );
+    fillOutlines(
+      sheet,
+      maps.flatMap(({ islands }) => islands),
+      "#000",
+    );
+  }
+
+  /** Draw whatever stands in the way of a boat in the weir's reach. */
+  function drawWeirObstacles({ context, trace, square }) {
     context.strokeStyle = "#000";
     context.lineWidth = 2.4;
     for (const pier of [
@@ -1093,7 +1113,7 @@ WeirPool.world = (() => {
       MALLARD_PLACE.pontoon,
       MALLARD_PLACE.gangway,
     ]) {
-      tracePath(context, pier, 1);
+      trace(pier);
       context.stroke();
     }
     for (const sloping of [
@@ -1101,53 +1121,105 @@ WeirPool.world = (() => {
       BOATHOUSE_GANGWAY.foot,
       ISLAND_GANGWAY.foot,
     ]) {
-      tracePath(context, sloping, 1);
+      trace(sloping);
       context.stroke();
     }
     context.fillStyle = "#000";
-    for (const [x, z] of [ISLAND_GANGWAY.gate, ISLAND_GANGWAY.pile])
-      context.fillRect(x - bounds.minX - 0.8, z - bounds.minZ - 0.8, 1.6, 1.6);
+    for (const place of [ISLAND_GANGWAY.gate, ISLAND_GANGWAY.pile]) square(place, 0.8);
     for (const boat of mooredBoats) {
       const dx = (Math.sin(boat.angle) * boat.length) / 2;
       const dz = (Math.cos(boat.angle) * boat.length) / 2;
-      tracePath(
-        context,
-        [
-          [boat.x - dx, boat.z - dz],
-          [boat.x + dx, boat.z + dz],
-        ],
-        1,
-      );
+      trace([
+        [boat.x - dx, boat.z - dz],
+        [boat.x + dx, boat.z + dz],
+      ]);
       context.stroke();
     }
     context.lineWidth = LOCK_ISLAND_BANK.timbersOut * 2 + LOCK_ISLAND_BANK.timberWidth;
-    tracePath(context, LOCK_ISLAND_BANK.edge, 1);
+    trace(LOCK_ISLAND_BANK.edge);
     context.stroke();
     context.lineWidth = 7;
-    tracePath(context, weir, 1);
+    trace(weir);
     context.stroke();
     context.lineWidth = 4.6;
-    tracePath(context, farBridgeSupport(), 1);
+    trace(farBridgeSupport());
     context.stroke();
     context.fillStyle = "#000";
-    tracePath(context, rollerOutline(ROLLERS.awashFrom, 0), 1);
+    trace(rollerOutline(ROLLERS.awashFrom, 0));
     context.fill();
     context.strokeStyle = "#fff";
     context.lineWidth = FERRY_SLIP.halfWidth.bottom * 2 - 1;
-    tracePath(context, ferrySlipMouth(), 1);
+    trace(ferrySlipMouth());
     context.stroke();
-
-    const { width: columns, height: rows } = canvas;
-    const pixels = context.getImageData(0, 0, columns, rows).data;
-    const toLand = distanceTo((i) => pixels[i * 4] < 128, columns, rows);
-    const toWater = distanceTo((i) => pixels[i * 4] >= 128, columns, rows);
-    const values = new Float32Array(columns * rows);
-    for (let i = 0; i < values.length; i++)
-      values[i] = Math.sqrt(toLand[i]) - Math.sqrt(toWater[i]);
-    return { values, columns, rows };
   }
 
-  const field = createClearanceField();
+  /** Draw whatever stands in the way of a boat in every reach: mapped piers, and anything else that a reach describes. */
+  function drawAllObstacles(sheet, shownReaches = lowerReaches) {
+    const { context, trace } = sheet;
+    drawWeirObstacles(sheet);
+    for (const { map, drawObstacles } of shownReaches) {
+      context.strokeStyle = context.fillStyle = "#000";
+      context.lineWidth = 2.4;
+      for (const pier of map.piers) {
+        trace(pier);
+        if (pier.length > 3 && isSamePlace(pier[0], pier[pier.length - 1])) context.fill();
+        context.stroke();
+      }
+      drawObstacles?.(sheet);
+    }
+  }
+
+  /** Describe the water of the weir's reach by the next one down, if there is one, for correcting its clearance there. */
+  function describeWeirJoin() {
+    const [next] = lowerReaches;
+    if (!next) return undefined;
+    const { points } = next.map.cuts.find(({ direction }) => direction === "upstream");
+    const { minX, maxX } = tiles.grow(tiles.around(points), JOIN_REACH);
+    return {
+      area: {
+        minX: Math.floor(minX),
+        maxX: Math.ceil(maxX),
+        minZ: bounds.minZ,
+        maxZ: bounds.minZ + JOIN_REACH,
+      },
+      drawWater: drawAllWater,
+      drawObstacles: drawAllObstacles,
+    };
+  }
+
+  /**
+   * Describe the reaches for measuring their clearance. The weir's is measured without its neighbours, so that nothing added
+   * further down can change it, but for its water by the next reach, and keeps every tile. Everywhere south of its downstream
+   * edge is its own.
+   */
+  const listMeasuredReaches = () => [
+    {
+      id: "weir",
+      area: bounds,
+      answersFor: { minX: -Infinity, maxX: Infinity, minZ: bounds.minZ, maxZ: Infinity },
+      tiles: tiles.covering(bounds),
+      drawWater: drawWeirWater,
+      drawObstacles: drawWeirObstacles,
+      join: describeWeirJoin(),
+    },
+    ...lowerReaches.map((reach) => ({
+      id: reach.id,
+      area: tiles.grow(reach.bounds, APRON),
+      answersFor: reach.bounds,
+      tiles: tiles.neededIn(reach.bounds, { waters: tidalWaters }),
+      drawWater: drawAllWater,
+      drawObstacles: drawAllObstacles,
+    })),
+  ];
+
+  const clearanceField = WeirPool.clearanceField.create(listMeasuredReaches());
+  /** Rough clearance for places without a tile. With only the weir's reach there are none short of its downstream edge. */
+  const clearanceInland = lowerReaches.length
+    ? measureCoarsely(
+        [bounds, ...lowerReaches.map((reach) => reach.bounds), beyondArea],
+        drawAllWater,
+      )
+    : null;
 
   /** Convert degrees of latitude and longitude to a map position. */
   function fromLatLon(lat, lon) {
@@ -1161,36 +1233,103 @@ WeirPool.world = (() => {
     return { lat: originLat - z / metresPerLat, lon: originLon + x / metresPerLon };
   }
 
-  /** Test whether a point lies within the modelled area. */
-  const isOnMap = (x, z) =>
-    x > bounds.minX && x < bounds.maxX && z > bounds.minZ && z < bounds.maxZ;
+  /** Find the length and directions of the line that the lifeboat may not pass, given from the left bank to the right. */
+  function describeLimit([[ax, az], [bx, bz]]) {
+    const length = Math.hypot(bx - ax, bz - az);
+    const along = { x: (bx - ax) / length, z: (bz - az) / length };
+    return { start: { x: ax, z: az }, length, along, upstream: { x: -along.z, z: along.x } };
+  }
+
+  /**
+   * Measure how far a point is short of the line that the lifeboat may not pass. The line only counts near its own stretch
+   * of the river, which may double back past it further up.
+   * @returns {number} Metres short of the line, negative past it; infinite where the line does not count.
+   */
+  function limitRoom(x, z) {
+    const { start, length, along, upstream } = LIMIT_LINE;
+    const [dx, dz] = [x - start.x, z - start.z];
+    const room = dx * upstream.x + dz * upstream.z;
+    if (Math.abs(room) > LIMIT_COUNTS_WITHIN) return Infinity;
+    const across = dx * along.x + dz * along.z;
+    const beside = Math.max(-across, across - length, 0);
+    return Math.hypot(room, beside) > LIMIT_COUNTS_WITHIN ? Infinity : room;
+  }
+
+  /** Test whether a point lies in one of the reaches, and short of the line that the lifeboat may not pass. */
+  const isOnMap = (x, z) => reaches.at(x, z) !== undefined && limitRoom(x, z) > 0;
+
+  /** Tell whether a point is in the river past the last reach, or near it. */
+  const isByBeyondWater = (x, z) =>
+    x > beyondArea.minX && x < beyondArea.maxX && z > beyondArea.minZ && z < beyondArea.maxZ;
+
+  /** Square of the distance from a point to a stretch of bank, in metres. */
+  function squareToBank(x, z, [[ax, az], [bx, bz]]) {
+    const [dx, dz] = [bx - ax, bz - az];
+    const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+    return (x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2;
+  }
+
+  /**
+   * List the stretches of bank past the last reach that may be the nearest to a point, out of all of them, which are too many to
+   * search each time. They are found once for each square of the map that is asked about.
+   */
+  function banksNear(x, z) {
+    const [column, row] = [Math.floor(x / BANK_SQUARE), Math.floor(z / BANK_SQUARE)];
+    const square = `${column},${row}`;
+    if (!banksBySquare.has(square)) {
+      const middle = [(column + 0.5) * BANK_SQUARE, (row + 0.5) * BANK_SQUARE];
+      const distances = lowerBanks.map((bank) => Math.sqrt(squareToBank(...middle, bank)));
+      const furthest = Math.min(...distances) + BANK_SQUARE * Math.SQRT2 + 1;
+      banksBySquare.set(
+        square,
+        lowerBanks.filter((_, i) => distances[i] <= furthest),
+      );
+    }
+    return banksBySquare.get(square);
+  }
 
   /** Metres of water around a point past the downstream edge of the modelled area; negative on land. */
   function clearanceBeyond(x, z) {
     let nearest = Infinity;
-    for (const [[ax, az], [bx, bz]] of lowerBanks) {
-      const [dx, dz] = [bx - ax, bz - az];
-      const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
-      nearest = Math.min(nearest, (x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2);
-    }
-    return Math.sqrt(nearest) * (pointInPolygon(x, z, beyondWater) ? 1 : -1);
+    for (const bank of banksNear(x, z)) nearest = Math.min(nearest, squareToBank(x, z, bank));
+    const isAfloat =
+      pointInPolygon(x, z, beyondWater) &&
+      !lowerIslands.some((island) => pointInPolygon(x, z, island));
+    return Math.sqrt(nearest) * (isAfloat ? 1 : -1);
   }
 
   /** Metres of open tidal water around a point; negative on land or inside an obstacle. */
   function clearance(x, z) {
-    if (z < bounds.minZ) return clearanceBeyond(x, z);
-    const u = clamp(x - bounds.minX - 0.5, 0, field.columns - 1.001);
-    const v = clamp(z - bounds.minZ - 0.5, 0, field.rows - 1.001);
-    const c = Math.floor(u);
-    const r = Math.floor(v);
-    const i = r * field.columns + c;
-    const top = lerp(field.values[i], field.values[i + 1], u - c);
-    const bottom = lerp(
-      field.values[i + field.columns],
-      field.values[i + field.columns + 1],
-      u - c,
-    );
-    return lerp(top, bottom, v - r);
+    const room = clearanceField.at(x, z);
+    if (room !== undefined) return room;
+    return clearanceInland && !isByBeyondWater(x, z)
+      ? clearanceInland(x, z)
+      : clearanceBeyond(x, z);
+  }
+
+  /**
+   * Find the clearance about a reach as it would be were the reach the last one. Where plants grow goes by this, so that those of a
+   * reach stay as they are when another is added past it. It is only worked out near the next reach, as the rest is the same.
+   * @param {string} id The reach's name.
+   * @returns {(x: number, z: number) => number} As clearance, for positions in the reach.
+   */
+  function clearanceAsLast(id) {
+    const place = lowerReaches.findIndex((each) => each.id === id);
+    const [reach, next] = lowerReaches.slice(place);
+    if (!next) return clearance;
+    const shownReaches = lowerReaches.slice(0, place + 1);
+    const nearNext = tiles.overlapOf(reach.bounds, tiles.grow(next.bounds, tiles.SIZE));
+    const { at } = WeirPool.clearanceField.create([
+      {
+        id,
+        area: tiles.grow(nearNext, APRON),
+        answersFor: nearNext,
+        tiles: tiles.covering(nearNext),
+        drawWater: (sheet) => drawWaterAsIf(shownReaches, sheet),
+        drawObstacles: (sheet) => drawAllObstacles(sheet, shownReaches),
+      },
+    ]);
+    return (x, z) => at(x, z) ?? clearance(x, z);
   }
 
   /** Unit direction in which open water clearance increases fastest. */
@@ -1215,7 +1354,7 @@ WeirPool.world = (() => {
   /**
    * Describe the turbulence the weir causes at a point.
    * @returns {{foam: number, chop: number, flowX: number, flowZ: number}} White water amount,
-   *   wave height multiplier and surface current in metres per second.
+   *   wave height multiplier and the surface current of the weir's jets in metres per second, all at the usual flow.
    */
   function turbulence(x, z) {
     const { distance, along, dirX, dirZ } = closestOnPolyline(x, z, weir);
@@ -1224,12 +1363,11 @@ WeirPool.world = (() => {
     const reach = 5 + strength * (7 + 17 * streaks);
     const foam = strength * Math.exp(-((distance / reach) ** 1.5)) * 1.25;
     const near = Math.exp(-distance / 34);
-    const pastBend = smoothstep(DOWNSTREAM_SEAM, DOWNSTREAM_SEAM - 80, z);
     return {
       foam: clamp(foam, 0, 1),
       chop: 1 + near * 3.6 * (0.45 + strength * 0.55),
-      flowX: lerp(lerp(-0.42, -0.17, pastBend), -dirZ * 2.6 * (0.4 + strength), near),
-      flowZ: lerp(lerp(-0.2, -0.43, pastBend), dirX * 2.6 * (0.4 + strength), near),
+      flowX: -dirZ * 2.6 * (0.4 + strength) * near,
+      flowZ: dirX * 2.6 * (0.4 + strength) * near,
     };
   }
 
@@ -1273,14 +1411,12 @@ WeirPool.world = (() => {
     BOATHOUSE_GANGWAY,
     ISLAND_GANGWAY,
     WAVES,
-    bounds,
-    width,
-    depth,
     tidalWater,
     downstreamWater,
     beyondWater,
+    beyondCut,
+    tidalWaters,
     DOWNSTREAM_SEAM,
-    DOWNSTREAM_LIMIT,
     MALLARD_PLACE,
     isMallardWall,
     isGardenWall,
@@ -1303,7 +1439,7 @@ WeirPool.world = (() => {
     piers,
     downstreamPiers,
     mooredBoats,
-    field,
+    takeRaster: clearanceField.takeRaster,
     turbulenceField,
     createWaterMask,
     slipwayPosition,
@@ -1313,6 +1449,8 @@ WeirPool.world = (() => {
     isLockIslandBank,
     isTestReachWall,
     testReachRoom,
+    quayRoom,
+    lifeboatStopRoom,
     LOCK_ENTRANCE,
     isLockEntranceWall,
     LOCK_POSTS,
@@ -1324,7 +1462,11 @@ WeirPool.world = (() => {
     fromLatLon,
     toLatLon,
     isOnMap,
+    limitRoom,
+    /** The unit direction back upstream from the line that the lifeboat may not pass. */
+    wayOffLimit: LIMIT_LINE.upstream,
     clearance,
+    clearanceAsLast,
     clearanceDirection,
     turbulence,
     waveHeight,

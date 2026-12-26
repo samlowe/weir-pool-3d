@@ -6,7 +6,7 @@
  * @param {object} [launch] The launch from the slipway, from createLaunch, which carries and then guides the boat.
  */
 WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
-  const { world, util, lockContact, footbridgeBeach } = WeirPool;
+  const { world, util, lockContact, footbridgeBeach, riverFlow } = WeirPool;
   const { clamp, lerp, smoothstep, wrapAngle } = util;
 
   const TOP_SPEED = 12.86;
@@ -17,6 +17,9 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
   const HULL_RADIUS = 1.7;
   const HULL_HALF_BEAM = 1.03;
   const HULL_REACHES = [1.9, 0, -1.7];
+  /** How quickly the water takes hold of the hull sideways and, with the engine idling, along its length, per second. */
+  const SIDE_DRAG = 3.1;
+  const IDLE_DRAG = 0.42;
   const MAX_PUSH = 0.25;
   /** Share of its closing speed that the hull bounces back from a bank with, and how fast the shallows off a beach soak it up, per second. */
   const BOUNCE = 0.35;
@@ -104,6 +107,10 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
   }
 
   const route = createRoute();
+  /**
+   * The boat's state. Its velocity is over the ground, its speed is through the water ahead, and its headway is over the ground ahead. The current
+   * is that of the water around it, also over the ground. Speeds are in m/s.
+   */
   const boat = {
     x: 0,
     y: 0,
@@ -117,7 +124,10 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
     yawRate: 0,
     pitchRate: 0,
     rollRate: 0,
+    currentX: 0,
+    currentZ: 0,
     speed: 0,
+    headway: 0,
     slide: 0,
     throttle: 0,
     steering: 0,
@@ -144,7 +154,10 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
       yawRate: 0,
       pitchRate: 0,
       rollRate: 0,
+      currentX: 0,
+      currentZ: 0,
       speed,
+      headway: speed,
       slide: 0,
       throttle: 0,
       steering: 0,
@@ -207,8 +220,14 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
     };
   }
 
+  /** Distance from the quays, and from what others can land on but the lifeboat cannot, and the way off them. */
+  function lifeboatStopRoom(x, z) {
+    const { distance, ...wayOff } = world.lifeboatStopRoom(x, z);
+    return { distance, away: () => wayOff };
+  }
+
   /**
-   * Open water around a point of the river, counting the slipway, the boat test moorings and the downstream end of the
+   * Open water around a point of the river, counting the slipways, the boat test moorings and the downstream end of the
    * playable reach as banks. The banks give way towards the locks by the relief, whose walls are then measured separately, and
    * the slipway by its own give.
    */
@@ -218,9 +237,10 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
         distance: world.clearance(x, z) + relief,
         away: () => world.clearanceDirection(x, z),
       },
-      { distance: z - world.DOWNSTREAM_LIMIT, away: () => ({ x: 0, z: 1 }) },
+      { distance: world.limitRoom(x, z), away: () => world.wayOffLimit },
       slipwayRoom(x, z, slipGive),
       testReachRoom(x, z),
+      lifeboatStopRoom(x, z),
     ].reduce((nearest, bank) => (bank.distance < nearest.distance ? bank : nearest));
   }
 
@@ -254,14 +274,17 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
     lockContact.gapAt(pose) > 0 &&
     HULL_REACHES.every((reach) => hullOverlap(pose, reach).overlap <= 0);
 
-  /** Search outwards in metre-wide rings for the nearest position with room for the hull, if there is one close enough. */
+  /**
+   * Search outwards in metre-wide rings for the nearest position with room for the hull, if there is one close enough. Water that is
+   * shut in does not count, as the boat could never leave it.
+   */
   function nearestAfloat({ x, z, heading }) {
     for (let radius = 0; radius <= MAX_PLACING_SHIFT; radius++) {
       const count = Math.max(1, Math.ceil(radius * Math.PI * 2));
       for (let i = 0; i < count; i++) {
         const angle = (i / count) * Math.PI * 2;
         const pose = { x: x + Math.sin(angle) * radius, z: z + Math.cos(angle) * radius, heading };
-        if (isAfloat(pose)) return pose;
+        if (isAfloat(pose) && !WeirPool.isShutIn(pose, roomAt)) return pose;
       }
     }
     return null;
@@ -374,7 +397,7 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
 
   /** Bob, trim and bank the hull on its springs in response to waves, speed and turning. */
   function ride(dt) {
-    const chop = world.turbulence(boat.x, boat.z).chop;
+    const chop = riverFlow.chopAt(boat.x, boat.z);
     const forward = [Math.sin(boat.heading), Math.cos(boat.heading)];
     const heightAt = (ahead, side) =>
       world.waveHeight(
@@ -429,6 +452,27 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
       );
   }
 
+  /**
+   * Feel the river along the hull. Where it runs harder at one end than the other, as when coming out from behind a
+   * pontoon, it swings the boat round.
+   * @returns {{ahead: number, aside: number, swing: number}} The speed of the water in m/s, the way the boat faces and to
+   *   port, and the turn that it gives the hull in radians a second.
+   */
+  function feelCurrent() {
+    const [sin, cos] = [Math.sin(boat.heading), Math.cos(boat.heading)];
+    const [bow, middle, stern] = HULL_REACHES.map((reach) =>
+      riverFlow.currentAt(...pointOnHull(reach)),
+    );
+    boat.currentX = (bow.x + middle.x + stern.x) / 3;
+    boat.currentZ = (bow.z + middle.z + stern.z) / 3;
+    const [bowReach, , sternReach] = HULL_REACHES;
+    return {
+      ahead: boat.currentX * sin + boat.currentZ * cos,
+      aside: boat.currentX * cos - boat.currentZ * sin,
+      swing: ((bow.x - stern.x) * cos - (bow.z - stern.z) * sin) / (bowReach - sternReach),
+    };
+  }
+
   /** Advance the boat by one small step with the given throttle and steering, which do nothing while the trailer carries it. */
   function step(controls, dt) {
     const before = currentPose();
@@ -445,33 +489,35 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
     const cos = Math.cos(boat.heading);
     let surge = boat.velocityX * sin + boat.velocityZ * cos;
     let sway = boat.velocityX * cos - boat.velocityZ * sin;
+    const current = feelCurrent();
     const push =
       boat.throttle > 0 ? boat.throttle * THRUST : boat.throttle * THRUST * REVERSE_THRUST;
+    const past = surge - current.ahead;
     const drag =
-      (THRUST / TOP_SPEED ** 2) * surge * Math.abs(surge) +
-      (1 - Math.abs(boat.throttle)) * surge * 0.42;
+      (THRUST / TOP_SPEED ** 2) * past * Math.abs(past) +
+      (1 - Math.abs(boat.throttle)) * past * IDLE_DRAG;
     surge += (push - drag) * dt;
-    sway -= sway * 3.1 * dt;
+    sway -= (sway - current.aside) * SIDE_DRAG * dt;
     boat.velocityX = surge * sin + sway * cos;
     boat.velocityZ = surge * cos - sway * sin;
 
-    const grip = clamp(surge / 4.5, -1, 1);
+    boat.speed = surge - current.ahead;
+    boat.headway = surge;
+    boat.slide = clamp(Math.abs(sway - current.aside) / 4, 0, 1);
+
+    const grip = clamp(boat.speed / 4.5, -1, 1);
     const jet =
       (boat.throttle * 0.25 + (1 - Math.abs(boat.throttle)) * IDLE_STEERING) * (1 - Math.abs(grip));
     boat.yawRate = THREE.MathUtils.damp(
       boat.yawRate,
-      boat.steering * TURN_RATE * (grip + jet),
+      boat.steering * TURN_RATE * (grip + jet) + current.swing,
       5,
       dt,
     );
     boat.heading = wrapAngle(boat.heading + boat.yawRate * dt);
 
-    const current = world.turbulence(boat.x, boat.z);
-    const drift = lockContact.isInside(boat.x, boat.z) ? 0 : 0.25;
-    boat.x += (boat.velocityX + current.flowX * drift) * dt;
-    boat.z += (boat.velocityZ + current.flowZ * drift) * dt;
-    boat.speed = surge;
-    boat.slide = clamp(Math.abs(sway) / 4, 0, 1);
+    boat.x += boat.velocityX * dt;
+    boat.z += boat.velocityZ * dt;
     touch(before, dt);
     ride(dt);
   }
@@ -529,6 +575,7 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
     rejoinRoute: () => autopilot.join(nearestRouteIndex()),
     reset,
     autopilotStatus: autopilot.status,
-    knots: () => Math.abs(boat.speed) * KNOTS_PER_MS,
+    /** Speed over the ground in knots, as a satellite plotter shows it. */
+    knots: () => Math.hypot(boat.velocityX, boat.velocityZ) * KNOTS_PER_MS,
   };
 };

@@ -128,6 +128,20 @@
           <path class="when-off" d="m15.5 9.5 5 5m0-5-5 5" />
         </svg>
       </button>
+      <button
+        id="flow"
+        class="icon"
+        type="button"
+        aria-label="River flow"
+        aria-expanded="false"
+        aria-controls="flow-panel"
+        title="River flow (F)"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 6h15m-3.5-3.5L18 6l-3.5 3.5" />
+          <path d="M3 14c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 19.5c2-2 4-2 6 0s4 2 6 0 4-2 6 0" />
+        </svg>
+      </button>
       <button id="hide" class="icon" type="button" aria-label="Hide panels" title="Hide panels (H)">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M6 6l12 12M18 6 6 18" />
@@ -146,11 +160,21 @@
           <path d="M8 9a4 4 0 1 1 5.8 3.6c-1.2.6-1.8 1.3-1.8 2.6v.3M12 19.2v.1" />
         </svg>
       </button>
+      <div id="flow-panel" hidden>
+        <input
+          id="cumecs"
+          type="range"
+          min="0"
+          step="1"
+          aria-label="River flow in cubic metres a second"
+        />
+        <output id="flow-reading" for="cumecs"></output>
+      </div>
       <p id="keys" hidden>
         <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows drive · <kbd>C</kbd> next view ·
         <kbd>1</kbd>–<kbd>0</kbd> <kbd>-</kbd> <kbd>=</kbd> pick a view · <kbd>P</kbd> autopilot ·
-        <kbd>R</kbd> reset · <kbd>M</kbd> sound · <kbd>Space</kbd> pause · <kbd>H</kbd> hide panels
-        · <kbd>?</kbd> hide this
+        <kbd>R</kbd> reset · <kbd>F</kbd> river flow · <kbd>M</kbd> sound · <kbd>Space</kbd> pause ·
+        <kbd>H</kbd> hide panels · <kbd>?</kbd> hide this
       </p>
     </nav>
 
@@ -193,15 +217,36 @@
     <script src="vendor/three.min.js"></script>
     <script src="src/map-data.js"></script>
     <script src="src/util.js"></script>
+    <script src="src/tiles.js"></script>
+    <script src="src/map-data/radnor.js"></script>
+    <script src="src/map-data/eel-pie.js"></script>
+    <script src="src/map-data/ham-house.js"></script>
+    <script src="src/map-data/petersham.js"></script>
+    <script src="src/houseboats.js"></script>
+    <script src="src/sailing-dinghies.js"></script>
+    <script src="src/moorings.js"></script>
+    <script src="src/radnor-moorings.js"></script>
+    <script src="src/eel-pie-moorings.js"></script>
+    <script src="src/eel-pie-riverside-moorings.js"></script>
+    <script src="src/ham-house-moorings.js"></script>
+    <script src="src/petersham-moorings.js"></script>
+    <script src="src/reaches.js"></script>
+    <script src="src/tiled-field.js"></script>
+    <script src="src/clearance-field.js"></script>
     <script src="src/people.js"></script>
     <script src="src/jointed-figures.js"></script>
     <script src="src/world.js"></script>
+    <script src="src/reach-flow.js"></script>
+    <script src="src/river-flow.js"></script>
     <script src="src/footbridge-beach.js"></script>
     <script src="src/conditions.js"></script>
     <script src="src/sky.js"></script>
+    <script src="src/water-field.js"></script>
     <script src="src/water.js"></script>
     <script src="src/spray.js"></script>
     <script src="src/lifeboat.js"></script>
+    <script src="src/ordinary-buildings.js"></script>
+    <script src="src/cruisers.js"></script>
     <script src="src/structures.js"></script>
     <script src="src/footbridge-people.js"></script>
     <script src="src/launch.js"></script>
@@ -220,15 +265,63 @@
     <script src="src/strawberry-vale.js"></script>
     <script src="src/mallard-place.js"></script>
     <script src="src/pontoon-watcher.js"></script>
+    <script src="src/lock-gates.js"></script>
     <script src="src/lock-islands.js"></script>
     <script src="src/lock-keepers.js"></script>
     <script src="src/lock-chambers.js"></script>
     <script src="src/lock-entrance.js"></script>
     <script src="src/lock-people.js"></script>
     <script src="src/obelisk.js"></script>
+    <script src="src/ground.js"></script>
+    <script src="src/banks.js"></script>
+    <script src="src/planting.js"></script>
+    <script src="src/layered-scenery.js"></script>
+    <script src="src/plant-batches.js"></script>
+    <script src="src/reach-scenery.js"></script>
+    <script src="src/shaped-banks.js"></script>
+    <script src="src/radnor-school.js"></script>
+    <script src="src/radnor-school-grounds.js"></script>
+    <script src="src/radnor-villa.js"></script>
+    <script src="src/radnor-cross-deep.js"></script>
+    <script src="src/radnor-cross-deep-waterside.js"></script>
+    <script src="src/radnor-landmarks.js"></script>
+    <script src="src/mariners-entrance.js"></script>
+    <script src="src/swan-island-yard.js"></script>
+    <script src="src/radnor-gardens-bank.js"></script>
+    <script src="src/radnor.js"></script>
+    <script src="src/eel-pie-boathouses.js"></script>
+    <script src="src/eel-pie-clubs.js"></script>
+    <script src="src/eel-pie-pubs.js"></script>
+    <script src="src/eel-pie-wharf.js"></script>
+    <script src="src/eel-pie-ham-side.js"></script>
+    <script src="src/eel-pie-slipway.js"></script>
+    <script src="src/eel-pie-greenery.js"></script>
+    <script src="src/eel-pie-embankment.js"></script>
+    <script src="src/eel-pie-riverside.js"></script>
+    <script src="src/eel-pie-landmarks.js"></script>
+    <script src="src/eel-pie.js"></script>
+    <script src="src/ham-house-front.js"></script>
+    <script src="src/ham-house-estate.js"></script>
+    <script src="src/ham-house-villa.js"></script>
+    <script src="src/ham-house-octagon.js"></script>
+    <script src="src/ham-house-boathouse.js"></script>
+    <script src="src/ham-house-marble-hill.js"></script>
+    <script src="src/ham-house-slip.js"></script>
+    <script src="src/ham-house-ice-cream-van.js"></script>
+    <script src="src/ham-house-bank.js"></script>
+    <script src="src/ham-house-ferry-steps.js"></script>
+    <script src="src/ham-house-car-park.js"></script>
+    <script src="src/ham-house-gardens-bank.js"></script>
+    <script src="src/ham-house.js"></script>
+    <script src="src/river-lane-bank.js"></script>
+    <script src="src/river-lane.js"></script>
+    <script src="src/petersham-coffee.js"></script>
+    <script src="src/petersham.js"></script>
     <script src="src/landscape.js"></script>
     <script src="src/yarmouth-belle.js"></script>
     <script src="src/rowing-boats.js"></script>
+    <script src="src/hammertons-ferry.js"></script>
+    <script src="src/kayaks.js"></script>
     <script src="src/paddleboarders.js"></script>
     <script src="src/hulls.js"></script>
     <script src="src/lock-contact.js"></script>

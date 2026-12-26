@@ -12,12 +12,13 @@ Sizes are rough and relative.
 | 6 | Place labels | Small to medium | Idea, can share its places with 1 |
 | 7 | Other river users and wildlife | Large | Built |
 | 8 | Time of day and weather | Medium to large | First version built; rain and night to come |
-| 9 | Tide and river flow | Large | Idea |
+| 9 | Tide and river flow | Large | River flow built; tide to come |
 | 10 | Smoke tests | Small to medium | Idea |
 | 11 | Performance check | Small to medium | Idea |
 | 12 | Rescue mission | Large | Parked |
 | 13 | Time trial | Medium | Parked |
 | 14 | Boat handling exercises | Medium | Parked |
+| 15 | Extend downstream to Ham House | Very large | Planned: [tiled world](tiled-world.md) |
 
 ## 1. Place the boat at a location
 
