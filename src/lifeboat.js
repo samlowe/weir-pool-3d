@@ -1017,6 +1017,7 @@ WeirPool.createLifeboat = () => {
         3,
       ),
     );
+    WeirPool.util.keepShape(geometry);
     const cloth = addMesh(geometry, matte);
     cloth.position.set(-0.546, 1.82, -1.83);
     cloth.rotation.y = -Math.PI / 2;

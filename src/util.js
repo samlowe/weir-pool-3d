@@ -158,6 +158,30 @@ WeirPool.util = (() => {
     return texture;
   }
 
+  /** Let go of an attribute's array. Suits onUpload, which calls it on the attribute. */
+  function dropArray() {
+    this.array = null;
+  }
+
+  /** Mark an indexed geometry's shape as changing while the game runs, so that releaseGeometry leaves alone all that its normals need. */
+  function keepShape({ index, attributes: { position, normal } }) {
+    for (const attribute of [index, position, normal]) attribute.setUsage(THREE.DynamicDrawUsage);
+  }
+
+  /**
+   * Free the arrays of a mesh's geometry once Three.js has uploaded them to the graphics card, except any marked as dynamic. The
+   * geometry cannot be read, changed, cloned or measured after that, so its bounding sphere is worked out first.
+   * @param {THREE.Object3D} mesh A mesh or points. Skinned meshes with no bounding sphere yet are left alone, as they are measured
+   *   from their positions when first drawn.
+   */
+  function releaseGeometry(mesh) {
+    const { geometry } = mesh;
+    if (mesh.isSkinnedMesh && !mesh.boundingSphere) return;
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+    for (const attribute of [...Object.values(geometry.attributes), geometry.index])
+      if (attribute?.usage === THREE.StaticDrawUsage) attribute.onUpload(dropArray);
+  }
+
   /** Draw onto a new canvas and wrap it as a colour texture. */
   function canvasTexture(width, height, draw, { repeat = false, color = true } = {}) {
     const canvas = document.createElement("canvas");
@@ -348,6 +372,8 @@ WeirPool.util = (() => {
     distanceToPolyline,
     walkPolyline,
     releaseAfterUpload,
+    releaseGeometry,
+    keepShape,
     canvasTexture,
     mergeParts,
     lightBothSides,

@@ -4,9 +4,13 @@
  * layers of one, and what else tells their materials apart is kept with each corner.
  */
 WeirPool.layeredScenery = (() => {
-  /** What each corner is given besides the usual: roughness, metalness, brightness of the sky's light and whether it takes shadows. */
-  const FINISH_CHANNELS = 4;
+  /**
+   * What each corner is given, and how many numbers of it are collected. Besides the usual, finish is its roughness, metalness, brightness of
+   * the sky's light and whether it takes shadows; and layer is the layer of the texture that it shows, and whether from in front only.
+   */
   const ATTRIBUTE_SIZES = { position: 3, normal: 3, uv: 2, color: 3, finish: 4, layer: 2 };
+  /** The most layers that the last byte of a tint has room for, beside a bit for whether the corner is seen from in front only. */
+  const MOST_LAYERS = 128;
 
   /** Replace some text in a shader, which must be there. */
   function swap(source, from, to) {
@@ -17,16 +21,22 @@ WeirPool.layeredScenery = (() => {
   /** Change a standard material's shaders so that each corner says which layer of the texture it shows, and has its own finish. */
   function readLayers(shader) {
     const chunk = (name) => `#include <${name}>`;
+    const vertexShader = swap(
+      shader.vertexShader,
+      chunk("color_vertex"),
+      "vColor = tint.rgb * tint.rgb;",
+    );
     shader.vertexShader = swap(
       `attribute vec4 finish;
-      attribute vec2 layer;
+      attribute vec4 tint; // square roots of the colour, and the layer
       varying vec4 vFinish;
       varying vec4 vLayer;
-      ${shader.vertexShader}`,
+      ${vertexShader}`,
       chunk("begin_vertex"),
       `${chunk("begin_vertex")}
       vFinish = finish;
-      vLayer = vec4(uv, layer);`,
+      float layerCode = floor(tint.w * 255.0 + 0.5);
+      vLayer = vec4(uv, floor(layerCode / 2.0), mod(layerCode, 2.0));`,
     );
     const changes = {
       map_fragment: `if (vLayer.w > 0.5 && !gl_FrontFacing) discard;
@@ -146,20 +156,41 @@ WeirPool.layeredScenery = (() => {
     }
   }
 
+  /** Pack normals into bytes, with an unused fourth for each, as graphics cards are quickest with groups of four. */
+  function packNormals(normals) {
+    const packed = new Int8Array((normals.length / 3) * 4);
+    for (let from = 0, to = 0; from < normals.length; from += 3, to += 4)
+      for (let k = 0; k < 3; k++) packed[to + k] = Math.round(normals[from + k] * 127);
+    return new THREE.BufferAttribute(packed, 4, true);
+  }
+
+  /** Pack colours and layers into four bytes a corner. Square roots of the colours are kept, as dark ones would show steps otherwise. */
+  function packTints(colors, layers) {
+    const packed = new Uint8ClampedArray((colors.length / 3) * 4);
+    for (let corner = 0; corner < packed.length / 4; corner++) {
+      for (let k = 0; k < 3; k++)
+        packed[corner * 4 + k] = Math.round(Math.sqrt(colors[corner * 3 + k]) * 255);
+      packed[corner * 4 + 3] = layers[corner * 2] * 2 + layers[corner * 2 + 1];
+    }
+    return new THREE.BufferAttribute(new Uint8Array(packed.buffer), 4, true);
+  }
+
+  /** Pack finishes into four bytes a corner. */
+  const packFinishes = (finishes) =>
+    new THREE.BufferAttribute(
+      Uint8Array.from(finishes, (value) => Math.round(value * 255)),
+      4,
+      true,
+    );
+
   /** Turn raw arrays into a buffer geometry, with whatever needs little precision in bytes. */
-  function toGeometry(arrays) {
+  function toGeometry({ position, normal, uv, color, finish, layer }) {
     const geometry = new THREE.BufferGeometry();
-    for (const [name, size] of Object.entries(ATTRIBUTE_SIZES))
-      geometry.setAttribute(
-        name,
-        size === FINISH_CHANNELS
-          ? new THREE.Uint8BufferAttribute(
-              arrays[name].map((value) => Math.round(value * 255)),
-              size,
-              true,
-            )
-          : new THREE.Float32BufferAttribute(arrays[name], size),
-      );
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+    geometry.setAttribute("normal", packNormals(normal));
+    geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    geometry.setAttribute("tint", packTints(color, layer));
+    geometry.setAttribute("finish", packFinishes(finish));
     return geometry;
   }
 
@@ -187,6 +218,7 @@ WeirPool.layeredScenery = (() => {
       !(map && Math.max(map.image.width, map.image.height) > size);
     const taken = meshes.filter(isTaken);
     const images = [...new Set(taken.map(({ material }) => material.map?.image).filter(Boolean))];
+    if (images.length >= MOST_LAYERS) throw new Error(`Too many textures in ${name}`);
     const pieces = new Map();
     for (const mesh of taken) {
       const surface = describeSurface(mesh, images, size);

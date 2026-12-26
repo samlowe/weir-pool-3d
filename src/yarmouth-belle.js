@@ -1153,6 +1153,7 @@ WeirPool.createYarmouthBelle = () => {
       .translate(0.31, 0, 0)
       .rotateY(Math.PI / 2);
     mapToAtlas(geometry, "flag");
+    WeirPool.util.keepShape(geometry);
     const cloth = addMesh("flag", geometry, clothMaterial);
     cloth.position.set(FLAGSTAFF_HEAD[0], FLAGSTAFF_HEAD[1] - 0.22, FLAGSTAFF_HEAD[2]);
     return cloth;

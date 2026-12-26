@@ -159,6 +159,7 @@
   }
   reflectionStandIn.dispose();
   const hazyScenery = findHazyScenery(fixedScenery);
+  scene.traverse((object) => object.geometry && WeirPool.util.releaseGeometry(object));
 
   const held = new Set();
   const touch = WeirPool.createTouchControls(takeHelm);
