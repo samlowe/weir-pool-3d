@@ -167,6 +167,93 @@ WeirPool.reachDesigns["ham-house"] = (() => {
       );
   }
 
+  /** Hang a used tyre by two short lines over the rubbing board, tilted a little against the floats. */
+  function fenderParts({ at, angle }, along, radius) {
+    const edge = hamHouseMoorings.PONTOON_HALF;
+    const centre = pontoons.DECK_HEIGHT - 0.26;
+    const tyre = new THREE.TorusGeometry(radius, 0.067, 7, 18)
+      .rotateY(angle + Math.PI / 2)
+      .translate(...at(edge + 0.13, centre, along));
+    return [
+      { geometry: tyre, color: 0x292a28 },
+      ...[-1, 1].map((side) => ({
+        geometry: rodBetween(
+          at(edge - 0.16, pontoons.DECK_HEIGHT + 0.07, along + side * 0.1),
+          at(edge + 0.15, centre + radius * 0.72, along + side * radius * 0.68),
+          0.017,
+          5,
+        ),
+        color: 0xb5a580,
+      })),
+    ];
+  }
+
+  /** Fit a boarding ladder over the outer edge and hang a banded life ring on the bank side of the walkway. */
+  function rescueParts({ at, angle, length }) {
+    const deck = pontoons.DECK_HEIGHT;
+    const edge = hamHouseMoorings.PONTOON_HALF;
+    const ladder = length - 3.6;
+    const parts = [];
+    const rail = (a, b, radius = 0.028, color = 0xa4a9a6) =>
+      parts.push({ geometry: rodBetween(a, b, radius, 7), color });
+    for (const side of [-1, 1]) {
+      const along = ladder + side * 0.24;
+      const grip = [
+        [edge - 0.26, deck],
+        [edge - 0.26, deck + 0.49],
+        [edge - 0.17, deck + 0.59],
+        [edge + 0.05, deck + 0.59],
+        [edge + 0.15, deck + 0.49],
+        [edge + 0.15, -0.65],
+      ].map(([out, y]) => at(out, y, along));
+      for (let i = 1; i < grip.length; i++) rail(grip[i - 1], grip[i]);
+    }
+    for (let y = deck - 0.15; y > -0.6; y -= 0.28)
+      rail(at(edge + 0.15, y, ladder - 0.24), at(edge + 0.15, y, ladder + 0.24), 0.023);
+    const post = length - 2.2;
+    rail(at(-0.74, deck, post), at(-0.74, deck + 1.33, post), 0.05, 0x45514d);
+    for (let i = 0; i < 8; i++) {
+      const band = i % 2 === 0;
+      const arc = band ? 0.28 : Math.PI / 2 - 0.28;
+      const geometry = new THREE.TorusGeometry(0.31, 0.078, 8, band ? 2 : 7, arc)
+        .rotateZ((Math.floor(i / 2) * Math.PI) / 2 + (band ? -0.14 : 0.14))
+        .rotateY(angle + Math.PI / 2)
+        .translate(...at(-0.62, deck + 0.9, post));
+      parts.push({ geometry, color: band ? 0xeee9d7 : 0xe14b1b });
+    }
+    return parts;
+  }
+
+  /** Dress the empty length below the last cruisers. The fittings are inferred, not surveyed. */
+  function outerBerths(pier) {
+    const random = seededRandom(1726);
+    const frames = pier.slice(-2).map((end, i) => frameBetween(pier.at(i - 3), end));
+    const parts = rescueParts(frames[1]);
+    for (const frame of frames) {
+      const bays = Math.round(frame.length / 3.6);
+      const span = frame.length / bays;
+      for (let i = 0; i < bays; i++) {
+        const along = (i + 0.5) * span;
+        const geometry = util.framedBox(
+          frame,
+          0.055,
+          0.13,
+          span - 0.025,
+          hamHouseMoorings.PONTOON_HALF + 0.026,
+          pontoons.DECK_HEIGHT - 0.12,
+          along,
+        );
+        parts.push({
+          geometry,
+          color: new THREE.Color(WEATHERED).offsetHSL(0, 0, random() * 0.14 - 0.12).getHex(),
+        });
+      }
+      for (let along = 0.8; along < frame.length - 5; along += 2.8)
+        if (random() < 0.47) parts.push(...fenderParts(frame, along, lerp(0.22, 0.29, random())));
+    }
+    return parts;
+  }
+
   /** Build the pontoons and jetties, and what each part of the reach adds. */
   function listParts() {
     const piers = DATA.piers.map(toPoints);
@@ -181,6 +268,7 @@ WeirPool.reachDesigns["ham-house"] = (() => {
         .filter(isArea)
         .map((pier) => solidPart(pier.slice(0, -1), TIDAL - 0.2, TIDAL + 0.55, 1, 0xa8a297)),
       ...listJetties(ferryPier),
+      ...outerBerths(ferryPier),
       ...gatherFrom("listParts"),
     ];
   }

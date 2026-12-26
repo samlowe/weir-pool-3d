@@ -1,0 +1,213 @@
+/* Petersham: the open towpath by River Lane, the wooded Middlesex bank and Glover's Island. */
+WeirPool.reachDesigns.petersham = (() => {
+  const {
+    riverLane: lane,
+    petershamCoffee: coffee,
+    petershamMoorings: moorings,
+    util,
+    planting,
+    pontoons,
+    shapedBanks,
+  } = WeirPool;
+  const reach = WeirPool.reaches.find("petersham");
+  if (!reach) return undefined;
+  const { water, islands, piers } = reach.map;
+  const bank = WeirPool.riverLaneBank;
+  const meadow = [
+    [994, -2066],
+    [1024, -2100],
+    [1112, -2220],
+    [1198, -2356],
+    [1319, -2340],
+    [1319, -2065],
+    [1040, -2025],
+    [997, -2052],
+  ];
+  const verge = [
+    [745, -1935],
+    [828, -1983],
+    [945, -2064],
+    [972, -2065],
+    [984, -2058],
+    [969, -2048],
+    [930, -2020],
+    [846, -1964],
+    [775, -1923],
+  ];
+  /** Keep the bank open on the upstream side of the slipway. */
+  const vergePlants = bank.plants;
+  /** The towpath running downstream, with Petersham Lodge Woods on the right. */
+  const towpath = [
+    [722.1, -1913.4],
+    [761.6, -1927.6],
+    [814.6, -1951.1],
+    [850.6, -1968.9],
+    [877.3, -1992],
+    [888.3, -2000.2],
+    [907.6, -2014.5],
+    [928.9, -2024.3],
+    [957.7, -2047.7],
+    [974.7, -2053.9],
+  ];
+  const fork = [
+    [888.3, -2000.2],
+    [893.5, -1991.2],
+    [941.1, -1908],
+  ];
+
+  /** Break up the skyline with broad old crowns, slender emergent trees and smaller riverside saplings. */
+  function woodlandEdge() {
+    const deep = [0.295, 0.35, 0.17],
+      olive = [0.215, 0.36, 0.29],
+      light = [0.236, 0.44, 0.38];
+    const trees = [
+      ["oak", 741, -1911, 19, 22, deep],
+      ["ash", 752, -1916, 11, 9, light],
+      ["willow", 778, -1940, 9, 13, olive],
+      ["oak", 788, -1932, 14, 18, olive],
+      ["poplar", 797, -1925, 24, 17, deep],
+      ["poplar", 801, -1928, 21, 14, olive],
+      ["ash", 816, -1944, 16, 14, light],
+      ["oak", 829, -1951, 21, 24, deep],
+      ["ash", 841, -1969, 8, 8, light],
+      ["ash", 845, -1971, 5, 5, olive],
+      ["oak", 858, -1966, 12, 16, olive],
+      ["cedar", 872, -1967, 20, 14, deep],
+      ["oak", 878, -1986, 19, 23, deep],
+      ["ash", 875, -1997, 7, 8, light],
+      ["ash", 881, -2000, 4.5, 4, olive],
+      ["oak", 901, -2002, 17, 22, deep],
+      ["ash", 906, -2003, 23, 17, olive],
+      ["oak", 922, -2014, 12, 15, olive],
+      ["ash", 941, -2026, 9, 8, light],
+      ["oak", 953, -2035, 20, 24, deep],
+      ["ash", 966, -2044, 15, 12, light],
+    ].map(([species, x, z, height, breadth, tint]) =>
+      WeirPool.eelPieGreenery.grow([
+        species,
+        x,
+        z,
+        height,
+        breadth,
+        WeirPool.world.LEVELS.ground - 0.08,
+        tint,
+      ]),
+    );
+    const random = util.seededRandom(1845);
+    const ground = WeirPool.world.LEVELS.ground;
+    const bushes = [];
+    for (const inland of [true, false]) {
+      const row = planting.plantRow(towpath, random, {
+        species: "shrub",
+        every: inland ? 0.68 : 0.46,
+        aside: inland ? [3.1, 8.5] : [-5, -2.8],
+        foot: [ground - 0.18, ground - 0.05],
+        height: [0.65, 1.2],
+      });
+      for (const plant of row) {
+        const { x, z } = plant;
+        const cover = shapedBanks.patchiness(x, z, 0.105);
+        if (
+          x > 966 ||
+          util.distanceToPolyline(x, z, fork) < 3 ||
+          util.distanceToPolyline(x, z, towpath) < 2.65
+        )
+          continue;
+        if (util.pointInPolygon(x, z, coffee.apron) || Math.hypot(x - 985, z + 2061) < 20) continue;
+        if (!inland && (x < 815 || x > 919 || (x > 881 && x < 897) || cover < 0.32)) continue;
+        const height = plant.height * (inland ? 0.9 + cover * 3.2 : 0.45 + cover * 1.65);
+        bushes.push({
+          ...plant,
+          height,
+          breadth: Math.min(height * 1.32, 3.3),
+          tint: inland ? (random() < 0.6 ? deep : olive) : random() < 0.5 ? light : olive,
+          staysGreen: true,
+        });
+      }
+    }
+    return [...trees, ...bushes].filter((plant) => !WeirPool.marbleHill.isBeforeCamera(plant));
+  }
+
+  /** Give the island a fringe of willows at its upstream point, and taller trees down the spine. */
+  function islandTrees() {
+    return [
+      ["willow", 951, -2159, 11, 15],
+      ["willow", 958, -2167, 13, 17],
+      ["ash", 966, -2180, 20, 13],
+      ["oak", 973, -2189, 16, 14],
+      ["ash", 985, -2202, 19, 12],
+      ["willow", 996, -2206, 12, 14],
+      ["oak", 1004, -2218, 17, 13],
+      ["ash", 1016, -2229, 18, 12],
+      ["willow", 1023, -2235, 9, 11],
+    ].map(WeirPool.eelPieGreenery.grow);
+  }
+  /** The close timber uprights and cap along the face of the island seen from the slip. */
+  function islandParts() {
+    const parts = [];
+    const face = islands[0].slice(0, 7);
+    for (const p of shapedBanks.setOut(face, 0.84)) {
+      const [x, , z] = shapedBanks.pointAt(p, 0.55, 0);
+      parts.push({
+        geometry: util.rodBetween([x, -0.45, z], [x, 1.03, z], 0.115, 6),
+        color: 0x484332,
+      });
+    }
+    for (let i = 1; i < face.length; i++) {
+      const frame = util.frameBetween(face[i - 1], face[i]);
+      parts.push({
+        geometry: util.framedBox(
+          frame,
+          0.28,
+          0.16,
+          frame.length + 0.04,
+          0.55,
+          1.04,
+          frame.length / 2,
+        ),
+        color: 0x827962,
+      });
+    }
+    return parts;
+  }
+  /** Place the mooring buoys and mapped floating stages. */
+  function riverParts() {
+    const markers = moorings.buoys.map(({ x, z }, i) => ({
+      geometry: new THREE.SphereGeometry(0.32, 10, 7).scale(1, 1.2, 1).translate(x, 0.12, z),
+      color: i === 1 ? 0xd5962a : 0xb13b25,
+    }));
+    return [...markers, ...pontoons.mappedPierParts(piers, { water, islands }), ...islandParts()];
+  }
+  return {
+    seed: 1728,
+    pieceAt: (x, z) => (x < 915 ? 0 : z < -2250 ? 2 : 1),
+    isWalledAt: () => false,
+    isWallBuiltAt: lane.isBuiltAt,
+    isIslandWalledAt: () => false,
+    isIslandWallBuiltAt: () => false,
+    fitIsland: (outline) => outline,
+    isLakeWalledAt: () => false,
+    lakeLevel: 1.9,
+    fitLake: (outline) => outline,
+    isStubWalledAt: () => false,
+    isBuiltUp: () => true,
+    groundCuts: [lane.cut],
+    keepClear: [lane.clearing, meadow, verge, coffee.apron],
+    isInTheWay: ({ x, z }) =>
+      Math.hypot(x - 981.5, z + 2064.3) < 19 ||
+      (x > 720 && x < 972 && util.distanceToPolyline(x, z, towpath) < 10),
+    describeCover: ({ area }) => [
+      area(meadow, "#698946"),
+      area(verge, "#58783b"),
+      area(lane.apron, "#716d65"),
+      area(coffee.apron, "#716556"),
+    ],
+    describeBuildings: (buildings) => buildings,
+    listPlants: () => islandTrees(),
+    listOvergrowth: vergePlants,
+    listAddedPlants: () => [...coffee.listPlants(), ...woodlandEdge()],
+    moorBoats: () => WeirPool.cruisers.moor(moorings.boats),
+    buildLandmarks: () => [...lane.buildLandmarks(), coffee.buildLandmark()],
+    listParts: () => [...lane.listParts(), ...riverParts()],
+  };
+})();

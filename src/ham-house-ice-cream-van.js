@@ -236,7 +236,7 @@ WeirPool.hamHouseIceCreamVan = (() => {
   }
 
   /** List the van's parts where it stands. */
-  const listParts = () =>
+  const listParts = (spot = SPOT) =>
     standParts(
       [
         ...bodyParts(),
@@ -246,7 +246,7 @@ WeirPool.hamHouseIceCreamVan = (() => {
         ...pictureParts(),
         ...[-0.62, 0.62].flatMap((x) => cornetParts(x, 0.62)),
       ],
-      SPOT,
+      spot,
     );
 
   /** Those waiting: metres ahead of the van's middle and out from its side, the way they face from facing it, size and clothes. */
@@ -342,10 +342,10 @@ WeirPool.hamHouseIceCreamVan = (() => {
   }
 
   /** Build the people waiting at the window. They keep still, so that they can be drawn with the rest of the scenery. */
-  function buildQueue() {
+  function buildQueue(spot = SPOT) {
     const random = seededRandom(1957);
     const rig = figures.createRig();
-    const van = new THREE.Matrix4().makeRotationY(SPOT.angle).setPosition(SPOT.x, GROUND, SPOT.z);
+    const van = new THREE.Matrix4().makeRotationY(spot.angle).setPosition(spot.x, GROUND, spot.z);
     const people = QUEUE.map(({ ahead, out, turn, size, look }) => {
       const base = new THREE.Matrix4()
         .makeRotationY(-Math.PI / 2 + turn)

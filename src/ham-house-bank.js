@@ -293,13 +293,15 @@ WeirPool.hamHouseBank = (() => {
   function roughGrass() {
     const random = seededRandom(1637);
     const edge = traceEdge();
+    const drive = { centre: 327, halfWidth: 10 };
     const isBare = (x) => (x > PITCHED.from && x < hamHouseSlip.PATCH.to) || (x > 458 && x < 466.8);
     return Array.from({ length: 1000 }, () => {
       const x = lerp(BANK.to, BANK.from, random());
       const [back, roll, size, breadth] = [lerp(1.5, 3.1, random()), random(), random(), random()];
       if (isBare(x)) return null;
       const spot = onBank(edge, x, back);
-      const tussock = 0.8 + 0.3 * Math.sin(x * 0.9) + 0.2 * Math.sin(x * 2.3);
+      const byDrive = Math.abs(x - drive.centre) < drive.halfWidth;
+      const tussock = byDrive ? 0.2 : 0.8 + 0.3 * Math.sin(x * 0.9) + 0.2 * Math.sin(x * 2.3);
       return grow([
         "reeds",
         spot.x,

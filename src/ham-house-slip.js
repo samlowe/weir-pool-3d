@@ -77,10 +77,11 @@ WeirPool.hamHouseSlip = (() => {
     const rough = patchiness(x, z, 1.6);
     const stripAt = 0.3 + (x - 110.4) * 0.215;
     const isByStrip = x > 109.8 && x < 119.8;
-    if (isByStrip && Math.abs(inland - stripAt) < 0.42) return x < 111.8 ? "bank" : "strip";
+    if (height > GROUND - 0.12 - rough * 0.2) return "grass";
+    if (x < QUAY.from && height > rampHeight(x, inland, z) + 0.04) return "bank";
+    if (isByStrip && Math.abs(inland - stripAt) < 0.42) return "strip";
     if (isByStrip && inland < stripAt) return x < FOOT.x + 0.6 + rough * 1.6 ? "foot" : "setts";
     if (x >= 119.8 && x < 128 + rough * 3 && inland < 1.2 + rough * 2.4) return "setts";
-    if (height > GROUND - 0.12 - rough * 0.2) return "grass";
     if (x < 119.8 && inland < stripAt + 3 && height > heightOn(RAMP, x) + 0.9) return "bank";
     if (x > 130.4 && height < GROUND - 0.5) return "bank";
     return height > GROUND - 0.55 * rough - 0.25 ? "worn" : "mud";

@@ -11,6 +11,12 @@ Only needed when refreshing the map. Download the extracts, then run:
     curl -o g.osm "https://api.openstreetmap.org/api/0.6/map?bbox=-0.3170,51.4490,-0.3110,51.4530"
     python3 -I tools/build_reach_data.py [a-g].osm src/map-data.js src/map-data
 
+For Petersham alone, download d and e as above, then run:
+
+    python3 -I tools/build_reach_data.py --petersham d.osm e.osm src/map-data/ham-house.js src/map-data
+
+This uses the existing Ham House reach to check and snap the shared cut, and writes only petersham.js.
+
 src/map-data.js is only read, for the ends of the river that the first reach must meet and the buildings that it already has.
 Nothing is written unless every check passes. Coordinates are as in build_map_data.py.
 
@@ -88,6 +94,13 @@ REACHES = {
         "stub_end": (1, -3075, (520, 1320)),
     },
 }
+PETERSHAM = {
+    "bounds": {"minX": 680, "maxX": 1320, "minZ": -2620, "maxZ": -1660},
+    "upstream": ("west", "ham-house"),
+    "downstream": ("north", "richmond"),
+    "stub_end": (1, -3500, (0, 600)),
+}
+
 LANDMARKS = {
     "28410119": "hamHouse",
     "631392416": "orleansHouseOctagon",
@@ -753,5 +766,44 @@ def main(sources, map_data_path, folder):
         write_reach(name, data, folder)
 
 
+def build_petersham(sources, ham_path, folder):
+    """Build just Petersham, preserving the already-published Ham House join."""
+    try:
+        ham = json.loads(Path(ham_path).read_text(encoding="utf-8").split('WeirPool.REACH_DATA["ham-house"] = ', 1)[1].strip().rstrip(';'))
+        ways = read_ways(sources)
+        islands = read_islands(sources, ways)
+        areas, holes = read_areas(sources, ways)
+        river = ways[TIDAL_WATER][0]
+        upstream, downstream = find_reach_cuts(river, "petersham", PETERSHAM)
+        ham_cut = next(c for c in ham["cuts"] if c["direction"] == "downstream")
+        endpoints = to_points(ham_cut["points"])
+        if ham_cut["neighbour"] != "petersham" or max(math.dist(p, q) for (_, p), q in zip(upstream, endpoints)) > SNAP_LIMIT:
+            raise MapDataError("Petersham's upstream cut does not match Ham House")
+        upstream = [(crossing[0], point) for crossing, point in zip(upstream, endpoints)]
+        left, right = banks_between(river, upstream, downstream, "petersham")
+        water = left + right[::-1]
+        found = find_islands(islands, PETERSHAM["bounds"], "petersham")
+        data = {
+            "bounds": PETERSHAM["bounds"],
+            "water": flat(water),
+            "cuts": describe_cuts(left, right, PETERSHAM["upstream"], PETERSHAM["downstream"]),
+            "islands": [describe_island(name, ring, water) for name, ring in found],
+            "centreLine": flat(find_centre_line(left, right, [ring for _, ring in found], "petersham")),
+            **describe_features({**ways, **areas}, holes, PETERSHAM["bounds"], river, [ring for _, ring in islands]),
+            "stub": describe_stub(river, islands, "petersham", PETERSHAM),
+        }
+        check_centre_line("petersham", data)
+        check_joins({"ham-house": ham, "petersham": data})
+        seen = {b["id"] for b in ham["buildings"]}
+        if any(b["id"] in seen for b in data["buildings"]):
+            raise MapDataError("A building appears in both Ham House and Petersham")
+    except MapDataError as error:
+        sys.exit(f"Nothing written. {error}")
+    write_reach("petersham", data, folder)
+
+
 if __name__ == "__main__":
-    main(sys.argv[1:-2], *sys.argv[-2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "--petersham":
+        build_petersham(sys.argv[2:-2], *sys.argv[-2:])
+    else:
+        main(sys.argv[1:-2], *sys.argv[-2:])

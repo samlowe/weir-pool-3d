@@ -48,6 +48,7 @@ WeirPool.createPlaces = (start) => {
       createPlace("ham-house", "Ham House, down its drive", 51.446187, -0.315418, 157),
       createPlace("hammertons-ferry", "Hammerton's Ferry", 51.446475, -0.315173, 65),
       createPlace("marble-hill", "Marble Hill", 51.447221, -0.311715, 336),
+      createPlace("river-lane", "River Lane", 51.448786, -0.30611, 145),
     ].filter(({ x, z }) => world.isOnMap(x, z)),
   ];
 

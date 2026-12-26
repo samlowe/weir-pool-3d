@@ -77,9 +77,7 @@ WeirPool.hamFerrySteps = (() => {
       );
     const stone = ([along, inland, turn]) =>
       stand(
-        new THREE.CapsuleGeometry(0.14, 0.5, 3, 7)
-          .scale(1, 1, 0.8)
-          .rotateZ(Math.PI / 2)
+        new THREE.BoxGeometry(0.76, 0.28, 0.24)
           .rotateY(turn)
           .translate(along, GROUND - 0.05, inland),
         PALE,
@@ -125,7 +123,7 @@ WeirPool.hamFerrySteps = (() => {
       const from = root.map((value, i) => lerp(value, cut[i], share * 0.95));
       const tip = at(
         -3.4 + (random() - 0.5) * 2.4,
-        0.6 + (random() - 0.6) * 1.9,
+        0.1 + random() * 1.3,
         lerp(TIDAL + 1.7, TIDAL + 4, random()),
       );
       return { geometry: rodBetween(from, tip, 0.012, 3), color: 0x6b5c49 };

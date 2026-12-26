@@ -218,6 +218,41 @@ WeirPool.marbleHill = (() => {
     return [...weeds, ...scrub];
   }
 
+  /** Grow broken beds of sedge at the tide line and shorter, drier tufts up the exposed slope below the lawn. */
+  function riverVerge() {
+    const { setOut, heightOn, patchiness, pointAt } = WeirPool.shapedBanks;
+    const edge = util
+      .toPoints(WeirPool.REACH_DATA?.["ham-house"]?.water ?? [])
+      .filter(([x, z]) => x > 480 && x < 630 && z < -1930)
+      .toReversed();
+    const slope = world.BANK_PROFILES.tidal.toReversed();
+    const random = seededRandom(1731);
+    const plants = [];
+    for (const place of setOut(edge, 0.32)) {
+      if (place.x < VIEW.from || place.x > VIEW.to) continue;
+      for (const base of [-0.48, 0.24, 0.95, 1.7]) {
+        const inland = base + (random() - 0.5) * 0.68;
+        const cover = patchiness(place.along, inland * 3, 0.36);
+        if (cover < random() * 0.77) continue;
+        const [x, y, z] = pointAt(place, inland, heightOn(slope, inland) - 0.1);
+        const wet = inland < 0;
+        const scrub = !wet && cover > 0.66 && random() < 0.38;
+        const height = (wet ? 1.45 : 0.72) * (0.42 + cover * 0.6) * lerp(0.7, 1.25, random());
+        plants.push({
+          species: scrub ? "shrub" : "reeds",
+          x,
+          y,
+          z,
+          height,
+          breadth: height * (scrub ? 1.7 : 1.1),
+          tint: scrub ? TINT.bramble : random() < (wet ? 0.8 : 0.45) ? TINT.grass : TINT.straw,
+          staysGreen: true,
+        });
+      }
+    }
+    return plants;
+  }
+
   /** Metres that trees and lower plants are kept from a camera on the bank. */
   const VIEW_ROOM = { tree: 9, low: 4 };
   /** Tell whether a plant would be in front of one. */
@@ -288,7 +323,7 @@ WeirPool.marbleHill = (() => {
     groundCuts: [],
     isBankBuiltAt: () => false,
     listOvergrowth: () =>
-      [...framingTrees(), ...woodlandScrub(), ...pathsideWeeds()].filter(
+      [...framingTrees(), ...woodlandScrub(), ...pathsideWeeds(), ...riverVerge()].filter(
         (plant) => !isBeforeCamera(plant),
       ),
     listPlants: () => [],

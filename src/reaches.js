@@ -318,3 +318,33 @@ WeirPool.defineReach({
     ];
   },
 });
+
+WeirPool.defineReach({
+  id: "petersham",
+  /* Beyond River Lane and Glover's Island, but short of the edge of the mapped reach. */
+  limit: [
+    [1010, -2290],
+    [1160, -2190],
+  ],
+  /* The navigable Surrey channel, east of Glover's Island. */
+  course: [
+    [700, -1972],
+    [790, -2020],
+    [880, -2075],
+    [960, -2110],
+    [1030, -2175],
+    [1080, -2260],
+    [1120, -2345],
+    [1147, -2430],
+    [1158, -2520],
+  ],
+  onward: [
+    [1154, -2590],
+    [1130, -2670],
+    [1095, -2760],
+    [1050, -2840],
+    [1000, -2910],
+    [945, -2980],
+  ],
+  drawObstacles: (sheet) => WeirPool.petershamMoorings?.draw(sheet),
+});
