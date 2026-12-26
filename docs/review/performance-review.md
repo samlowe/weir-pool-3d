@@ -176,7 +176,8 @@ Ordered by **Impact** (High → Low), then **Size of Work** (XS → XL).
   - Each attribute is a multiple of 4 bytes, not 3 or 2 as suggested below, as some graphics cards are slow with anything else. The layer shares the colour's fourth byte, which leaves room for 127 textures in a reach.
   - No pixel of the scenery changed by more than 3 levels of 255 in six views.
 - **Main-memory copy (done):** `releaseGeometry` in `src/util.js` lets go of each mesh's arrays as they are uploaded, so geometry is held once instead of twice. Main memory held for arrays of all kinds falls from **161 MB to 50 MB** once all the scenery has been drawn; pieces not seen yet keep theirs until they are. Geometry that changes while the game runs must be marked with `keepShape` first, as the two flags are.
-- **Still open:** indexing, instancing, and `mergeParts` (66 MB in the weir's reach, boats and people).
+- **Indexing the merged scenery (done):** `src/layered-scenery.js` keeps each different corner once, as 53% were exact copies. The merged scenery falls again from **49 MB to 27 MB**, and all geometry from **117 MB to 95 MB**, with every triangle the same as before, bit for bit. Finding the copies takes about 0.1 s, but corners are now written straight into their packed form, so gathering the scenery is quicker overall: about **0.6 s instead of 1.0 s** in headless Chromium.
+- **Still open:** instancing, and `mergeParts`, whose shapes in the weir's reach, boats and people take 56 MB unindexed. About 27 MB of that is copies.
 - **Finding:** Geometry buffers currently take **145.6 MB in CPU RAM + ~145.6 MB on the GPU (~291 MB total)**:
   - `eel-pie-reach`: **34.8 MB** (exceeds its 25 MB budget in `docs/plans/tiled-world.md`)
   - `radnor-reach`: **17.4 MB**, `ham-house-reach`: **16.2 MB**, `petersham-reach`: **16.3 MB**

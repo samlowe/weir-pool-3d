@@ -5,12 +5,23 @@
  */
 WeirPool.layeredScenery = (() => {
   /**
-   * What each corner is given, and how many numbers of it are collected. Besides the usual, finish is its roughness, metalness, brightness of
-   * the sky's light and whether it takes shadows; and layer is the layer of the texture that it shows, and whether from in front only.
+   * Where everything about a corner is kept, in words of four bytes from its start. Besides the usual, tint is square roots of its
+   * colour, as dark ones would show steps otherwise, then its layer of the texture and whether it is seen from in front only; and
+   * finish is its roughness, metalness, brightness of the sky's light and whether it takes shadows. All but position and uv are
+   * bytes. A normal has an unused fourth, as graphics cards are quickest with groups of four.
    */
-  const ATTRIBUTE_SIZES = { position: 3, normal: 3, uv: 2, color: 3, finish: 4, layer: 2 };
+  const POSITION = 0;
+  const NORMAL = 3;
+  const UV = 4;
+  const TINT = 6;
+  const FINISH = 7;
+  const CORNER_WORDS = 8;
+  /** Corners to make room for at first in each piece of scenery. */
+  const FIRST_ROOM = 4096;
   /** The most layers that the last byte of a tint has room for, beside a bit for whether the corner is seen from in front only. */
   const MOST_LAYERS = 128;
+  /** The most corners that an index of two bytes can tell apart, as its last value is reserved. */
+  const MOST_SHORT_INDEXED = 65535;
 
   /** Replace some text in a shader, which must be there. */
   function swap(source, from, to) {
@@ -106,16 +117,15 @@ WeirPool.layeredScenery = (() => {
     return material;
   }
 
-  /** List a mesh's geometry where it stands, as separate triangles: once, or for an instanced mesh once for each instance. */
+  /** List a mesh's geometry where it stands: once, or for an instanced mesh once for each instance. */
   function placedGeometries(mesh) {
     mesh.updateWorldMatrix(true, false);
     const { geometry } = mesh;
-    const triangles = geometry.index ? geometry.toNonIndexed() : geometry;
-    if (!mesh.isInstancedMesh) return [triangles.clone().applyMatrix4(mesh.matrixWorld)];
+    if (!mesh.isInstancedMesh) return [geometry.clone().applyMatrix4(mesh.matrixWorld)];
     return Array.from({ length: mesh.count }, (_, i) => {
       const matrix = new THREE.Matrix4();
       mesh.getMatrixAt(i, matrix);
-      return triangles.clone().applyMatrix4(matrix.premultiply(mesh.matrixWorld));
+      return geometry.clone().applyMatrix4(matrix.premultiply(mesh.matrixWorld));
     });
   }
 
@@ -123,74 +133,137 @@ WeirPool.layeredScenery = (() => {
   function describeSurface({ material, receiveShadow }, images, size) {
     const { map } = material;
     map?.updateMatrix();
+    const point = new THREE.Vector2();
     return {
       finish: [
         material.roughness,
         material.metalness,
         material.envMapIntensity,
         receiveShadow ? 1 : 0,
-      ],
-      layer: [map ? images.indexOf(map.image) + 1 : 0, material.side === THREE.DoubleSide ? 0 : 1],
+      ].map((value) => Math.round(value * 255)),
+      layerCode:
+        (map ? images.indexOf(map.image) + 1 : 0) * 2 +
+        (material.side === THREE.DoubleSide ? 0 : 1),
       color: material.color,
       hasColors: material.vertexColors,
-      uvAt: (uv, i) => {
-        if (!map || !uv) return [0, 0];
-        const { x, y } = new THREE.Vector2(uv.getX(i), uv.getY(i)).applyMatrix3(map.matrix);
-        return [(x * map.image.width) / size, (y * map.image.height) / size];
+      uvAt: (uv, vertex) => {
+        if (!map || !uv) return point.set(0, 0);
+        point.set(uv.getX(vertex), uv.getY(vertex)).applyMatrix3(map.matrix);
+        return point.set((point.x * map.image.width) / size, (point.y * map.image.height) / size);
       },
     };
   }
 
-  /** Append a triangle's three corners to raw geometry arrays. */
-  function pushTriangle(target, { position, normal, uv, color }, first, surface) {
-    for (let i = first; i < first + 3; i++) {
-      target.position.push(position.getX(i), position.getY(i), position.getZ(i));
-      target.normal.push(normal.getX(i), normal.getY(i), normal.getZ(i));
-      target.uv.push(...surface.uvAt(uv, i));
-      const { r, g, b } = surface.color;
-      const tint =
-        surface.hasColors && color ? [color.getX(i), color.getY(i), color.getZ(i)] : [1, 1, 1];
-      target.color.push(r * tint[0], g * tint[1], b * tint[2]);
-      target.finish.push(...surface.finish);
-      target.layer.push(...surface.layer);
+  /** Give corners a buffer to be kept in, seen as each kind of number. */
+  function keepIn(corners, buffer) {
+    corners.words = new Int32Array(buffer);
+    corners.floats = new Float32Array(buffer);
+    corners.signedBytes = new Int8Array(buffer);
+    corners.bytes = new Uint8Array(buffer);
+    return corners;
+  }
+
+  /** Start a collection of corners, which grows as they are added. */
+  const createCorners = () =>
+    keepIn({ count: 0 }, new ArrayBuffer(FIRST_ROOM * CORNER_WORDS * Int32Array.BYTES_PER_ELEMENT));
+
+  /** Double the room for corners. */
+  function makeRoom(corners) {
+    const { words } = corners;
+    keepIn(corners, new ArrayBuffer(words.byteLength * 2));
+    corners.words.set(words);
+  }
+
+  /** Turn a share of a colour's full strength into the byte that is kept for it. */
+  const packColor = (value) => Math.min(Math.round(Math.sqrt(value) * 255), 255);
+
+  /** Add a vertex of a geometry to a collection of corners. */
+  function addCorner(corners, { position, normal, uv, color }, vertex, surface) {
+    const start = corners.count++ * CORNER_WORDS;
+    if (start === corners.words.length) makeRoom(corners);
+    const { floats, signedBytes, bytes } = corners;
+    floats[start + POSITION] = position.getX(vertex);
+    floats[start + POSITION + 1] = position.getY(vertex);
+    floats[start + POSITION + 2] = position.getZ(vertex);
+    const { x, y } = surface.uvAt(uv, vertex);
+    floats[start + UV] = x;
+    floats[start + UV + 1] = y;
+    const normalAt = (start + NORMAL) * 4;
+    signedBytes[normalAt] = Math.round(normal.getX(vertex) * 127);
+    signedBytes[normalAt + 1] = Math.round(normal.getY(vertex) * 127);
+    signedBytes[normalAt + 2] = Math.round(normal.getZ(vertex) * 127);
+    const { r, g, b } = surface.color;
+    const isColored = surface.hasColors && color;
+    const tintAt = (start + TINT) * 4;
+    bytes[tintAt] = packColor(isColored ? r * color.getX(vertex) : r);
+    bytes[tintAt + 1] = packColor(isColored ? g * color.getY(vertex) : g);
+    bytes[tintAt + 2] = packColor(isColored ? b * color.getZ(vertex) : b);
+    bytes[tintAt + 3] = surface.layerCode;
+    bytes.set(surface.finish, (start + FINISH) * 4);
+  }
+
+  /**
+   * Find which corners are exact copies of earlier ones.
+   * @param {{words: Int32Array, count: number}} corners The corners.
+   * @returns {{firsts: Uint32Array, index: Uint32Array}} The corners that are not copies, and which of those each corner is.
+   */
+  function findCopies({ words, count }) {
+    const slotMask = 2 ** Math.ceil(Math.log2(count * 2 + 1)) - 1;
+    const slots = new Int32Array(slotMask + 1).fill(-1);
+    const firsts = new Uint32Array(count);
+    const index = new Uint32Array(count);
+    let found = 0;
+
+    /** Find where a corner belongs in the table: where its first copy is, or an empty slot. */
+    function findSlot(corner) {
+      const start = corner * CORNER_WORDS;
+      let hash = 0;
+      for (let k = 0; k < CORNER_WORDS; k++) {
+        hash = Math.imul(hash ^ words[start + k], 0x9e3779b1);
+        hash ^= hash >>> 15;
+      }
+      for (let slot = hash & slotMask; ; slot = (slot + 1) & slotMask) {
+        if (slots[slot] < 0) return slot;
+        const other = firsts[slots[slot]] * CORNER_WORDS;
+        let k = 0;
+        while (k < CORNER_WORDS && words[other + k] === words[start + k]) k++;
+        if (k === CORNER_WORDS) return slot;
+      }
     }
-  }
 
-  /** Pack normals into bytes, with an unused fourth for each, as graphics cards are quickest with groups of four. */
-  function packNormals(normals) {
-    const packed = new Int8Array((normals.length / 3) * 4);
-    for (let from = 0, to = 0; from < normals.length; from += 3, to += 4)
-      for (let k = 0; k < 3; k++) packed[to + k] = Math.round(normals[from + k] * 127);
-    return new THREE.BufferAttribute(packed, 4, true);
-  }
-
-  /** Pack colours and layers into four bytes a corner. Square roots of the colours are kept, as dark ones would show steps otherwise. */
-  function packTints(colors, layers) {
-    const packed = new Uint8ClampedArray((colors.length / 3) * 4);
-    for (let corner = 0; corner < packed.length / 4; corner++) {
-      for (let k = 0; k < 3; k++)
-        packed[corner * 4 + k] = Math.round(Math.sqrt(colors[corner * 3 + k]) * 255);
-      packed[corner * 4 + 3] = layers[corner * 2] * 2 + layers[corner * 2 + 1];
+    for (let corner = 0; corner < count; corner++) {
+      const slot = findSlot(corner);
+      if (slots[slot] < 0) {
+        firsts[found] = corner;
+        slots[slot] = found++;
+      }
+      index[corner] = slots[slot];
     }
-    return new THREE.BufferAttribute(new Uint8Array(packed.buffer), 4, true);
+    return { firsts: firsts.slice(0, found), index };
   }
 
-  /** Pack finishes into four bytes a corner. */
-  const packFinishes = (finishes) =>
-    new THREE.BufferAttribute(
-      Uint8Array.from(finishes, (value) => Math.round(value * 255)),
-      4,
-      true,
-    );
-
-  /** Turn raw arrays into a buffer geometry, with whatever needs little precision in bytes. */
-  function toGeometry({ position, normal, uv, color, finish, layer }) {
+  /** Turn corners into a geometry that keeps each different one once, with an index to say where it is used. */
+  function toGeometry(corners) {
+    const { firsts, index } = findCopies(corners);
     const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
-    geometry.setAttribute("normal", packNormals(normal));
-    geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-    geometry.setAttribute("tint", packTints(color, layer));
-    geometry.setAttribute("finish", packFinishes(finish));
+    const setAttribute = (name, values, start, itemSize) => {
+      const stride = (CORNER_WORDS * Int32Array.BYTES_PER_ELEMENT) / values.BYTES_PER_ELEMENT;
+      const offset = (start * stride) / CORNER_WORDS;
+      const kept = new values.constructor(firsts.length * itemSize);
+      for (let corner = 0, to = 0; corner < firsts.length; corner++) {
+        const from = firsts[corner] * stride + offset;
+        for (let k = 0; k < itemSize; k++) kept[to++] = values[from + k];
+      }
+      const isNormalized = values !== corners.floats;
+      geometry.setAttribute(name, new THREE.BufferAttribute(kept, itemSize, isNormalized));
+    };
+    setAttribute("position", corners.floats, POSITION, 3);
+    setAttribute("normal", corners.signedBytes, NORMAL, 4);
+    setAttribute("uv", corners.floats, UV, 2);
+    setAttribute("tint", corners.bytes, TINT, 4);
+    setAttribute("finish", corners.bytes, FINISH, 4);
+    const IndexArray = firsts.length <= MOST_SHORT_INDEXED ? Uint16Array : Uint32Array;
+    geometry.setIndex(new THREE.BufferAttribute(IndexArray.from(index), 1));
     return geometry;
   }
 
@@ -222,30 +295,29 @@ WeirPool.layeredScenery = (() => {
     const pieces = new Map();
     for (const mesh of taken) {
       const surface = describeSurface(mesh, images, size);
-      for (const { attributes } of placedGeometries(mesh))
-        for (let i = 0; i < attributes.position.count; i += 3) {
+      for (const { attributes, index } of placedGeometries(mesh)) {
+        const { position } = attributes;
+        const vertexAt = (i) => (index ? index.getX(i) : i);
+        const { count } = index ?? position;
+        for (let i = 0; i < count; i += 3) {
+          const vertices = [vertexAt(i), vertexAt(i + 1), vertexAt(i + 2)];
           const middle = (axis) =>
-            (axis.call(attributes.position, i) +
-              axis.call(attributes.position, i + 1) +
-              axis.call(attributes.position, i + 2)) /
-            3;
-          const { getX, getZ } = attributes.position;
-          const key = mesh.castShadow ? pieceAt(middle(getX), middle(getZ)) : "unshadowed";
-          if (!pieces.has(key))
-            pieces.set(
-              key,
-              Object.fromEntries(Object.keys(ATTRIBUTE_SIZES).map((each) => [each, []])),
-            );
-          pushTriangle(pieces.get(key), attributes, i, surface);
+            vertices.reduce((sum, vertex) => sum + axis.call(position, vertex), 0) / 3;
+          const key = mesh.castShadow
+            ? pieceAt(middle(position.getX), middle(position.getZ))
+            : "unshadowed";
+          if (!pieces.has(key)) pieces.set(key, createCorners());
+          for (const vertex of vertices) addCorner(pieces.get(key), attributes, vertex, surface);
         }
+      }
     }
     const isTwoSided = taken.some(({ material }) => material.side === THREE.DoubleSide);
     const material = createMaterial(createLayers(images, size), {
       side: isTwoSided ? THREE.DoubleSide : THREE.FrontSide,
       ...settings,
     });
-    const gathered = [...pieces].map(([key, arrays]) => {
-      const mesh = new THREE.Mesh(toGeometry(arrays), material);
+    const gathered = [...pieces].map(([key, corners]) => {
+      const mesh = new THREE.Mesh(toGeometry(corners), material);
       mesh.name = `${name}-${key}`;
       mesh.castShadow = key !== "unshadowed";
       mesh.receiveShadow = true;
