@@ -141,6 +141,23 @@ WeirPool.util = (() => {
     return samples;
   }
 
+  /**
+   * Free a texture's backing canvas or pixel array once Three.js has uploaded it to the graphics card.
+   * Only use this on static textures that will not be redrawn or re-uploaded after first draw.
+   * @param {THREE.Texture} texture The texture whose memory can be let go after upload.
+   * @returns {THREE.Texture} The same texture.
+   */
+  function releaseAfterUpload(texture) {
+    texture.onUpdate = () => {
+      texture.onUpdate = null;
+      const { image } = texture;
+      if (!image) return;
+      if (image instanceof HTMLCanvasElement) image.width = image.height = 0;
+      else if (image.data) image.data = null;
+    };
+    return texture;
+  }
+
   /** Draw onto a new canvas and wrap it as a colour texture. */
   function canvasTexture(width, height, draw, { repeat = false, color = true } = {}) {
     const canvas = document.createElement("canvas");
@@ -151,7 +168,7 @@ WeirPool.util = (() => {
     if (color) texture.colorSpace = THREE.SRGBColorSpace;
     if (repeat) texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     texture.anisotropy = 8;
-    return texture;
+    return releaseAfterUpload(texture);
   }
 
   /** Copy an attribute's values into a longer array from a vertex onwards, repeating them as an index asks. */
@@ -330,6 +347,7 @@ WeirPool.util = (() => {
     closestOnPolyline,
     distanceToPolyline,
     walkPolyline,
+    releaseAfterUpload,
     canvasTexture,
     mergeParts,
     lightBothSides,

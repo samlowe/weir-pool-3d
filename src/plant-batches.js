@@ -38,7 +38,7 @@ WeirPool.plantBatches = (() => {
       THREE.FloatType,
     );
     texture.needsUpdate = true;
-    return { texture, starts };
+    return { texture: WeirPool.util.releaseAfterUpload(texture), starts };
   }
 
   /** Make a shader take each corner from the models' texture instead of the geometry, or nothing past the end of its own model. */

@@ -335,7 +335,7 @@ window.worldCheck = (() => {
 
   /** Everything the landscape is made of: plants, the painted ground, and the banks and walls. */
   function describeLandscape() {
-    const meshes = listMeshes(WeirPool.createLandscape());
+    const meshes = listMeshes(WeirPool.createLandscape({ isBatched: false }));
     const plants = hashInstances(meshes.filter((mesh) => mesh.isInstancedMesh));
     const solid = meshes.filter((mesh) => !mesh.isInstancedMesh);
     return {

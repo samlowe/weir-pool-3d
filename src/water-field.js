@@ -69,7 +69,7 @@ WeirPool.createWaterField = () => {
     texture.type = THREE.HalfFloatType;
     texture.magFilter = texture.minFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
-    return texture;
+    return WeirPool.util.releaseAfterUpload(texture);
   }
 
   /**

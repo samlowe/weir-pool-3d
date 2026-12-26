@@ -244,19 +244,6 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
   const quarterAt = (x, z) =>
     (x < (bounds.minX + bounds.maxX) / 2 ? 0 : 1) + (z < (bounds.minZ + bounds.maxZ) / 2 ? 0 : 2);
 
-  /** Gather the painted tiles into one mesh. The plain land stays as it is, as it has to give way to them where they overlap. */
-  function gatherGround(meshes) {
-    const isPainted = ({ material }) => material.map;
-    const painted = meshes.filter(isPainted);
-    const [{ material }] = painted;
-    const gathered = layeredScenery.gather(painted, {
-      name: `${id}-ground`,
-      size: material.map.image.width,
-      settings: { alphaTest: material.alphaTest },
-    });
-    return [...gathered, ...meshes.filter((mesh) => !isPainted(mesh))];
-  }
-
   /**
    * Build the scenery, once the banks have been traced and joined to the neighbours'.
    * @param {object} shared What all reaches are made with.
@@ -284,7 +271,7 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
       ...(isMoored ? design.moorBoats() : []),
     ];
     group.add(
-      ...gatherGround(land),
+      ...layeredScenery.gatherGround(land, `${id}-ground`),
       ...plantBatches.gather(plants, quarterAt),
       ...layeredScenery.gather(built, { name: `${id}-scenery`, pieceAt: design.pieceAt }),
     );

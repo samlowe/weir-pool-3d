@@ -19,6 +19,8 @@ WeirPool.createWater = (renderer, sky) => {
   const MAX_HULLS = 12;
   /** Metres that waves may move the surface, at most, when finding whether it is in view. */
   const WAVE_ALLOWANCE = 2;
+  /** Longest side in pixels of the reflection image, since ripples and smear soften finer detail. */
+  const MAX_REFLECTION_EDGE = 640;
   /**
    * Wakes of other craft, by the first word of their names, at their usual speed in m/s: half the hull's beam, height of
    * the wave crests, how far they reach astern and how much they spread per metre of it, and the froth left behind (0 to 1).
@@ -166,7 +168,7 @@ WeirPool.createWater = (renderer, sky) => {
     );
     texture.magFilter = texture.minFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
-    return texture;
+    return util.releaseAfterUpload(texture);
   }
 
   /** Soften the seams between stretches of weir in the white water and current, leaving the wave height exact. */
@@ -513,7 +515,7 @@ WeirPool.createWater = (renderer, sky) => {
 
   /** Build the mirrored camera that renders reflections in the tidal river. */
   function createReflection() {
-    const target = new THREE.WebGLRenderTarget(1024, 1024, {
+    const target = new THREE.WebGLRenderTarget(1, 1, {
       type: THREE.HalfFloatType,
       samples: 0,
     });
@@ -523,10 +525,16 @@ WeirPool.createWater = (renderer, sky) => {
     const clip = new THREE.Vector4();
     const corner = new THREE.Vector4();
     const flip = new THREE.Matrix4().makeScale(1, -1, 1);
+    const upAxis = new THREE.Vector3(0, 1, 0);
+    const viewerPosition = new THREE.Vector3();
+    const viewerForward = new THREE.Vector3();
+    const viewerUp = new THREE.Vector3();
+    const viewerRotation = new THREE.Quaternion();
+    const lookTarget = new THREE.Vector3();
 
     /** Replace the near plane so nothing under the water is drawn in the reflection. */
     function clipBelowSurface() {
-      plane.set(new THREE.Vector3(0, 1, 0), 0.03).applyMatrix4(camera.matrixWorldInverse);
+      plane.set(upAxis, 0.03).applyMatrix4(camera.matrixWorldInverse);
       clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
       const e = camera.projectionMatrix.elements;
       corner.set(
@@ -545,15 +553,13 @@ WeirPool.createWater = (renderer, sky) => {
     /** Render the scene as seen from below the surface, hiding the given objects. */
     function update(scene, viewer, hidden) {
       viewer.updateMatrixWorld();
-      const position = new THREE.Vector3().setFromMatrixPosition(viewer.matrixWorld);
-      const forward = viewer.getWorldDirection(new THREE.Vector3());
-      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(
-        viewer.getWorldQuaternion(new THREE.Quaternion()),
-      );
-      const mirrored = (v) => v.clone().applyMatrix4(flip);
-      camera.position.copy(mirrored(position));
-      camera.up.copy(mirrored(up));
-      camera.lookAt(mirrored(position.clone().add(forward)));
+      viewerPosition.setFromMatrixPosition(viewer.matrixWorld);
+      viewer.getWorldDirection(viewerForward);
+      viewerUp.copy(upAxis).applyQuaternion(viewer.getWorldQuaternion(viewerRotation));
+      lookTarget.copy(viewerPosition).add(viewerForward).applyMatrix4(flip);
+      camera.position.copy(viewerPosition).applyMatrix4(flip);
+      camera.up.copy(viewerUp).applyMatrix4(flip);
+      camera.lookAt(lookTarget);
       camera.near = viewer.near;
       camera.far = viewer.far;
       camera.updateMatrixWorld();
@@ -1005,11 +1011,12 @@ WeirPool.createWater = (renderer, sky) => {
   for (const { outline, level } of world.lockPools)
     if (level !== LEVELS.tidal) group.add(createFlatSurface(outline, level, calmMaterial));
 
-  /** Match the reflection's resolution to the window. */
+  /** Match the reflection's size to the window, capped so high-resolution screens do not overdraw rippled reflections. */
   function resize(width, height, quality) {
+    const scale = Math.min(quality, MAX_REFLECTION_EDGE / Math.max(width, height, 1));
     reflection.target.setSize(
-      Math.max(64, Math.round(width * quality)),
-      Math.max(64, Math.round(height * quality)),
+      Math.max(64, Math.round(width * scale)),
+      Math.max(64, Math.round(height * scale)),
     );
   }
 

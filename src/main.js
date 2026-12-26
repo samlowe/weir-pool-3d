@@ -68,6 +68,8 @@
   ];
   const STATUS_SECONDS = 1;
   const WARM_UP_SECONDS = 5;
+  /** Share of the haze distance beyond which scenery is omitted from rippled water reflections. */
+  const REFLECTION_HAZE_SHARE = 0.85;
   const MAX_PIXEL_RATIO = window.matchMedia("(pointer: coarse)").matches ? 1.5 : 2;
   const element = (id) => document.getElementById(id);
   const options = new URLSearchParams([
@@ -125,15 +127,10 @@
   const pontoonWatcher = WeirPool.createPontoonWatcher();
   const { boat } = dynamics;
   lifeboat.root.rotation.order = "YXZ";
-  addToScene([
-    structures.group,
-    footbridgePeople.group,
-    lockPeople.group,
-    pontoonWatcher.mesh,
-    traffic.group,
-    wildlife.group,
-    slipway.group,
-  ]);
+  const unreflectedActors = [footbridgePeople.group, lockPeople.group];
+  const unreflected = [spray.group, ...unreflectedActors];
+  addToScene([structures.group, pontoonWatcher.mesh, traffic.group, wildlife.group, slipway.group]);
+  addToScene(unreflectedActors, { isReflected: false });
   const fixedScenery = [structures.group];
   for (const createScenery of [
     WeirPool.createFerryRoad,
@@ -212,22 +209,31 @@
     for (const group of scenery)
       group.traverse((piece) => {
         if (!piece.material || ![piece.material].flat().every((material) => material.fog)) return;
-        const box = new THREE.Box3().setFromObject(piece);
-        if (box.isEmpty()) return;
-        found.push({ piece, extent: box.getBoundingSphere(new THREE.Sphere()) });
+        let extent;
+        if (piece.boundingSphere && !piece.boundingSphere.isEmpty()) {
+          extent = piece.boundingSphere.clone().applyMatrix4(piece.matrixWorld);
+        } else {
+          const box = new THREE.Box3().setFromObject(piece);
+          if (box.isEmpty()) return;
+          extent = box.getBoundingSphere(new THREE.Sphere());
+        }
+        found.push({ piece, extent });
       });
     return found;
   }
 
+  const cameraAhead = new THREE.Vector3();
+
   /**
-   * Leave out each piece of scenery that the haze hides completely. The haze thickens with the distance ahead of the camera, not the
-   * distance from it, so that is what counts here, and nothing is left out while any of it could still be made out.
+   * Leave out each piece of scenery beyond a given distance ahead of the camera. The haze thickens with distance
+   * ahead of the camera, not distance from it, so that is what counts here.
+   * @param {number} [maxDistance] Distance ahead of the camera beyond which scenery is hidden; defaults to scene.fog.far.
    */
-  function hideHazyScenery() {
-    const ahead = camera.getWorldDirection(new THREE.Vector3());
-    const limit = scene.fog.far + camera.position.dot(ahead);
+  function hideHazyScenery(maxDistance = scene.fog.far) {
+    camera.getWorldDirection(cameraAhead);
+    const limit = maxDistance + camera.position.dot(cameraAhead);
     for (const { piece, extent } of hazyScenery)
-      piece.visible = extent.center.dot(ahead) - extent.radius < limit;
+      piece.visible = extent.center.dot(cameraAhead) - extent.radius < limit;
   }
 
   /** Show on an icon button, and in its tooltip, whether what it controls is on. */
@@ -546,7 +552,6 @@
     pontoonWatcher.update({ time, dt, boat });
     lifeboat.crew[0].person.visible = !cameras.hidesHelm();
     cameras.update(boat, Math.max(dt, 0.0001), launch);
-    hideHazyScenery();
     traffic.update({
       time,
       dt,
@@ -557,7 +562,9 @@
     });
     wildlife.update({ time, dt, boat, camera, craft: traffic.craft });
     sky.update(camera, boat, time);
-    water.update({ scene, camera, boat, time, hidden: [spray.group] });
+    hideHazyScenery(scene.fog.far * REFLECTION_HAZE_SHARE);
+    water.update({ scene, camera, boat, time, hidden: unreflected });
+    hideHazyScenery();
     renderer.render(scene, camera);
     audio.update(boat, camera, isPaused, launch);
     chart.draw(boat, traffic.craft);

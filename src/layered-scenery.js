@@ -74,6 +74,7 @@ WeirPool.layeredScenery = (() => {
           size * size * 4 * (i + 1) + (size - 1 - row) * size * 4,
         );
     });
+    canvas.width = canvas.height = 0;
     const texture = new THREE.DataArrayTexture(data, size, size, images.length + 1);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
@@ -82,7 +83,7 @@ WeirPool.layeredScenery = (() => {
     texture.generateMipmaps = true;
     texture.anisotropy = 8;
     texture.needsUpdate = true;
-    return texture;
+    return WeirPool.util.releaseAfterUpload(texture);
   }
 
   /** Create the material for everything that shares a texture of layers. */
@@ -221,5 +222,29 @@ WeirPool.layeredScenery = (() => {
     return [...gathered, ...meshes.filter((mesh) => !isTaken(mesh))];
   }
 
-  return { gather };
+  /**
+   * Gather painted ground tiles into one mesh and release their temporary canvases.
+   * Plain land meshes are kept as they are, since they must give way to painted tiles where they overlap.
+   * @param {THREE.Mesh[]} meshes Ground meshes returned by ground.createGround.
+   * @param {string} name Name prefix for the gathered ground mesh.
+   * @returns {THREE.Mesh[]} The gathered painted mesh followed by any plain land meshes.
+   */
+  function gatherGround(meshes, name) {
+    const isPainted = ({ material }) => material.map;
+    const painted = meshes.filter(isPainted);
+    if (!painted.length) return meshes;
+    const [{ material }] = painted;
+    const gathered = gather(painted, {
+      name,
+      size: material.map.image.width,
+      settings: { alphaTest: material.alphaTest },
+    });
+    for (const tile of painted) {
+      const { image } = tile.material.map;
+      if (image instanceof HTMLCanvasElement) image.width = image.height = 0;
+    }
+    return [...gathered, ...meshes.filter((mesh) => !isPainted(mesh))];
+  }
+
+  return { gather, gatherGround };
 })();

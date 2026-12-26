@@ -1,9 +1,13 @@
 /* Ground, river banks, trees and reeds. */
-WeirPool.createLandscape = () => {
+WeirPool.createLandscape = ({ isBatched = true } = {}) => {
   const { world, util, banks: riverBanks, ground, planting } = WeirPool;
   const { LEVELS, BANK_PROFILES, DOWNSTREAM_SEAM } = world;
   const { toPoints, pointInPolygon, seededRandom, lerp } = util;
   const { bounds } = WeirPool.reaches.find("weir");
+  /** Width in metres of the cells that the weir reach's plants are batched into. */
+  const WEIR_PLANT_CELL = 300;
+  /** Row stride wider than the weir reach's columns, so cell numbers never collide. */
+  const WEIR_PLANT_STRIDE = 16;
   const group = new THREE.Group();
   const random = seededRandom(5);
   /** Chance for the reach below the seam, kept apart so that adding to it never reshuffles the planting above. */
@@ -280,8 +284,9 @@ WeirPool.createLandscape = () => {
 
   /** Lay the ground, cut away over water, with plain land continuing beyond the map. */
   function addGround(painting) {
+    const land = ground.createGround({ bounds, waters, painting, isContinued: hasLowerReaches });
     group.add(
-      ...ground.createGround({ bounds, waters, painting, isContinued: hasLowerReaches }),
+      ...(isBatched ? WeirPool.layeredScenery.gatherGround(land, "weir-ground") : land),
       ground.createSurround(
         outlineWorld(),
         stubBanks.slice(1).map((bank) => topsOf(bank)),
@@ -425,10 +430,11 @@ WeirPool.createLandscape = () => {
       ...WeirPool.testReachPlants(),
     ];
     const species = planting.createSpecies(random);
+    const plantMeshes = [];
     const plant = (plants, chance) => {
       const isLeftOut = (each, girth) => isReplaced(each) || isCleared(each, girth);
       const meshes = planting.createPlants(plants, species, foliage, chance, isLeftOut);
-      group.add(...meshes.filter(({ count }) => count > 0));
+      plantMeshes.push(...meshes.filter(({ count }) => count > 0));
     };
     plant(upstreamPlants, random);
     const [plantedBank, beyondBank] = plantedBanks;
@@ -451,6 +457,13 @@ WeirPool.createLandscape = () => {
     plant(downstreamPlants, downstreamRandom);
     plant(WeirPool.footbridgeBeachPlants(), seededRandom(1887));
     plant(WeirPool.lockEntrancePlants(), seededRandom(1904));
+    /** Number the cell of the weir reach that a plant stands in, so out-of-view cells are skipped. */
+    const plantCellAt = (x, z) =>
+      Math.floor((x - bounds.minX) / WEIR_PLANT_CELL) +
+      Math.floor((z - bounds.minZ) / WEIR_PLANT_CELL) * WEIR_PLANT_STRIDE;
+    group.add(
+      ...(isBatched ? WeirPool.plantBatches.gather(plantMeshes, plantCellAt) : plantMeshes),
+    );
     return { foliage, species };
   }
 
