@@ -354,8 +354,6 @@ photographs. The Twickenham side is much better mapped. Build the sheds and cott
 
 ### Phase 7: Ham House reach
 
-Built, apart from the faults and checks listed in `docs/plans/handoff.md`.
-
 - Ham House as its own module, `src/ham-house.js`: the river front in full, the other sides simply.
 - Its forecourt, avenue and grounds, using `extraGround`.
 - Orleans House's Octagon on the opposite bank, and the ferry landings.
