@@ -115,13 +115,14 @@ WeirPool.pontoons = (() => {
    * @param {number[]} from Where its line starts on the pontoon, as [x, z].
    * @param {number[]} to Where it meets the bank.
    * @param {number} [start] Metres along the line to where the gangway itself starts, at the pontoon's edge.
+   * @param {number} [bankHeight] Height in metres of the bank where the gangway lands.
    * @returns {Array<{geometry: THREE.BufferGeometry, color: number}>} Parts ready to merge.
    */
-  function gangwayToBank([ax, az], [bx, bz], start = 0) {
+  function gangwayToBank([ax, az], [bx, bz], start = 0, bankHeight = GROUND) {
     const t = start / Math.hypot(bx - ax, bz - az);
     return gangwayParts(
       [ax + (bx - ax) * t, DECK_HEIGHT + 0.08, az + (bz - az) * t],
-      [bx, GROUND + 0.08, bz],
+      [bx, bankHeight + 0.08, bz],
       { width: 1.2, railColor: 0x8d9290 },
     );
   }
@@ -183,16 +184,20 @@ WeirPool.pontoons = (() => {
    * @param {number[][]} site.water The outline of the river.
    * @param {Array<number[][]>} site.islands The lines round its islands.
    * @param {(point: number[]) => boolean} [site.isAfloat] Whether a point that is not in the river is in other water.
+   * @param {(x: number, z: number) => number} [site.bankHeightAt] Height of the bank where a gangway lands.
    * @returns {Array<{geometry: THREE.BufferGeometry, color: number}>} Parts ready to merge.
    */
   function mappedPierParts(piers, site) {
+    const bankHeightAt = site.bankHeightAt ?? (() => GROUND);
     return piers
       .map((pier) => describePier(pier, site))
       .flatMap(({ floating, gangway }) => [
         ...(floating.length > 1
           ? [...pontoonAlong(floating, PIER_HALF_WIDTH), ...pilesFor(floating, PIER_HALF_WIDTH)]
           : []),
-        ...(gangway ? gangwayToBank(...gangway, PIER_HALF_WIDTH - 0.2) : []),
+        ...(gangway
+          ? gangwayToBank(...gangway, PIER_HALF_WIDTH - 0.2, bankHeightAt(...gangway[1]))
+          : []),
       ]);
   }
 

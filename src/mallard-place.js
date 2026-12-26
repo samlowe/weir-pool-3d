@@ -475,7 +475,9 @@ WeirPool.createMallardPlace = () => {
     const outline = [...world.downstreamWater, world.downstreamWater[0]];
     const reachesBank = (pier) => closestOnPolyline(...pier[1], outline).distance < 1;
     return world.downstreamPiers.flatMap((pier) =>
-      reachesBank(pier) ? gangwayToBank(pier[0], pier[1], 0.7) : pontoonAlong(pier, 0.9),
+      reachesBank(pier)
+        ? gangwayToBank(pier[0], pier[1], 0.7, WeirPool.strawberryValeBank.bankHeightAt(...pier[1]))
+        : pontoonAlong(pier, 0.9),
     );
   }
 

@@ -82,7 +82,10 @@ WeirPool.createLandscape = () => {
    * lock-entrance.js draws. The stretches still count as earth, so that chance falls on the banks either side as before.
    */
   const describeStep = (x, z) => ({
-    isBuiltElsewhere: WeirPool.footbridgeBeach.isEdge(x, z) || world.isLockEntranceWall(x, z),
+    isBuiltElsewhere:
+      WeirPool.footbridgeBeach.isEdge(x, z) ||
+      world.isLockEntranceWall(x, z) ||
+      WeirPool.strawberryValeBank.isUpstreamPiling(x, z),
   });
 
   /**
@@ -120,7 +123,9 @@ WeirPool.createLandscape = () => {
 
   /** Trace the banks from Mallard Place to the downstream edge, joined to those above. */
   function traceDownstreamBank() {
-    const steps = traceBank(world.downstreamWater, (i, x, z) => world.isGardenWall(x, z));
+    const steps = traceBank(world.downstreamWater, (i, x, z) =>
+      WeirPool.strawberryValeBank.isUpstreamPiling(x, z),
+    );
     riverBanks.joinReaches(upstreamBanks[0].steps, steps);
     return asTidalBank(steps);
   }
@@ -199,6 +204,7 @@ WeirPool.createLandscape = () => {
         eraseLine(world.weir, 2),
         eraseLine([world.SLIPWAY.top, world.SLIPWAY.bottom], world.SLIPWAY.width, "butt"),
         ...riverBanks.slopeOutlines(banks).map((slope) => eraseArea(slope)),
+        ...WeirPool.strawberryValeBank.upstreamGroundCuts.map((cut) => eraseArea(cut)),
       ],
     };
     const stubLayers = {
@@ -454,7 +460,10 @@ WeirPool.createLandscape = () => {
   const painting = describeGround();
   addGround(painting);
   const bankMaterials = riverBanks.createMaterials(random);
-  group.add(...riverBanks.createMeshes(banks, bankMaterials));
+  group.add(
+    ...riverBanks.createMeshes(banks, bankMaterials),
+    WeirPool.strawberryValeBank.buildUpstream(),
+  );
   const stubMeshes = riverBanks.createMeshes(stubBanks, bankMaterials);
   stubGroup.add(
     ...(hasLowerReaches

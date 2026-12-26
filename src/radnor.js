@@ -4,7 +4,16 @@
  * OpenStreetMap; this file has what else is known about it, and what has been made up to fill the gaps.
  */
 WeirPool.reachDesigns.radnor = (() => {
-  const { world, util, pontoons, planting, marinersEntrance, radnorCrossDeep } = WeirPool;
+  const {
+    world,
+    util,
+    pontoons,
+    planting,
+    marinersEntrance,
+    radnorCrossDeep,
+    radnorGardensBank,
+    strawberryValeBank,
+  } = WeirPool;
   const { LEVELS } = world;
   const { boxAt, rodBetween, gangwayParts, toPoints, lerp, distanceToPolyline } = util;
   const { ground: GROUND } = LEVELS;
@@ -160,11 +169,13 @@ WeirPool.reachDesigns.radnor = (() => {
   }
 
   /**
-   * Tell whether the river's edge is walled: all the Middlesex side, but for the little beach by Radnor Gardens, and on the Ham side
-   * the entrance to the lake.
+   * Tell whether the river's edge is walled: the Middlesex side outside Strawberry Vale's earth stretches and Radnor Gardens' natural
+   * bank, and on the Ham side the entrance to the lake.
    */
   const isWalledAt = (i, x, z) =>
-    (i < downstreamCut.edge && !(z < -1056 && z > -1150 && x > -806)) ||
+    (i < downstreamCut.edge &&
+      !(z < -1056 && z > -1294.7) &&
+      !strawberryValeBank.isRadnorEarth(x, z)) ||
     marinersEntrance.isWall(x, z);
 
   /** Tell whether Swan Island's edge is walled: all but the point at its upstream end. */
@@ -340,13 +351,20 @@ WeirPool.reachDesigns.radnor = (() => {
         height: 1.3 + random() * 0.4,
       }));
     });
-    return [...trees, ...hedge, ...overhangingBushes(random), ...marinersEntrance.listPlants()];
+    return [
+      ...trees,
+      ...hedge,
+      ...overhangingBushes(random),
+      ...marinersEntrance.listPlants(),
+      ...strawberryValeBank.listRadnorPlants(),
+    ];
   }
 
-  /** List the growth that spills over the school's river wall and the south wall of the Young Mariners' entrance. */
+  /** List the growth that spills over the school's river wall, Radnor Gardens' bank, and the south wall of the Young Mariners' entrance. */
   const listOvergrowth = () => [
     ...schoolWallPlants(util.seededRandom(1735)),
     ...marinersEntrance.listOvergrowth(),
+    ...radnorGardensBank.listPlants(),
   ];
 
   /** Tell whether a point is well out on the Young Mariners' lake. */
@@ -362,7 +380,12 @@ WeirPool.reachDesigns.radnor = (() => {
     ]);
     const others = pontoons.mappedPierParts(
       DATA.piers.map(toPoints).filter((pier) => !isOutline(pier)),
-      { water, islands: [SWAN_ISLAND], isAfloat: isInLake },
+      {
+        water,
+        islands: [SWAN_ISLAND],
+        isAfloat: isInLake,
+        bankHeightAt: strawberryValeBank.bankHeightAt,
+      },
     );
     return [...swan, ...others];
   }
@@ -457,7 +480,11 @@ WeirPool.reachDesigns.radnor = (() => {
     pieceAt,
     isWalledAt,
     isIslandWalledAt,
-    isWallBuiltAt: (x, z) => marinersEntrance.isWall(x, z) || isSchoolWall(x, z),
+    isWallBuiltAt: (x, z) =>
+      marinersEntrance.isWall(x, z) ||
+      isSchoolWall(x, z) ||
+      radnorGardensBank.isBankBuiltAt(x, z) ||
+      strawberryValeBank.isRadnorPiling(x, z),
     isIslandWallBuiltAt: WeirPool.swanIslandYard.isSlipEdge,
     fitIsland: WeirPool.swanIslandYard.fitIsland,
     isLakeWalledAt: marinersEntrance.isLakeWalled,
@@ -465,10 +492,16 @@ WeirPool.reachDesigns.radnor = (() => {
     fitLake: marinersEntrance.fitLake,
     isStubWalledAt,
     isBuiltUp,
-    groundCuts: [...marinersEntrance.groundCuts, WeirPool.swanIslandYard.slip],
+    groundCuts: [
+      ...marinersEntrance.groundCuts,
+      ...strawberryValeBank.radnorGroundCuts,
+      ...radnorGardensBank.groundCuts,
+      WeirPool.swanIslandYard.slip,
+    ],
     keepClear: [
       ...marinersEntrance.groundCuts,
       ...marinersEntrance.footprints,
+      ...radnorGardensBank.groundCuts,
       HEAD_OF_SWAN_ISLAND,
       BOWLING_GREEN,
       PLAYGROUND,
@@ -491,6 +524,8 @@ WeirPool.reachDesigns.radnor = (() => {
     buildLandmarks: () => [
       WeirPool.radnorLandmarks.build(),
       buildSchoolWall(),
+      radnorGardensBank.build(),
+      strawberryValeBank.buildRadnor(),
       marinersEntrance.build(),
       WeirPool.swanIslandYard.build(),
     ],
