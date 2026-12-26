@@ -149,7 +149,45 @@ WeirPool.radnorMoorings = (() => {
     roof: 0x9a835f,
   }));
 
-  const houseboats = [...alongPontoon, ...alongIsland, ...dinghies];
+  /** The river sides of the mapped landing stages by Cross Deep, from their upstream ends, and half the width of each stage. */
+  const CROSS_DEEP_STAGES = {
+    upper: [
+      [-708.5, -1422.4],
+      [-705.8, -1431.1],
+    ],
+    middle: [
+      [-697.6, -1445.5],
+      [-692.4, -1455.4],
+    ],
+    lower: [
+      [-690.9, -1457.8],
+      [-685.1, -1466.7],
+    ],
+  };
+  const STAGE_HALF = 0.9;
+
+  /** Lay a boat along one of those stages, by metres to its stern from the stage's upstream end, its length and half its beam. */
+  const byStage = (stage, along, length, half) =>
+    besideLine(CROSS_DEEP_STAGES[stage], along, STAGE_HALF + 0.25 + half, length);
+
+  /** The boats there, after a photograph: a white cruiser with a dark canopy, a small open boat, and one under a blue cover. */
+  cruisers.push({ ...byStage("upper", 0.4, 8.4, 8.4 * CRUISER_HALF_BEAM), style: 1 });
+  const byCrossDeep = [
+    {
+      ...byStage("middle", 5.4, 4.8, BEAMS.dinghy / 2),
+      kind: "dinghy",
+      color: 0xecebe4,
+      roof: 0xb9b6aa,
+    },
+    {
+      ...byStage("lower", 5.2, 6.8, BEAMS.covered / 2),
+      kind: "covered",
+      color: 0x2c4a86,
+      roof: 0x6d93b8,
+    },
+  ];
+
+  const houseboats = [...alongPontoon, ...alongIsland, ...dinghies, ...byCrossDeep];
 
   /** Mooring piles that stand in the water along the river side of the island. */
   const PILES = [

@@ -9,6 +9,9 @@
 WeirPool.reachDesigns["ham-house"] = (() => {
   const { util, pontoons, world, hamHouseMoorings } = WeirPool;
   const { toPoints, mergeParts, boxAt, rodBetween, frameBetween, seededRandom, lerp } = util;
+  /** What each part of the reach adds, each from a file of its own. */
+  const PARTS = [WeirPool.hamHouseEstate, WeirPool.marbleHill, WeirPool.hamHouseCarPark];
+  const gatherFrom = (list) => PARTS.flatMap((part) => part[list]());
   const { ground: GROUND, tidal: TIDAL } = world.LEVELS;
   const DATA = WeirPool.REACH_DATA?.["ham-house"];
   if (!DATA) return undefined;
@@ -29,70 +32,10 @@ WeirPool.reachDesigns["ham-house"] = (() => {
     631392416: { eaves: 11, top: 13.5, crown: 0.2, wall: 0x9c5a42, roof: 0x5b6066, chimneys: 0 },
   };
 
-  /** Grounds, as [x, z] outlines, that are kept open. The car park is mapped, and the drive and Marble Hill's lawn lie between mapped woods. */
-  const CAR_PARK = [
-    [81, -1722],
-    [152, -1727],
-    [165, -1688],
-    [128, -1680],
-    [116, -1675],
-    [83, -1689],
-  ];
-  const DRIVE = [
-    [313, -1787],
-    [323, -1768],
-    [330, -1750],
-    [364, -1675],
-    [376, -1648],
-    [394, -1656],
-    [381, -1674],
-    [357, -1726],
-    [348, -1771],
-    [340, -1794],
-  ];
-  const FORECOURT = [
-    [379, -1637],
-    [408, -1650],
-    [427, -1597],
-    [391, -1583],
-  ];
-  const MARBLE_HILL_LAWN = [
-    [457, -2151],
-    [477, -2160],
-    [502, -2127],
-    [514, -2106],
-    [582, -2090],
-    [610, -2041],
-    [628, -2020],
-    [580, -2018],
-    [557, -2003],
-    [558, -1985],
-    [598, -1992],
-    [572, -1973],
-    [530, -1955],
-    [514, -1982],
-    [492, -1984],
-    [466, -2030],
-    [456, -2076],
-  ];
-  const SLIPWAY = { x: 115.5, z: -1742.2, width: 6 };
-  const SLIPWAY_APPROACH = [
-    [110, -1746],
-    [122, -1746],
-    [122, -1733],
-    [110, -1733],
-  ];
-
   /** The ferry's jetty on the Ham side, from the grass by the towpath to its end over the water's edge, as [x, z] pairs. */
   const HAM_JETTY = [
     [462.9, -1819.4],
     [460.2, -1825.2],
-  ];
-  const HAM_LANDING = [
-    [456, -1828],
-    [465, -1831],
-    [468, -1820],
-    [460, -1817],
   ];
   /** The pier that the ferry lies at on the Twickenham side: these many of its points are the jetty out to the pontoon. */
   const TWICKENHAM_JETTY_POINTS = 5;
@@ -142,36 +85,23 @@ WeirPool.reachDesigns["ham-house"] = (() => {
     ];
   }
 
-  /** Build all the plain blocks in one mesh. */
+  /** List the buildings that no file builds in full yet. */
+  const listBlocks = () =>
+    DATA.buildings.filter(
+      ({ id }) => BLOCKS[id] && !PARTS.some(({ builds }) => builds.includes(id)),
+    );
+
+  /** Build all the plain blocks in one mesh, if there are any. */
   function buildBlocks() {
-    const blocks = DATA.buildings.filter(({ id }) => BLOCKS[id]);
+    const blocks = listBlocks();
+    if (!blocks.length) return [];
     const mesh = new THREE.Mesh(
       mergeParts(blocks.flatMap(blockParts)),
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
     );
     mesh.name = "ham-house-stand-ins";
     mesh.castShadow = mesh.receiveShadow = true;
-    return mesh;
-  }
-
-  /** Build the slipway as a ramp on top of the bank, which goes on down under the water. */
-  function slipwayPart() {
-    const { x, z, width } = SLIPWAY;
-    const profile = [
-      [6, TIDAL - 1.6],
-      [6, TIDAL - 0.9],
-      [-2.7, GROUND + 0.16],
-      [-5, GROUND + 0.09],
-      [-5, GROUND - 0.4],
-      [-2, GROUND - 1.5],
-    ].map(([out, y]) => new THREE.Vector2(out, y));
-    const geometry = new THREE.ExtrudeGeometry(new THREE.Shape(profile), {
-      depth: width,
-      bevelEnabled: false,
-    })
-      .rotateY(Math.PI / 2)
-      .translate(x - width / 2, 0, z);
-    return { geometry, color: 0xa9a294 };
+    return [mesh];
   }
 
   /**
@@ -237,7 +167,7 @@ WeirPool.reachDesigns["ham-house"] = (() => {
     ];
   }
 
-  /** Build the pontoons, jetties and slipway, and the slab that stands in for the floating boathouse. */
+  /** Build the pontoons and jetties, and what each part of the reach adds. */
   function listParts() {
     const piers = DATA.piers.map(toPoints);
     const isArea = (pier) => pier[0].join() === pier[pier.length - 1].join();
@@ -245,15 +175,13 @@ WeirPool.reachDesigns["ham-house"] = (() => {
     const lines = piers
       .filter((pier) => !isArea(pier))
       .map((pier) => (pier === ferryPier ? pier.slice(TWICKENHAM_JETTY_POINTS - 1) : pier));
-    const { x, z, angle, length, halfBeam } = hamHouseMoorings.BOATHOUSE;
     return [
       ...pontoons.mappedPierParts(lines, { water, islands: [] }),
       ...piers
         .filter(isArea)
         .map((pier) => solidPart(pier.slice(0, -1), TIDAL - 0.2, TIDAL + 0.55, 1, 0xa8a297)),
       ...listJetties(ferryPier),
-      { geometry: boxAt(halfBeam * 2, 3, length, x, TIDAL + 1.4, z, angle), color: 0x5a6b62 },
-      slipwayPart(),
+      ...gatherFrom("listParts"),
     ];
   }
 
@@ -262,7 +190,7 @@ WeirPool.reachDesigns["ham-house"] = (() => {
     pieceAt: (x) => [260, 440].filter((end) => x > end).length,
     isWalledAt: (i, x) => i < downstreamCut.edge && x < WALL_END_X,
     isIslandWalledAt: () => false,
-    isWallBuiltAt: () => false,
+    isWallBuiltAt: (x, z) => PARTS.some((part) => part.isBankBuiltAt(x, z)),
     isIslandWallBuiltAt: () => false,
     fitIsland: (outline) => outline,
     isLakeWalledAt: () => false,
@@ -270,27 +198,23 @@ WeirPool.reachDesigns["ham-house"] = (() => {
     fitLake: (outline) => outline,
     isStubWalledAt: () => false,
     isBuiltUp: () => true,
-    groundCuts: [],
-    keepClear: [CAR_PARK, DRIVE, FORECOURT, MARBLE_HILL_LAWN, SLIPWAY_APPROACH, HAM_LANDING],
+    groundCuts: PARTS.flatMap(({ groundCuts }) => groundCuts),
+    keepClear: PARTS.flatMap(({ keepClear }) => keepClear),
     extraGround: [
       { minX: 361, maxX: 519, minZ: -1659, maxZ: -1501 },
       { minX: 361, maxX: 519, minZ: -2299, maxZ: -2141 },
     ],
-    describeCover: ({ area }) => [
-      area(MARBLE_HILL_LAWN, "#7d9a4a"),
-      area(CAR_PARK, "#a39a86"),
-      area(FORECOURT, "#b7a988"),
-      area(SLIPWAY_APPROACH, "#a9a294"),
-    ],
+    describeCover: (ground) => PARTS.flatMap((part) => part.describeCover(ground)),
     describeBuildings: (buildings) =>
-      buildings.map((building) => ({ ...building, landmark: Boolean(BLOCKS[building.id]) })),
-    /** The tree beside the Ham landing in the photograph, just upstream of the jetty. */
-    listPlants: () => [
-      { species: "ash", x: 453.5, z: -1821.4, y: GROUND - 0.4, height: 10, breadth: 8 },
-    ],
-    listOvergrowth: () => [],
+      buildings.map((building) => ({
+        ...building,
+        landmark:
+          Boolean(BLOCKS[building.id]) || PARTS.some(({ builds }) => builds.includes(building.id)),
+      })),
+    listPlants: () => gatherFrom("listPlants"),
+    listOvergrowth: () => gatherFrom("listOvergrowth"),
     moorBoats: () => WeirPool.cruisers.moor(hamHouseMoorings.boats),
-    buildLandmarks: () => [buildBlocks()],
+    buildLandmarks: () => [...buildBlocks(), ...gatherFrom("buildLandmarks")],
     listParts,
   };
 })();

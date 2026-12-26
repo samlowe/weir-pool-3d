@@ -199,6 +199,7 @@ WeirPool.defineReach({
     }
     context.lineCap = "butt";
     WeirPool.eelPieMoorings?.draw(sheet);
+    WeirPool.eelPieRiversideMoorings?.draw(sheet);
   },
 });
 

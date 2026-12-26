@@ -236,10 +236,10 @@ WeirPool.createOrdinaryBuildings = (() => {
 
   /**
    * Extrude mapped footprints into houses with hipped roofs and flat-roofed riverside blocks.
-   * @param {object[]} buildings From the map data: each with flat points, levels if known, hasBalconies if it is false for a
-   *   large one by the river, isOld if a large one has the walls and windows of a house, isRendered if whether it has pale walls is
-   *   known, and roofTint, the red, green and blue that its roof tiles are multiplied by. Those marked as a landmark or a station are
-   *   left out, as they are built one by one.
+   * @param {object[]} buildings From the map data: each with flat points, levels if known, builtLevels to build it to another height
+   *   without changing the looks that chance gives the rest, hasBalconies if it is false for a large one by the river, isOld if a large
+   *   one has the walls and windows of a house, isRendered if whether it has pale walls is known, and roofTint, the red, green and blue
+   *   that its roof tiles are multiplied by. Those marked as a landmark or a station are left out, as they are built one by one.
    * @param {() => number} chance Random numbers from 0 to 1, for their looks.
    * @param {object} [materials] What an earlier call returned, to share its textures instead of painting more.
    * @returns {{group: THREE.Group, materials: object}} The buildings, and what they are made of.
@@ -262,8 +262,9 @@ WeirPool.createOrdinaryBuildings = (() => {
       if (signedArea < 0) points = points.reverse();
       const area = Math.abs(signedArea);
       const isLarge = area > 420;
-      const storeys =
+      const likelyStoreys =
         building.levels ?? (isLarge ? 3 + Math.floor(chance() * 3) : area < 45 ? 1 : 2);
+      const storeys = building.builtLevels ?? likelyStoreys;
       const base = LEVELS.ground - 0.6;
       const eaves = LEVELS.ground + storeys * 2.9;
       const isPale = chance() >= 0.5;

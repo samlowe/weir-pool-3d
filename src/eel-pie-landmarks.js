@@ -8,6 +8,7 @@ WeirPool.eelPieLandmarks = (() => {
     ...WeirPool.EEL_PIE_SWAN_IDS,
     ...WeirPool.EEL_PIE_BARMY_ARMS_IDS,
     ...WeirPool.EEL_PIE_WHARF_IDS,
+    392359870,
   ];
   /** Colours of the island's boarded chalets: the pastels that the council's appraisal of the conservation area describes. */
   const CHALET_COLORS = [0xdfe6e4, 0xe9e2c8, 0xb9cbd3, 0xc9d3b5, 0xe6cfc4, 0x8fa5a0, 0xd8d5cb];
@@ -93,6 +94,8 @@ WeirPool.eelPieLandmarks = (() => {
       if (!builtByHand.has(Number(id))) addChalet(kit, points, looks);
     }
     WeirPool.addEelPieFrontage(kit);
+    WeirPool.addEelPieEyot(kit);
+    WeirPool.addEelPieRiverside(kit);
     kit.addMeshes();
     kit.group.name = "eel-pie-landmarks";
     return kit.group;

@@ -384,36 +384,6 @@ WeirPool.addEelPieClubs = (kit) => {
       addMass(frame, [u - 0.12, u + 0.12, -3.9, -0.9], [-0.55, -0.28], surfaces.timber, 0x6c5b49);
   }
 
-  /**
-   * Build the low white house with a black timbered gable and red roof that a photograph shows down the bank from the Twickenham Yacht
-   * Club. It is not in the map data: it stands here by the landing stages that are, behind its hedge, and its size is a guess.
-   */
-  function addTimberedHouse() {
-    const frame = createFrame([8, -1845], [1, -0.13]);
-    const across = createFrame([21, -1846.4], [-0.13, -1]);
-    const RED_TILE = 0xb06a52;
-    addGabledRange(across, {
-      from: 0.4,
-      width: 5.6,
-      front: 0,
-      depth: 14,
-      eaves: 2.5,
-      ridge: 5,
-      roof: RED_TILE,
-    });
-    const shape = { from: 0, width: 6, front: -0.6, depth: 8, eaves: 2.6, ridge: 5.6 };
-    addGabledRange(frame, { ...shape, roof: RED_TILE });
-    const wall = createWall(frame, [0, -0.6], [6, -0.6]);
-    addBar(wall, [0, 6], [2.5, 2.68], [0, 0.06], COLOR.black);
-    for (let s = 0.75; s < 5.6; s += 0.75)
-      addBrace(wall, [s, 2.6], [s, 5.4 - Math.abs(s - 3)], COLOR.black, 0.16);
-    addOpening(wall, "casement", [0.7, 0.8, 1.8, 1.3]);
-    addOpening(wall, "casement", [3.5, 0.8, 1.8, 1.3]);
-    addMass(frame, [2.7, 3.3, 5, 5.6], [5, 6.8], surfaces.render, COLOR.white, 0x9d5c49);
-    kit.addHedge(frame, [-20, 14], [-5.2, -3.8], 1.9, COLOR.box);
-  }
-
   addRichmondClub();
   addTwickenhamClub();
-  addTimberedHouse();
 };

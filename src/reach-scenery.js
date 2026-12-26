@@ -21,6 +21,7 @@
  *   describeBuildings Turns the map's list of buildings into the one to build.
  *   listPlants        Lists plants placed by hand.
  *   listOvergrowth    Lists more of them, whose looks are drawn apart so that they leave those of all else as they are.
+ *   listAddedPlants   Lists still more, if any, whose looks are drawn apart from those of all the others.
  *   moorBoats         Builds the boats that are moored, if the reach has a drawObstacles that draws them.
  *   buildLandmarks    Builds the buildings that describeBuildings marked as landmarks.
  *   listParts         Lists the parts of whatever else is built, to be merged.
@@ -209,6 +210,7 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
     return [
       ...plant(plants, random),
       ...plant(design.listOvergrowth(), util.seededRandom(design.seed + 1)),
+      ...plant(design.listAddedPlants?.() ?? [], util.seededRandom(design.seed + 2)),
     ];
   }
 

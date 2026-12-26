@@ -1,8 +1,8 @@
 /*
  * What stands at the water's edge about the channel between Twickenham and Eel Pie Island: the footbridge, the gravel foreshore by it, the
- * Embankment's rails and lamps, the balustrade of York House's gardens, and the island's slipways, steps and quays. Their lines are from
- * OpenStreetMap and their looks from photographs taken from the river and the bank; heights are judged by eye. No figure was found for the
- * headroom under the bridge.
+ * Embankment's rails and lamps, the balustrade of York House's gardens, the island's slipways, steps and quays, and Thames Eyot with its
+ * lawn, wall and pavilion across from the island's upstream tip. Their lines are from OpenStreetMap and their looks from photographs
+ * taken from the river and the bank; heights are judged by eye. No figure was found for the headroom under the bridge.
  */
 WeirPool.eelPieEmbankment = (() => {
   const { world, util, marinersEntrance, eelPieMoorings } = WeirPool;
@@ -122,10 +122,34 @@ WeirPool.eelPieEmbankment = (() => {
     [-443.9, -1715.8],
     [-464.9, -1697],
   ];
-  const isOn = (line, x, z) => distanceToPolyline(x, z, line) < 0.05;
+  /**
+   * The river wall before Thames Eyot and Eyot Lodge, from under the pavilion down to the boat house. Its first two metres are in the
+   * reach upstream, whose own wall this one stands just before.
+   */
+  const EYOT_WALL = [
+    [-673.74, -1498.18],
+    [-672.42, -1499.94],
+    [-589.6, -1616.2],
+    [-571.7, -1644],
+  ];
+  /** The balustrade on it, which starts past the pavilion's porch. */
+  const EYOT_BALUSTRADE = [[-667.45, -1507.09], ...EYOT_WALL.slice(2)];
+  /** Its steps down to the water: which of its edges they are in, metres along that, and half their width and how far down they go. */
+  const EYOT_STEPS = { edge: 1, along: 76.4, half: 3.3, drop: 2.6 };
+  /** The lawn behind it, which is planted by hand. */
+  const EYOT_LAWN = [
+    [-672.5, -1500],
+    [-571.7, -1644],
+    [-585, -1656],
+    [-608, -1640],
+    [-632, -1606],
+    [-661, -1566],
+    [-690, -1505],
+  ];
+  const isOn = (line, x, z) => distanceToPolyline(x, z, line) < 0.09;
   /** The part of the Embankment by the Barmy Arms, whose wall is dark with damp. */
   const DAMP_WALL = EMBANKMENT.slice(4);
-  const mainlandWalls = [BRIDGE_QUAY, DAMP_WALL, GARDEN_WALL, CLUB_DOCK];
+  const mainlandWalls = [BRIDGE_QUAY, DAMP_WALL, GARDEN_WALL, CLUB_DOCK, EYOT_WALL.slice(1)];
   const islandWalls = [WHARF, ROWING_CLUB, HUT_QUAY, SLIP_FOOT, STUDIO_QUAY];
 
   /** Tell whether the mainland's edge is built here, given a point on it. */
@@ -202,6 +226,7 @@ WeirPool.eelPieEmbankment = (() => {
         0x9d9a8c,
       ),
       marinersEntrance.buildWalls(stretchesOf(DAMP_WALL), 0x7b745a),
+      marinersEntrance.buildWalls(stretchesOf(EYOT_WALL), 0xfff2d8),
     ];
   }
 
@@ -450,8 +475,8 @@ WeirPool.eelPieEmbankment = (() => {
     return [...posts, ...rails, ...laidUp];
   }
 
-  /** Stand turned balusters in a run between square piers under a stone rail, on top of the garden wall. */
-  function balustradeParts() {
+  /** Stand turned balusters in a run between square piers under a stone rail, on top of a wall along a line, so many metres apart. */
+  function balustradeParts(line, { stone, every = 0.31, sides = 5 }) {
     const profile = [
       [0.09, 0],
       [0.09, 0.08],
@@ -460,9 +485,8 @@ WeirPool.eelPieEmbankment = (() => {
       [0.045, 0.56],
       [0.085, 0.64],
     ].map(([radius, y]) => new THREE.Vector2(radius, y));
-    const stone = 0xd5d0c3;
-    return GARDEN_WALL.slice(2).flatMap((end, i) => {
-      const frame = frameBetween(GARDEN_WALL[i + 1], end);
+    return line.slice(1).flatMap((end, i) => {
+      const frame = frameBetween(line[i], end);
       const inland = 0.28;
       const box = (across, height, long, y, along) => ({
         geometry: framedBox(frame, across, height, long, -inland, y, along),
@@ -476,10 +500,10 @@ WeirPool.eelPieEmbankment = (() => {
       ];
       for (let k = 0; k <= bays; k++) parts.push(box(0.5, 1.1, 0.5, GROUND + 0.55, k * bay));
       if (frame.length < 3) return parts;
-      for (let along = 0.45; along < frame.length - 0.3; along += 0.31) {
+      for (let along = 0.45; along < frame.length - 0.3; along += every) {
         if (along % bay < 0.35 || bay - (along % bay) < 0.35) continue;
         parts.push({
-          geometry: new THREE.LatheGeometry(profile, 5).translate(
+          geometry: new THREE.LatheGeometry(profile, sides).translate(
             ...frame.at(-inland, GROUND + 0.18, along),
           ),
           color: stone,
@@ -573,6 +597,7 @@ WeirPool.eelPieEmbankment = (() => {
       [-109, -1904],
       [-121, -1904],
     ],
+    EYOT_LAWN,
   ];
 
   /** Build the small inflatable drawn up before the White Swan: grey tubes with blue ends, a floor and an outboard. */
@@ -618,9 +643,8 @@ WeirPool.eelPieEmbankment = (() => {
     ];
   }
 
-  /** Float the round mooring buoy off the slipway: orange, with a pale top, and a ring to tie to. */
-  function slipBuoyParts() {
-    const { x, z, radius } = eelPieMoorings.SLIP_BUOY;
+  /** Float a round mooring buoy: orange, with a pale top, and a ring to tie to. */
+  function mooringBuoyParts({ x, z, radius }) {
     const ring = radius + 0.2;
     return [
       { geometry: new THREE.SphereGeometry(radius, 16, 10).translate(x, 0.14, z), color: 0xe8642c },
@@ -692,11 +716,13 @@ WeirPool.eelPieEmbankment = (() => {
     ...slipAndStepParts(),
     ...pileParts(),
     ...yardThingParts(),
-    ...balustradeParts(),
+    ...balustradeParts(GARDEN_WALL.slice(1), { stone: 0xd5d0c3 }),
+    ...balustradeParts(EYOT_BALUSTRADE, { stone: 0xa8a494, every: 0.44, sides: 4 }),
     ...embankmentParts(),
     ...clubPontoonParts(),
     ...swanShoreParts(),
-    ...slipBuoyParts(),
+    ...mooringBuoyParts(eelPieMoorings.SLIP_BUOY),
+    ...mooringBuoyParts(eelPieMoorings.EYOT_BUOY),
     ...puntParts(),
     ...parkedCarParts(),
   ];
@@ -704,6 +730,8 @@ WeirPool.eelPieEmbankment = (() => {
   return {
     EMBANKMENT,
     GARDEN_WALL,
+    EYOT_WALL,
+    EYOT_STEPS,
     BUILT_OVER,
     groundCuts,
     isMainlandBuilt,
@@ -822,4 +850,477 @@ WeirPool.addEelPieFrontage = (kit) => {
     ],
     COLOR.white,
   );
+};
+
+/**
+ * Ids in OpenStreetMap of the flats behind the lawn on the Twickenham side, across from the island's upstream tip: Thames Eyot, and Eyot
+ * Lodge just downstream of it.
+ */
+WeirPool.EEL_PIE_EYOT_IDS = [284814118, 397007165];
+
+/**
+ * Build Thames Eyot, Eyot Lodge, the white pavilion upstream of them and what is on their long river wall. All are after three
+ * photographs taken from the river, one of them the front seen straight on, from which the sections and windows were counted. Footprints
+ * are from OpenStreetMap but for the pavilion's, which is not mapped and was placed by its bearings in two of the photographs, good to
+ * about four metres along the wall. Heights are judged by eye. The back, which no photograph shows, is made up and plain.
+ * @param {object} kit From createBuildingKit.
+ */
+WeirPool.addEelPieEyot = (kit) => {
+  const { surfaces, createFrame, createWall, wallsOf, clad, cladStrip, addPanel, addPatch } = kit;
+  const { addMass, addBar, addDeck, addSlopedRoof } = kit;
+  const { EYOT_WALL, EYOT_STEPS } = WeirPool.eelPieEmbankment;
+  const [WHITE, GLASS, CURTAIN, DARK_GLASS] = [0xeeeee8, 0x35424a, 0xa9b1b0, 0x232c32];
+  const [BRICK, TOWER_BRICK, LINE, TILE] = [0x977263, 0xa67c68, 0x574640, 0x7a5748];
+  const [LODGE_BRICK, LODGE_TILE, SHADE] = [0xb99a78, 0xb0705a, 0x3f3530];
+  const RIVER_BED = -5;
+  const onMap = createFrame([0, 0], [1, 0]);
+  /** Turn a map position into one for onMap, whose inland is north. */
+  const flat = ([x, z]) => [x, -z];
+  const wallBetween = (from, to) => createWall(onMap, flat(from), flat(to));
+
+  /** The corners of Thames Eyot: its front from its upstream end down to the other, and its back on the way up again. */
+  const FRONT = [
+    [-672.3, -1536.5],
+    [-659.2, -1564.4],
+    [-629.4, -1605.3],
+    [-607.5, -1627.3],
+  ];
+  const BACK = [
+    [-613.4, -1633.6],
+    [-639, -1610.5],
+    [-667, -1571.8],
+    [-680.9, -1540.5],
+  ];
+  const [STOREY, PLINTH, EAVES, TOP, TOWER_TOP] = [2.8, 0.35, 8.8, 11.5, 14.6];
+  /** Metres that the tiled storey leans back by from its foot to its top. */
+  const LEAN = 1.15;
+  /** The windows of its three sections, bay by bay from upstream: broad, narrow, or a small pair. */
+  const SECTIONS = ["BBBPBBPN", "NPBBPNBBNPBBPN", "NPBBPBBB"];
+  const BROAD = { width: 2.1, height: 1.6 };
+  const NARROW = { width: 1.35, height: 1.6 };
+
+  /** Glaze a white window of so many lights across, each with a small pane over it, by its left edge, foot, width and height. */
+  function addLights(wall, [from, foot, width, height], lights, out = 0.06, isCurtained = false) {
+    addPatch(wall, [from, foot, width, height], surfaces.plain, WHITE, out);
+    const [bar, split] = [0.075, height * 0.68];
+    const each = (width - bar) / lights;
+    for (let i = 0; i < lights; i++) {
+      const left = from + bar + i * each;
+      const glass = isCurtained && i !== 1 ? CURTAIN : GLASS;
+      for (const [low, high] of [
+        [bar, split],
+        [split + bar, height - bar],
+      ])
+        addPatch(
+          wall,
+          [left, foot + low, each - bar, high - low],
+          surfaces.plain,
+          glass,
+          out + 0.02,
+        );
+    }
+  }
+
+  /** Set the window or windows of one bay of a brick floor, about the middle of the bay. */
+  function addBay(wall, kind, middle, floor, isCurtained) {
+    const sill = PLINTH + floor * STOREY + 0.65;
+    if (kind === "P") {
+      for (const side of [-0.72, 0.72])
+        addLights(wall, [middle + side - 0.36, sill + 0.35, 0.72, 1.1], 1);
+      return;
+    }
+    const { width, height } = kind === "B" ? BROAD : NARROW;
+    const lights = kind === "B" ? 3 : 2;
+    addLights(wall, [middle - width / 2, sill, width, height], lights, 0.06, isCurtained);
+  }
+
+  /** Stand a white window out of the tiled storey, with dark cheeks and a lead top. */
+  function addMansardWindow(wall, kind, middle) {
+    const width = { B: 2.1, P: 1.9, N: 1.3 }[kind];
+    const [low, high] = [EAVES + 0.4, EAVES + 2.15];
+    const [from, to] = [middle - width / 2 - 0.12, middle + width / 2 + 0.12];
+    addBar(wall, [from, to], [low - 0.08, high + 0.1], [-LEAN, -0.02], TILE, surfaces.roof);
+    addPatch(wall, [from, low - 0.08, to - from, high - low + 0.18], surfaces.plain, WHITE);
+    addBar(wall, [from - 0.08, to + 0.08], [high + 0.1, high + 0.2], [-LEAN, 0.1], 0x6a6764);
+    addLights(wall, [middle - width / 2, low, width, high - low], kind === "N" ? 2 : 3, 0.02);
+  }
+
+  /** Hang a small dark-railed balcony before a window of the second floor up. */
+  function addIronBalcony(wall, middle) {
+    const floor = PLINTH + 2 * STOREY + 0.15;
+    const span = [middle - 1.25, middle + 1.25];
+    addBar(wall, span, [floor, floor + 0.12], [0, 0.7], LINE);
+    for (const y of [0.4, 0.68, 0.96])
+      addBar(wall, span, [floor + y, floor + y + 0.04], [0.64, 0.68], 0x2c2a2a);
+  }
+
+  /** Draw the dark lines of a wall: one at each floor, and the gutter and shadow under the tiled storey. */
+  function addFloorLines(wall) {
+    const span = [0, wall.length];
+    addBar(wall, span, [0, PLINTH], [0, 0.08], LINE, surfaces.brick);
+    for (const floor of [1, 2]) {
+      const y = PLINTH + floor * STOREY + 0.1;
+      addBar(wall, span, [y - 0.09, y + 0.09], [0, 0.07], LINE);
+    }
+    addBar(wall, [-0.1, wall.length + 0.1], [EAVES - 0.22, EAVES + 0.02], [0, 0.34], LINE);
+  }
+
+  /** Fill one section of the river front with its bays, between two distances along its wall. */
+  function addSection(wall, [from, to], bays, balconies) {
+    const each = (to - from) / bays.length;
+    [...bays].forEach((kind, i) => {
+      const middle = from + (i + 0.5) * each;
+      for (let floor = 0; floor < 3; floor++)
+        addBay(wall, kind, middle, floor, (i * 5 + floor * 3) % 7 < 2);
+      addMansardWindow(wall, kind, middle);
+      if (balconies.includes(i)) addIronBalcony(wall, middle);
+    });
+    for (let i = 2; i < bays.length; i += 4) {
+      const s = from + i * each;
+      addBar(wall, [s - 0.06, s + 0.06], [0, EAVES - 0.2], [0, 0.12], 0x3c3431);
+    }
+  }
+
+  /** Move an outline's corners in from its sides by some metres; it runs anticlockwise on a plan with north upwards. */
+  function shrink(corners, inset) {
+    return corners.map(([x, y], i) => {
+      const [before, after] = [corners.at(i - 1), corners[(i + 1) % corners.length]].map(
+        ([otherX, otherY], side) => {
+          const [dx, dy] = side ? [otherX - x, otherY - y] : [x - otherX, y - otherY];
+          const length = Math.hypot(dx, dy);
+          return [-dy / length, dx / length];
+        },
+      );
+      const scale = inset / (1 + before[0] * after[0] + before[1] * after[1]);
+      return [x + (before[0] + after[0]) * scale, y + (before[1] + after[1]) * scale];
+    });
+  }
+
+  /** Lean the tiled storey back all round from the gutters to a flat roof with a dark edge. */
+  function addMansard(outline) {
+    const [foot, head] = [shrink(outline, -0.12), shrink(outline, LEAN)];
+    const slope = Math.hypot(TOP - EAVES, LEAN);
+    foot.forEach((corner, i) => {
+      const next = (i + 1) % foot.length;
+      const length = Math.hypot(foot[next][0] - corner[0], foot[next][1] - corner[1]);
+      const corners = [
+        [corner, EAVES],
+        [foot[next], EAVES],
+        [head[next], TOP],
+        [head[i], TOP],
+      ].map(([[u, v], y]) => onMap.at(u, y, v));
+      const uvs = [
+        [0, 0],
+        [length, 0],
+        [length, slope],
+        [0, slope],
+      ];
+      addPanel(surfaces.roof, corners, uvs, TILE);
+      const edge = createWall(onMap, head[i], head[next]);
+      addBar(edge, [0, edge.length], [TOP - 0.1, TOP + 0.08], [-0.2, 0.1], LINE);
+    });
+    for (const [a, b, c, d] of [
+      [0, 1, 6, 7],
+      [1, 2, 5, 6],
+      [2, 3, 4, 5],
+    ])
+      addDeck(
+        onMap,
+        [a, b, c, d].map((i) => head[i]),
+        TOP,
+        0x57504c,
+      );
+  }
+
+  /**
+   * Raise a square brick tower astride one of the front's bends, with three slim strips of pale glass up its middle, a white doorway at
+   * its foot and a slot in its head.
+   */
+  function addTower([before, bend, after]) {
+    const unit = ([ax, az], [bx, bz]) => {
+      const length = Math.hypot(bx - ax, bz - az);
+      return [(bx - ax) / length, (bz - az) / length];
+    };
+    const [first, second] = [unit(before, bend), unit(bend, after)];
+    const frame = createFrame(bend, [first[0] + second[0], first[1] + second[1]]);
+    const [half, near, far] = [2.15, -0.75, 3.7];
+    const rect = [-half, half, near, far];
+    addMass(frame, rect, [0, TOWER_TOP], surfaces.brick, TOWER_BRICK, 0x57504c);
+    const { front, right, back, left } = wallsOf(frame, rect);
+    for (const wall of [front, right, back, left]) {
+      const span = [-0.06, wall.length + 0.06];
+      addBar(wall, span, [TOWER_TOP - 0.05, TOWER_TOP + 0.14], [-0.2, 0.08], LINE);
+      addBar(wall, span, [TOWER_TOP - 0.75, TOWER_TOP - 0.65], [0, 0.05], LINE);
+    }
+    addPatch(front, [half - 0.95, 2.9, 1.9, 9.6], surfaces.brick, 0x6f564c, 0.03);
+    for (const s of [-0.62, 0, 0.62]) {
+      addPatch(front, [half + s - 0.17, 3.1, 0.34, 9.2], surfaces.plain, 0xa9b0ae, 0.05);
+      for (let y = 3.6; y < 12; y += 0.62)
+        addPatch(front, [half + s - 0.17, y, 0.34, 0.07], surfaces.plain, 0x5d6465, 0.06);
+    }
+    addPatch(front, [half - 0.55, TOWER_TOP - 1.4, 1.1, 0.34], surfaces.plain, WHITE, 0.05);
+    addPatch(front, [half - 0.48, TOWER_TOP - 1.34, 0.96, 0.16], surfaces.plain, DARK_GLASS, 0.06);
+    addLights(front, [half - 0.75, 0.1, 1.5, 2.3], 2, 0.05);
+    addBar(front, [half - 1.1, half + 1.1], [2.45, 2.6], [0, 0.7], WHITE);
+    const pole = [-0.035, 0.035, near + 0.4, near + 0.47];
+    addMass(frame, pole, [TOWER_TOP, TOWER_TOP + 2.6], surfaces.plain, 0xb9bcba);
+  }
+
+  /** Window the ends and the back of Thames Eyot in plain rows. */
+  function addPlainSide(wall) {
+    addFloorLines(wall);
+    const bays = Math.max(2, Math.round(wall.length / 3.6));
+    for (let i = 0; i < bays; i++) {
+      const middle = ((i + 0.5) * wall.length) / bays;
+      const kind = i % 3 === 1 ? "P" : "N";
+      for (let floor = 0; floor < 3; floor++) addBay(wall, kind, middle, floor, false);
+      addMansardWindow(wall, "N", middle);
+    }
+  }
+
+  /** Build Thames Eyot: three floors of dark brick and one of tiles, bent twice along the river, with a tower at each bend. */
+  function addThamesEyot() {
+    const outline = [...FRONT, ...BACK];
+    const walls = outline.map((corner, i) =>
+      wallBetween(corner, outline[(i + 1) % outline.length]),
+    );
+    for (const wall of walls) cladStrip(wall, [-0.5, EAVES], surfaces.brick, BRICK);
+    addMansard(outline.map(flat));
+    const [first, second, third, ...others] = walls;
+    const room = 2.7;
+    for (const wall of [first, second, third]) addFloorLines(wall);
+    addSection(first, [0.4, first.length - room], SECTIONS[0], []);
+    addSection(second, [room, second.length - room], SECTIONS[1], [2, 3, 10, 11]);
+    addSection(third, [room, third.length - 0.4], SECTIONS[2], []);
+    others.forEach(addPlainSide);
+    addTower(FRONT.slice(0, 3));
+    addTower(FRONT.slice(1));
+  }
+
+  /** Cut a dark recess with a railed balcony on each floor into a corner of Eyot Lodge, over a span of a wall. */
+  function addRecess(wall, [from, to]) {
+    addPatch(wall, [from, 0, to - from, 8.1], surfaces.plain, SHADE, 0.04);
+    for (let floor = 0; floor < 3; floor++) {
+      const y = floor * 2.7 + 0.1;
+      addPatch(wall, [from + 0.5, y, to - from - 1.2, 2.1], surfaces.plain, GLASS, 0.06);
+      addBar(wall, [from, to], [y - 0.1, y + 0.1], [0, 0.5], 0x6b4d3c);
+      for (const rail of [0.4, 0.7, 1])
+        addBar(wall, [from, to], [y + rail, y + rail + 0.05], [0.42, 0.47], 0x241f1d);
+    }
+    for (const s of [from, to])
+      addBar(wall, [s - 0.12, s + 0.12], [0, 8.1], [0, 0.5], LODGE_BRICK, surfaces.brick);
+  }
+
+  /** Build Eyot Lodge: two wings of light brick at a right angle under hipped orange tiles, with dark balconies let into them. */
+  function addEyotLodge() {
+    const [eaves, width] = [8.1, 7.7];
+    const wings = [
+      { frame: createFrame([-604.7, -1641.8], [5.2, 5.7]), depth: 16.35 },
+      { frame: createFrame([-587.7, -1635.9], [5.7, -5.2]), depth: 15.8 },
+    ];
+    const sides = wings.map(({ frame, depth }) => {
+      const rect = [0, width, 0, depth];
+      addMass(frame, rect, [-0.5, eaves], surfaces.brick, LODGE_BRICK);
+      addSlopedRoof(frame, [-0.45, width + 0.45, -0.45, depth + 0.45], {
+        eaves: eaves - 0.05,
+        crown: 11.2,
+        inset: width / 2 + 0.44,
+        color: LODGE_TILE,
+      });
+      return wallsOf(frame, rect);
+    });
+    const [upstream, downstream] = sides;
+    const window = (wall, s) => {
+      for (const foot of [0.95, 3.65, 6.35]) addLights(wall, [s, foot, 1.5, 1.2], 2);
+    };
+    for (const { back, front } of sides) for (const wall of [front, back]) window(wall, 1.4);
+    window(upstream.front, 4.8);
+    addRecess(upstream.right, [0.5, 5.6]);
+    addRecess(downstream.front, [4.1, 7.3]);
+    addRecess(downstream.right, [0.6, 5.2]);
+    for (const s of [2, 6, 10, 13]) window(upstream.left, s);
+    for (const s of [7, 11]) window(downstream.right, s);
+  }
+
+  /** The pavilion's place, from its corner upstream over the river wall, with its right along that wall downstream. */
+  const PAVILION = createFrame([-674.1, -1498.45], [0.5805, -0.8143]);
+
+  /** Build the little white pavilion on the river wall: a room with canted corners and tall small-paned windows under a low dark roof. */
+  function addPavilion() {
+    const [base, eaves] = [0.75, 3.7];
+    const corners = [
+      [0, 1.3],
+      [1.3, 0],
+      [4.6, 0],
+      [5.9, 1.3],
+      [5.9, 5],
+      [0, 5],
+    ];
+    corners.forEach((corner, i) => {
+      const next = corners[(i + 1) % corners.length];
+      const wall = createWall(PAVILION, corner, next);
+      cladStrip(wall, [-0.5, base], surfaces.brick, 0xa58672);
+      cladStrip(wall, [base, eaves], surfaces.render, 0xf2f0ea);
+      addBar(wall, [0, wall.length], [base - 0.08, base + 0.06], [0, 0.08], WHITE);
+      addBar(wall, [0, wall.length], [eaves - 0.16, eaves], [0, 0.22], WHITE);
+      const eave = createWall(PAVILION, corner, next);
+      const roof = [eave.at(-0.15, eaves, 0.3), eave.at(eave.length + 0.15, eaves, 0.3)];
+      const uvs = [
+        [0, 0],
+        [eave.length, 0],
+        [eave.length / 2, 3],
+      ];
+      addPanel(surfaces.roof, [...roof, PAVILION.at(2.95, 4.75, 2.5)], uvs, 0x4f4743);
+    });
+    const tall = (from, to, places) => {
+      const wall = createWall(PAVILION, from, to);
+      for (const s of places) addSmallPanes(wall, [s, base + 0.45, 0.95, 1.95]);
+    };
+    tall(corners[1], corners[2], [0.4, 1.95]);
+    tall(corners[2], corners[3], [0.45]);
+    tall(corners[0], corners[1], [0.45]);
+  }
+
+  /** Glaze a tall window with three dark panes across and four up between slim white bars. */
+  function addSmallPanes(wall, [from, foot, width, height]) {
+    addPatch(wall, [from, foot, width, height], surfaces.plain, WHITE, 0.03);
+    const [across, up, bar] = [width / 3, height / 4, 0.045];
+    for (let i = 0; i < 3; i++)
+      for (let j = 0; j < 4; j++) {
+        const pane = [from + i * across + bar / 2, foot + j * up + bar / 2, across - bar, up - bar];
+        addPatch(wall, pane, surfaces.plain, GLASS, 0.05);
+      }
+  }
+
+  /**
+   * Build the pavilion's porch downstream: a flat white roof on square columns before a dark opening, over a pier of the
+   * river wall.
+   */
+  function addPavilionPorch() {
+    const [from, to, near, far] = [5.9, 9.6, 1.1, 4.4];
+    const pier = createWall(PAVILION, [from, 0.4], [to, 0.4]);
+    addBar(pier, [0, to - from], [RIVER_BED, 0.1], [-0.5, 1.35], 0x6b6350, surfaces.render);
+    for (const [s, hang] of [
+      [0.2, 1.1],
+      [1.3, 1.7],
+      [2.5, 0.8],
+    ]) {
+      const weeds = [
+        [s, -hang * 0.6],
+        [s + 0.5, -hang],
+        [s + 1.1, -hang * 0.5],
+        [s + 1.1, 0.25],
+        [s, 0.2],
+      ];
+      clad(pier, weeds, surfaces.foliage, 0x5b6438, 1.42);
+    }
+    addMass(PAVILION, [from, to, -0.9, near], [0, 0.12], surfaces.render, 0xb5ad9b);
+    addMass(PAVILION, [from, to, near, far], [-0.5, 0.35], surfaces.render, 0xc9c0ae);
+    addMass(PAVILION, [from, to, far - 0.2, far], [0.3, 2.7], surfaces.render, 0x8f857b);
+    addMass(
+      PAVILION,
+      [from + 0.3, to - 0.5, far - 0.3, far - 0.2],
+      [0.35, 2.5],
+      surfaces.plain,
+      0x2e2a28,
+    );
+    for (const [u, v] of [
+      [from + 1.3, near + 0.2],
+      [to - 0.25, near + 0.2],
+      [to - 0.25, far - 0.35],
+    ])
+      addMass(
+        PAVILION,
+        [u - 0.17, u + 0.17, v - 0.17, v + 0.17],
+        [0.3, 2.7],
+        surfaces.render,
+        WHITE,
+      );
+    addMass(PAVILION, [from, to + 0.1, near - 0.1, far], [2.65, 2.95], surfaces.render, WHITE);
+    addMass(
+      PAVILION,
+      [from - 0.1, to + 0.4, near - 0.4, far + 0.2],
+      [2.95, 3.1],
+      surfaces.plain,
+      WHITE,
+    );
+  }
+
+  /** Hang ivy and weeds over the head of the river wall, ragged below and thin in places. */
+  function addHangingIvy() {
+    for (const [i, from] of EYOT_WALL.slice(0, -1).entries()) {
+      const wall = wallBetween(from, EYOT_WALL[i + 1]);
+      const count = Math.max(2, Math.round(wall.length / 0.7));
+      const each = wall.length / count;
+      const hang = (s) =>
+        0.35 + 0.85 * Math.max(0, Math.sin(s * 0.31 + i) + 0.4 * Math.sin(s * 1.7) + 0.35);
+      for (let k = 0; k < count; k++) {
+        const [s0, s1] = [k * each, (k + 1) * each];
+        const isBySteps = i === EYOT_STEPS.edge && Math.abs(s0 - EYOT_STEPS.along) < 4;
+        if (isBySteps || hang(s0) < 0.5) continue;
+        const leaves = [
+          [s0, -hang(s0)],
+          [s1, -hang(s1)],
+          [s1, 0.08],
+          [s0, 0.08],
+        ];
+        const color = [0x4a5a30, 0x5b6438, 0x3f4d2a][
+          Math.floor(Math.abs(Math.sin(k * 1.9)) * 3) % 3
+        ];
+        clad(wall, leaves, surfaces.foliage, color, 0.16);
+      }
+    }
+  }
+
+  /** Let the two flights of river steps into the wall, which come down it towards each other and meet at the water. */
+  function addRiverSteps() {
+    const { edge, along, half, drop } = EYOT_STEPS;
+    const wall = wallBetween(EYOT_WALL[edge], EYOT_WALL[edge + 1]);
+    const count = 13;
+    for (const side of [-1, 1]) {
+      const recess = [
+        [along, -drop],
+        [along + side * half, -0.1],
+        [along, -0.1],
+      ];
+      clad(
+        wall,
+        side > 0 ? recess : [recess[0], recess[2], recess[1]],
+        surfaces.plain,
+        0x574c38,
+        0.05,
+      );
+      for (let i = 0; i < count; i++) {
+        const out = along + side * half * (1 - i / count);
+        const span = [out - side * (half / count) * 1.5, out].sort((a, b) => a - b);
+        const y = -(drop * (i + 0.5)) / count;
+        addBar(wall, span, [y - 0.13, y], [0, 0.3], 0xc3baa2);
+      }
+    }
+    addBar(
+      wall,
+      [along - 0.7, along + 0.7],
+      [RIVER_BED, -drop],
+      [0, 0.4],
+      0x7d7560,
+      surfaces.render,
+    );
+  }
+
+  /** Lay the low flight of garden steps with pale cheeks on the lawn before the second tower. */
+  function addGardenSteps() {
+    const frame = createFrame([-625.4, -1597.4], [0.65, -0.76]);
+    for (const u of [0, 3.4])
+      addMass(frame, [u, u + 0.4, 0, 2.6], [0, 0.6], surfaces.render, 0xcfc8b6);
+    addMass(frame, [0.4, 3.4, 0.6, 2.6], [0, 0.25], surfaces.render, 0xb9b19e);
+    addMass(frame, [0.15, 0.2, 0, 2.6], [0.6, 1.05], surfaces.plain, 0x4c4a46);
+  }
+
+  addThamesEyot();
+  addEyotLodge();
+  addPavilion();
+  addPavilionPorch();
+  addHangingIvy();
+  addRiverSteps();
+  addGardenSteps();
 };

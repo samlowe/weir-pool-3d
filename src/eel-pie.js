@@ -6,7 +6,7 @@
  */
 WeirPool.reachDesigns["eel-pie"] = (() => {
   const { util, pontoons, planting, eelPieMoorings, eelPieEmbankment, eelPieLandmarks } = WeirPool;
-  const { eelPieHamSide, eelPieGreenery, eelPieSlipway } = WeirPool;
+  const { eelPieHamSide, eelPieGreenery, eelPieRiverside, eelPieSlipway } = WeirPool;
   const growTree = eelPieGreenery.grow;
   const { toPoints, pointInPolygon } = util;
   const DATA = WeirPool.REACH_DATA?.["eel-pie"];
@@ -19,8 +19,19 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
   /** Square metres that the island's small houses, built as boarded chalets, are smaller than. */
   const CHALET_AREA = 200;
 
+  /**
+   * Buildings that others built by hand stand in the place of, kept out of sight under the ground so that chance still gives the rest the
+   * looks that they had.
+   */
+  const { SUNK } = WeirPool.radnorCrossDeep;
   /** What OpenStreetMap leaves out about some buildings, by their ids there. Heights are judged by eye from what each is. */
   const BUILDING_FACTS = {
+    1151924462: { builtLevels: 2, isOld: true, isRendered: false, hasBalconies: false },
+    397007157: SUNK,
+    392359872: SUNK,
+    392359875: SUNK,
+    284814118: SUNK,
+    397007165: SUNK,
     238947899: {
       levels: 3,
       isOld: true,
@@ -29,8 +40,6 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
       hasBalconies: false,
     },
     630613719: { levels: 3, isOld: true, isRendered: false, hasBalconies: false },
-    392359872: { levels: 3, isRendered: false },
-    392359875: { levels: 3, isRendered: false },
   };
 
   /** Ground to paint, as [x, z] outlines: the Embankment, York House's gardens, the island's yards, and the Richmond Yacht Club's lawn. */
@@ -189,10 +198,10 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
     ["willow", -121, -1866, 11],
     ["ash", -118, -1873, 13],
     ["willow", -114.6, -1865.6, 10],
-    ["willow", 34, -1836, 11],
-    ["oak", 28, -1862, 15],
-    ["oak", -26, -1858, 14],
-    ["ash", 6, -1868, 14],
+    ["willow", -11.8, -1844.4, 8.8, 6.6],
+    ["oak", 22, -1841, 9.2, 8],
+    ["oak", -33.6, -1848.4, 5.6, 7.4],
+    ["ash", 2.6, -1845.5, 10.5, 8.5],
   ].map(growTree);
 
   const listPlants = () => TREES;
@@ -231,8 +240,8 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
     ["ash", -400.3, -1799.8, 7.6, 1.9],
     ["ash", -391.7, -1804, 6.4, 2.8],
   ].map(growTree);
-  for (const outline of [...eelPieEmbankment.BUILT_OVER, ...eelPieHamSide.BUILT_OVER])
-    planting.buildOver(outline);
+  for (const { BUILT_OVER } of [eelPieEmbankment, eelPieHamSide, eelPieRiverside])
+    BUILT_OVER.forEach(planting.buildOver);
 
   /** List the bushes that hang thickly over the water there and on the island below the bridge, and what else is planted by hand. */
   function listOvergrowth() {
@@ -261,7 +270,8 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
     pieceAt,
     isWalledAt,
     isIslandWalledAt,
-    isWallBuiltAt: eelPieEmbankment.isMainlandBuilt,
+    isWallBuiltAt: (x, z) =>
+      eelPieEmbankment.isMainlandBuilt(x, z) || eelPieRiverside.isBankBuiltAt(x, z),
     isIslandWallBuiltAt: eelPieEmbankment.isIslandBuilt,
     fitIsland: (outline) => outline,
     isLakeWalledAt: () => false,
@@ -282,6 +292,7 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
     describeBuildings,
     listPlants,
     listOvergrowth,
+    listAddedPlants: () => [...eelPieGreenery.listAddedPlants(), ...eelPieRiverside.listPlants()],
     moorBoats: () => [
       ...WeirPool.cruisers.moor(eelPieMoorings.cruisers),
       WeirPool.houseboats.moor(eelPieMoorings.houseboats),
@@ -290,12 +301,14 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
     buildLandmarks: () => [
       eelPieLandmarks.build(listChalets(DATA.buildings)),
       ...eelPieEmbankment.buildWalls(),
+      eelPieRiverside.buildWalls(),
     ],
     listParts: () => [
       ...pierParts(),
       ...eelPieEmbankment.listParts(),
       ...eelPieHamSide.listParts(),
       ...eelPieSlipway.listParts(),
+      ...eelPieRiverside.listParts(),
     ],
   };
 })();

@@ -5,15 +5,14 @@
  */
 
 /** Ids in OpenStreetMap of the buildings that this file builds. */
-WeirPool.EEL_PIE_BOATHOUSE_IDS = [584377139, 813726247, 284926920, 392359870];
+WeirPool.EEL_PIE_BOATHOUSE_IDS = [584377139, 813726247, 284926920];
 
 /**
  * Build the boathouses.
  * @param {object} kit From createBuildingKit.
  */
 WeirPool.addEelPieBoathouses = (kit) => {
-  const { COLOR, surfaces, createFrame, createWall, wallsOf, clad, cladStrip, addDeck, addMass } =
-    kit;
+  const { COLOR, surfaces, createFrame, createWall, wallsOf, clad, addDeck, addMass } = kit;
   const { addBar, addOpening, addRailing, addGabledRange, addSheetRoof, addRooflight, addBrace } =
     kit;
   const { crownOf, addVault, addTallPanes, addPanel, addSign } = kit;
@@ -439,29 +438,7 @@ WeirPool.addEelPieBoathouses = (kit) => {
     );
   }
 
-  /** Build the brick flats behind the rowing club, which are three floors under a shallow tiled roof. */
-  function addFlats() {
-    const frame = createFrame([-326, -1705], [-20, 10.9]);
-    const rect = [0, 23, 0, 12];
-    addMass(frame, rect, [0, 7.4], surfaces.brick, ORANGE_BRICK);
-    kit.addSlopedRoof(frame, [-0.5, 23.5, -0.5, 12.5], {
-      eaves: 7.4,
-      crown: 9.4,
-      inset: 5.6,
-      color: 0x6d5a4e,
-    });
-    const { front, right, left } = wallsOf(frame, rect);
-    for (const foot of [0.9, 3.4, 5.6]) {
-      for (let s = 1; s < 21; s += 4)
-        addOpening(front, s % 8 === 1 ? "doors" : "casement", [s, foot, 1.7, 1.45]);
-      for (const wall of [right, left]) addOpening(wall, "casement", [4, foot, 1.6, 1.3]);
-    }
-    addBar(front, [0.5, 22], [3.1, 3.3], [0, 1.2], COLOR.concrete);
-    cladStrip(createWall(frame, [0.5, -1.2], [22.5, -1.2]), [3.3, 4.2], surfaces.plain, 0x3f4649);
-  }
-
   addStudios();
   addBrickBoathouse();
   addRowingClub();
-  addFlats();
 };

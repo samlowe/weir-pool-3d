@@ -21,9 +21,12 @@ WeirPool.eelPieGreenery = (() => {
     straw: [0.155, 0.36, 0.42],
     creeper: [0.03, 0.42, 0.27],
     blossom: [0.145, 0.62, 0.47],
+    copper: [0.96, 0.3, 0.17],
+    heather: [0.92, 0.3, 0.52],
   };
   const { sallow, evergreen, deep, olive, bramble, fresh, ivy, grass, straw, creeper, blossom } =
     TINT;
+  const { copper, heather } = TINT;
 
   /** Describe a plant in full leaf from its kind, place, height, breadth, foot (the ground if left out) and colour. */
   const grow = ([species, x, z, height, breadth, y = GROUND, tint]) => ({
@@ -100,10 +103,72 @@ WeirPool.eelPieGreenery = (() => {
 
   /** The trees about the White Swan: one that hides the bank past it, and the bushy one behind the wall next door. */
   const SWAN_TREES = [
-    ["oak", -60.6, -1874.5, 14, 12.5],
-    ["ash", -55, -1868, 11, 9],
+    ["oak", -60.6, -1874.5, 4.4, 5],
+    ["ash", -55, -1868, 6, 6.4],
     ["oak", -87, -1886.4, 4.6, 5, GROUND, deep],
   ];
+
+  /**
+   * The trees about Thames Eyot: round copper ones on its lawn, as photographs from the river show, and big ones upstream of it,
+   * behind the pavilion and over its roof.
+   */
+  const EYOT_TREES = [
+    ["oak", -668.5, -1520.5, 7.6, 9, GROUND, copper],
+    ["oak", -631.4, -1579.5, 6.6, 6.4, GROUND, copper],
+    ["oak", -611, -1609, 5.8, 5.6, GROUND, copper],
+    ["ash", -687, -1524, 18, 10],
+    ["oak", -679, -1528, 19, 15],
+    ["oak", -662, -1597, 17, 13],
+    ["ash", -690, -1550, 18, 13],
+    ["oak", -632, -1627, 17, 12],
+    ["ash", -650, -1613, 17, 11],
+    ["ash", -609, -1645, 15, 11],
+    ["oak", -596, -1659, 14, 11],
+  ];
+
+  /** Set flowering shrubs in beds along the foot of Thames Eyot and before Eyot Lodge, clear of the towers' doors. */
+  function eyotBeds() {
+    const random = util.seededRandom(1935);
+    const rows = [
+      [
+        [-671, -1536],
+        [-659.6, -1560.4],
+      ],
+      [
+        [-656, -1567],
+        [-630, -1602.6],
+      ],
+      [
+        [-625.4, -1607.6],
+        [-606.6, -1626.6],
+      ],
+      [
+        [-601.6, -1633.4],
+        [-594, -1639.6],
+      ],
+      [
+        [-586.8, -1634.4],
+        [-580, -1640.6],
+      ],
+    ];
+    const tints = [fresh, blossom, deep, heather, fresh, olive, blossom, deep];
+    return [
+      ...rows.flatMap((line) =>
+        shrubsAlong(line, random, {
+          every: 1.15,
+          aside: [-1.8, -0.9],
+          foot: [GROUND - 0.1, GROUND],
+          height: [0.6, 1.5],
+          spread: 1.5,
+          tints,
+        }),
+      ),
+      grow(["shrub", -589.6, -1631.6, 2.6, 4.4, GROUND - 0.1, deep]),
+      grow(["shrub", -676, -1524, 2.2, 4, GROUND - 0.1, blossom]),
+      grow(["shrub", -677.6, -1507.4, 2.2, 3.4, GROUND - 0.1, deep]),
+      grow(["shrub", -673, -1512, 1.6, 3, GROUND - 0.1, fresh]),
+    ];
+  }
 
   /** Find a height between two, most often near the lower, so that a few stand out from the rest. */
   const ragged = ([low, high], random) => lerp(low, high, random() ** 2.4);
@@ -302,6 +367,47 @@ WeirPool.eelPieGreenery = (() => {
     return shrubs;
   }
 
+  /** Scatter shrubs about the little houses in WeirPool.EEL_PIE_COTTAGES, clear of their walls and of the ways to their doors. */
+  function cottageShrubs() {
+    const random = util.seededRandom(1967);
+    const tints = [fresh, deep, olive, bramble, blossom, fresh, ivy];
+    return WeirPool.EEL_PIE_COTTAGES.flatMap(({ corner, right, beds, houses, sheds }) => {
+      const taken = [
+        ...houses.map(({ at, size, veranda, door }) => ({
+          across: [at[0], at[0] + size[0]],
+          inland: [at[1] - (veranda?.[2] ?? 0), at[1] + size[1]],
+          way: at[0] + (door ? door[0] + 0.45 : size[0] / 2),
+        })),
+        ...sheds.map(([u, v, width, depth]) => ({
+          across: [u, u + width],
+          inland: [v, v + depth],
+          way: u + width / 2,
+        })),
+      ];
+      const isClear = (u, v, room) =>
+        taken.every(({ across, inland, way }) => {
+          const [far, deepIn] = [
+            Math.max(across[0] - u, u - across[1]),
+            Math.max(inland[0] - v, v - inland[1]),
+          ];
+          const isOnWay = Math.abs(u - way) < room + 0.4 && v < inland[0] && v > inland[0] - 3;
+          return Math.max(far, deepIn) > room && !isOnWay;
+        });
+      return beds.flatMap(([u0, u1, v0, v1]) =>
+        Array.from({ length: Math.round((u1 - u0) * (v1 - v0) * 0.45) }, () => {
+          const [u, v] = [lerp(u0, u1, random()), lerp(v0, v1, random())];
+          const [size, tone] = [random(), random()];
+          const height = lerp(0.6, 2, size ** 2);
+          if (!isClear(u, v, Math.max(0.35, height * 0.35))) return undefined;
+          const x = corner[0] + right[0] * u + right[1] * v;
+          const z = corner[1] + right[1] * u - right[0] * v;
+          const tint = tints[Math.floor(tone * tints.length)];
+          return grow(["shrub", x, z, height, height * 1.3, GROUND - 0.1, tint]);
+        }).filter(Boolean),
+      );
+    });
+  }
+
   /** The quay before Phoenix Wharf, running upstream, with the water on its right. */
   const WHARF_QUAY = [
     [-243, -1786.4],
@@ -423,5 +529,8 @@ WeirPool.eelPieGreenery = (() => {
     ...swanBank(),
   ];
 
-  return { grow, listPlants };
+  /** List what was planted later about the small houses and Thames Eyot, apart so that the looks of the rest stay as they were. */
+  const listAddedPlants = () => [...cottageShrubs(), ...EYOT_TREES.map(grow), ...eyotBeds()];
+
+  return { grow, listPlants, listAddedPlants };
 })();

@@ -12,6 +12,289 @@ WeirPool.EEL_PIE_HAM_SIDE_IDS = [
 ];
 
 /**
+ * The little houses past the boathouse, and those by Richmond Yacht Club, in three groups. OpenStreetMap has only one long outline for
+ * each group, which has probably joined several homes: the houses inside it are invented, after the ones in the photographs, and only
+ * their being small, separate and unlike is known.
+ *
+ * Each group has the id of its outline, that outline's corner upstream by the main channel, and where its shrubs may grow. Each house has
+ * its first corner from there in metres downstream and inland (at), its width and depth (size), the heights of its eaves and ridge, and
+ * its walls as a surface and a colour, with others for the ground floor if it has them (below). Those that are isLong have their ridge
+ * along the river. A house may have a door (metres along its front, and colour), a veranda (from, to and depth), a balcony (from and to),
+ * dormers, a chimney (across and inland), a glazed gable, and a climber (from, to and height).
+ */
+WeirPool.EEL_PIE_COTTAGES = (() => {
+  const [WHITE, CREAM, BUTTER, SAGE] = [0xf0efe9, 0xe8dfc6, 0xdccb95, 0xa9b592];
+  const [PALE_BLUE, GREY_GREEN, BARN_RED, TARRED] = [0xb4c6cf, 0x8c9a8d, 0x9a4b3b, 0x4a423c];
+  const [RED_BRICK, SOFT_BRICK] = [0x9a5f4a, 0xa47a60];
+  const [SLATE, RED_TILE, BROWN_TILE, GREY_FELT] = [0x5b636d, 0xa5553c, 0x6b5646, 0x787b78];
+  const [NAVY, GREEN, RED, BLUE] = [0x2f4258, 0x3f5b45, 0x93372e, 0x4d7f97];
+  const right = [0.8795, -0.476];
+  return [
+    {
+      id: 392359870,
+      corner: [-346.7, -1676.5],
+      right,
+      beds: [
+        [0, 10.7, 0, 12.5],
+        [10.7, 31.8, 2.5, 15.2],
+      ],
+      houses: [
+        {
+          at: [0.7, 1.7],
+          size: [5.6, 6.6],
+          eaves: 4.8,
+          ridge: 6.9,
+          walls: ["render", WHITE],
+          below: ["brick", SOFT_BRICK],
+          roof: BROWN_TILE,
+          trim: WHITE,
+          door: [3.9, NAVY],
+          balcony: [0.5, 3.4],
+        },
+        {
+          at: [8.4, 4.9],
+          size: [6, 4.7],
+          isLong: true,
+          eaves: 2.5,
+          ridge: 4.3,
+          walls: ["timber", SAGE],
+          roof: GREY_FELT,
+          trim: WHITE,
+          door: [2.6, GREEN],
+          veranda: [0, 6, 1.5],
+        },
+        {
+          at: [16.4, 3.4],
+          size: [5.1, 6.4],
+          eaves: 3.3,
+          ridge: 6.1,
+          walls: ["brick", RED_BRICK],
+          roof: SLATE,
+          trim: WHITE,
+          door: [0.5, RED],
+          chimney: [3.9, 4.4],
+          climber: [3.6, 5.1, 2.9],
+        },
+        {
+          at: [23.9, 4.1],
+          size: [7, 5],
+          isLong: true,
+          eaves: 2.9,
+          ridge: 5.5,
+          walls: ["render", WHITE],
+          roof: RED_TILE,
+          trim: WHITE,
+          door: [3, BLUE],
+          dormers: [1.1, 4.5],
+        },
+        {
+          at: [12.6, 11.2],
+          size: [5.2, 3.6],
+          isLong: true,
+          eaves: 2.4,
+          ridge: 3.8,
+          walls: ["timber", PALE_BLUE],
+          roof: SLATE,
+          trim: WHITE,
+          door: [0.7, NAVY],
+        },
+        {
+          at: [22.3, 10.9],
+          size: [4.4, 3.8],
+          eaves: 2.5,
+          ridge: 4.5,
+          walls: ["timber", BUTTER],
+          roof: BROWN_TILE,
+          trim: WHITE,
+          door: [2.8, GREEN],
+        },
+      ],
+      sheds: [
+        [2, 10.4, 2.4, 1.9, 0x6f7d6a],
+        [28.6, 12, 2.2, 2, 0x7b6652],
+      ],
+    },
+    {
+      id: 392359872,
+      corner: [-307.3, -1680],
+      right,
+      beds: [
+        [0, 10.9, 0, 15.6],
+        [10.9, 21.9, 0, 12.2],
+        [21.9, 31.9, -3, 8.9],
+      ],
+      houses: [
+        {
+          at: [0.6, 2],
+          size: [6.4, 5],
+          isLong: true,
+          eaves: 2.5,
+          ridge: 4.4,
+          walls: ["timber", PALE_BLUE],
+          roof: BROWN_TILE,
+          trim: WHITE,
+          door: [2.7, RED],
+          veranda: [0, 6.4, 1.5],
+        },
+        {
+          at: [9, 0.9],
+          size: [5, 7],
+          eaves: 4.7,
+          ridge: 7.1,
+          walls: ["render", CREAM],
+          roof: SLATE,
+          trim: WHITE,
+          door: [3.4, GREEN],
+          chimney: [0.9, 5.2],
+          climber: [0, 1.4, 3.8],
+        },
+        {
+          at: [16, 2.3],
+          size: [4.8, 6.6],
+          eaves: 2.4,
+          ridge: 5,
+          walls: ["timber", TARRED],
+          roof: RED_TILE,
+          trim: WHITE,
+          isGlazed: true,
+          veranda: [0, 4.8, 1.6],
+        },
+        {
+          at: [23.2, -1.7],
+          size: [7.4, 4.9],
+          isLong: true,
+          eaves: 4.5,
+          ridge: 6.4,
+          walls: ["timber", WHITE],
+          below: ["brick", RED_BRICK],
+          roof: BROWN_TILE,
+          trim: WHITE,
+          door: [1.2, NAVY],
+          balcony: [3.6, 6.9],
+        },
+        {
+          at: [1.4, 9.4],
+          size: [4.6, 5],
+          eaves: 3.4,
+          ridge: 5.7,
+          walls: ["timber", GREY_GREEN],
+          roof: SLATE,
+          trim: WHITE,
+          door: [0.6, RED],
+        },
+        {
+          at: [25.1, 5],
+          size: [5, 3.4],
+          isLong: true,
+          eaves: 2.3,
+          ridge: 3.8,
+          walls: ["timber", BARN_RED],
+          roof: GREY_FELT,
+          trim: WHITE,
+          door: [3.4, NAVY],
+        },
+      ],
+      sheds: [
+        [9.4, 9.8, 2.6, 1.9, 0x8c8a7c],
+        [17.6, 10.1, 2, 1.7, 0x5f6e5c],
+      ],
+    },
+    {
+      id: 392359875,
+      corner: [-267.2, -1694.2],
+      right,
+      beds: [
+        [0, 21.5, 0, 12.6],
+        [21.5, 32.1, 2, 15.4],
+      ],
+      houses: [
+        {
+          at: [0.8, 2],
+          size: [4.9, 6],
+          eaves: 2.5,
+          ridge: 4.8,
+          walls: ["timber", BARN_RED],
+          roof: SLATE,
+          trim: WHITE,
+          door: [0.6, NAVY],
+          veranda: [0, 4.9, 1.4],
+        },
+        {
+          at: [8, 1.2],
+          size: [6.6, 5],
+          isLong: true,
+          eaves: 4.6,
+          ridge: 6.7,
+          walls: ["brick", SOFT_BRICK],
+          roof: BROWN_TILE,
+          trim: WHITE,
+          door: [2.9, GREEN],
+          chimney: [5.3, 2.1],
+          climber: [5, 6.6, 3.9],
+        },
+        {
+          at: [16.8, 2.9],
+          size: [4.2, 6],
+          eaves: 2.6,
+          ridge: 4.3,
+          walls: ["timber", BUTTER],
+          roof: RED_TILE,
+          trim: WHITE,
+          door: [2.6, BLUE],
+          veranda: [0, 4.2, 1.4],
+        },
+        {
+          at: [23.6, 4],
+          size: [7.2, 5.2],
+          isLong: true,
+          eaves: 3,
+          ridge: 5.8,
+          walls: ["render", WHITE],
+          roof: SLATE,
+          trim: WHITE,
+          door: [3.1, RED],
+          dormers: [1.2, 4.6],
+          climber: [0, 1.2, 2.4],
+        },
+        {
+          at: [2.4, 9.4],
+          size: [5.4, 2.9],
+          isLong: true,
+          eaves: 2.3,
+          ridge: 3.5,
+          walls: ["timber", SAGE],
+          roof: GREY_FELT,
+          trim: WHITE,
+          door: [3.8, GREEN],
+        },
+        {
+          at: [11.4, 7.9],
+          size: [4, 4.4],
+          eaves: 2.6,
+          ridge: 4.6,
+          walls: ["render", CREAM],
+          roof: BROWN_TILE,
+          trim: TARRED,
+          door: [0.5, NAVY],
+        },
+        {
+          at: [24.8, 11.1],
+          size: [5.2, 3.8],
+          isLong: true,
+          eaves: 2.4,
+          ridge: 4,
+          walls: ["timber", PALE_BLUE],
+          roof: RED_TILE,
+          trim: WHITE,
+          door: [0.8, RED],
+        },
+      ],
+      sheds: [[18.4, 10.4, 2, 1.7, 0x6b6f66]],
+    },
+  ];
+})();
+
+/**
  * Build the houses, the walls before them and what is fixed to those.
  * @param {object} kit From createBuildingKit.
  */
@@ -26,29 +309,6 @@ WeirPool.addEelPieHamSide = (kit) => {
   const [CONCRETE, PILING, EARTH, DARK_BOARDS] = [0xb5a57f, 0x6f604b, 0x7b7a52, 0x3d3b3a];
   const RIVER_BED = -5;
   const { lerp } = WeirPool.util;
-  /** The flats behind the boathouse and those across the back channel, by their mapped outline or river front, and their floors. */
-  const FLATS = {
-    outline: [
-      [-352.7, -1687.5],
-      [-343.3, -1692.6],
-      [-344.6, -1694.9],
-      [-326, -1705],
-      [-320, -1693.9],
-      [-338.5, -1683.8],
-      [-337.3, -1681.6],
-      [-346.7, -1676.5],
-    ],
-    floors: 3,
-  };
-  const BANDED_TERRACE = {
-    river: [
-      [-672.3, -1536.5],
-      [-659.2, -1564.4],
-      [-629.4, -1605.3],
-      [-607.5, -1627.3],
-    ],
-    floors: 4,
-  };
 
   /** Raise a range with its ridge along the river, by its [u0, u1, v0, v1]: gabled at both ends. */
   function addLongRange(frame, [u0, u1, v0, v1], options) {
@@ -748,76 +1008,220 @@ WeirPool.addEelPieHamSide = (kit) => {
     addClimber(cabinWall, [13, 21], [-2.1, -0.75], 0x3d5429);
   }
 
-  /** List the walls round a mapped outline, facing out. */
-  function wallsRound(outline) {
-    const area = outline.reduce((sum, [x, z], i) => {
-      const [nextX, nextZ] = outline[(i + 1) % outline.length];
-      return sum + x * nextZ - nextX * z;
-    }, 0);
-    const loop = area > 0 ? [...outline].reverse() : outline;
-    return wallsAlong([...loop, loop[0]]);
+  const STOREY = 2.5;
+
+  /** Set a front door in a white frame, with a small pane at its head and a step before it. */
+  function addFrontDoor(wall, [from, color]) {
+    addPatch(wall, [from - 0.1, 0.12, 1.1, 2.15], surfaces.plain, WHITE, 0.06);
+    addPatch(wall, [from, 0.12, 0.9, 2.05], surfaces.plain, color, 0.08);
+    addPatch(wall, [from + 0.22, 1.5, 0.46, 0.42], surfaces.plain, GLASS, 0.1);
+    addBar(wall, [from - 0.25, from + 1.15], [-0.1, 0.12], [0, 0.6], CONCRETE);
   }
 
-  /**
-   * Refit the block of flats behind the boathouse, which is one of the ordinary mapped ones, over its own walls: brick below, two white
-   * floors above, wide windows, and white balconies along its longer sides.
-   */
-  function addFlats() {
-    const STOREY = 2.9;
-    const { outline, floors } = FLATS;
-    const top = floors * STOREY;
-    const brickTop = (floors - 2) * STOREY + 0.2;
-    for (const wall of wallsRound(outline)) {
-      const { length } = wall;
-      const span = [-0.2, length + 0.2];
-      addBar(wall, span, [-0.2, brickTop], [-0.1, 0.2], 0xa4664a, surfaces.brick);
-      addBar(wall, span, [brickTop, top + 0.7], [-0.1, 0.2], 0xeceae4, surfaces.render);
-      addBar(wall, span, [top + 0.7, top + 0.84], [-0.3, 0.28], 0x8b9094);
-      if (length < 4) continue;
-      const bays = Math.max(1, Math.round(length / 4.2));
-      for (let floor = 0; floor < floors; floor++)
-        for (let bay = 0; bay < bays; bay++) {
-          const s = ((bay + 0.5) * length) / bays - 1.3;
-          const foot = floor * STOREY;
-          const isBalcony = floor > 0 && length > 9 && bay % 2 === 0;
-          const window = isBalcony ? [s, foot + 0.15, 2.6, 2.2] : [s, foot + 0.9, 2.6, 1.4];
-          addPatch(wall, window, surfaces.plain, WHITE, 0.22);
-          const [left, sill, wide, tall] = window;
-          for (const pane of [0, 1])
-            addPatch(
-              wall,
-              [left + 0.08 + (pane * wide) / 2, sill + 0.08, wide / 2 - 0.16, tall - 0.16],
-              surfaces.plain,
-              0x4d5c64,
-              0.25,
-            );
-          if (!isBalcony) continue;
-          addBar(wall, [s - 0.5, s + 3.1], [foot - 0.1, foot + 0.06], [0.2, 1.5], WHITE);
-          addBar(wall, [s - 0.5, s + 3.1], [foot + 0.06, foot + 1], [1.42, 1.48], 0xc9d3d6);
-          addBar(wall, [s - 0.5, s + 3.1], [foot + 1, foot + 1.07], [1.38, 1.52], WHITE);
-        }
+  /** Set windows evenly along a wall, above a sill height, leaving out any that would cross one of the spans that are taken. */
+  function addWindowRow(wall, sill, { region, width, height }, taken = []) {
+    const count = Math.max(1, Math.floor((wall.length - 0.4) / (width + 0.75)));
+    for (let i = 0; i < count; i++) {
+      const from = (wall.length * (i + 0.5)) / count - width / 2;
+      const isTaken = taken.some(([low, high]) => from < high + 0.1 && from + width > low - 0.1);
+      if (!isTaken) addOpening(wall, region, [from, sill, width, height], 0.07);
     }
   }
 
-  /** Refit the river front of the long flats across the water behind the wild tip: brick with white bands and rows of white windows. */
-  function addBandedTerrace() {
-    const { river, floors } = BANDED_TERRACE;
-    const STOREY = 2.9;
-    for (const wall of wallsAlong(river)) {
-      const { length } = wall;
-      const top = floors * STOREY;
-      addBar(wall, [-0.1, length + 0.1], [-0.2, top + 0.5], [-0.1, 1.65], 0x9a6a50, surfaces.brick);
-      for (let floor = 1; floor <= floors; floor++) {
-        const low = floor * STOREY - 0.35;
-        addBar(wall, [-0.15, length + 0.15], [low, low + 0.85], [1.6, 1.8], WHITE);
+  /** The windows that the little houses have, of which each has one kind. */
+  const COTTAGE_WINDOWS = [
+    { region: "sash", width: 0.85, height: 1.25 },
+    { region: "casement", width: 1.45, height: 1.05 },
+    { region: "square", width: 1, height: 1 },
+    { region: "casementCurtained", width: 1.6, height: 1.1 },
+  ];
+
+  /** Window a little house on every side and floor, and its gable end if that faces the river and has a room in it. */
+  function addCottageWindows({ front, right, back, left }, house, kind) {
+    const { eaves, ridge, size, isLong, isGlazed, door, balcony } = house;
+    const taken = door ? [[door[0], door[0] + 0.9]] : [];
+    if (!isGlazed) addWindowRow(front, 0.95, kind, taken);
+    for (const wall of [right, back, left]) addWindowRow(wall, 0.95, kind);
+    if (eaves > 4)
+      for (const wall of [front, right, back, left])
+        addWindowRow(wall, STOREY + 0.75, kind, wall === front && balcony ? [balcony] : []);
+    else if (!isLong && !isGlazed && ridge - eaves > 1.9)
+      addOpening(front, "square", [size[0] / 2 - 0.45, eaves + 0.15, 0.9, 0.95], 0.07);
+  }
+
+  /** Roof a veranda or porch before a little house with a lean-to on posts over a boarded floor, by its span and depth. */
+  function addVeranda(frame, [from, to, out], roof, color) {
+    const [high, low, eave] = [2.42, 2.08, out + 0.2];
+    const slope = Math.hypot(high - low, eave);
+    addPanel(
+      surfaces.roof,
+      [
+        frame.at(from - 0.2, low, -eave),
+        frame.at(to + 0.2, low, -eave),
+        frame.at(to + 0.2, high, 0),
+        frame.at(from - 0.2, high, 0),
+      ],
+      [
+        [0, 0],
+        [to - from, 0],
+        [to - from, slope],
+        [0, slope],
+      ],
+      roof,
+    );
+    const edge = createWall(frame, [from - 0.2, -eave], [to + 0.2, -eave]);
+    addBar(edge, [0, edge.length], [low - 0.14, low + 0.02], [-0.05, 0.02], color);
+    addPosts(frame, [from + 0.1, to - 0.1], 0.1 - out, low - 0.02, 4, color);
+    addMass(frame, [from, to, -out, 0], [0, 0.12], surfaces.timber, 0x8b7a62);
+    const third = (to - from) / 3;
+    for (const span of [
+      [from + 0.1, from + third],
+      [to - third, to - 0.1],
+    ])
+      addRailing(
+        frame,
+        span.map((u) => [u, 0.1 - out]),
+        0.12,
+        color,
+        0.8,
+      );
+  }
+
+  /** Hang a small balcony with a glazed door before the upper floor of a little house. */
+  function addCottageBalcony(frame, front, [from, to]) {
+    addTallPanes(front, [from + 0.4, STOREY + 0.2, to - from - 0.8, 2], 2);
+    addMass(frame, [from, to, -1.1, 0], [STOREY, STOREY + 0.14], surfaces.timber, 0x8b7a62);
+    const rail = [
+      [from + 0.04, 0],
+      [from + 0.04, -1.06],
+      [to - 0.04, -1.06],
+      [to - 0.04, 0],
+    ];
+    addRailing(frame, rail, STOREY + 0.14, WHITE, 0.95);
+    for (const u of [from + 0.1, to - 0.1])
+      addMass(frame, [u - 0.06, u + 0.06, -1.06, -0.94], [0, STOREY], surfaces.plain, WHITE);
+  }
+
+  /** Set a small gabled dormer over the front of a little house, by its left edge, and glaze it. */
+  function addCottageDormer(frame, from, { eaves, walls: [name, color], roof, trim }) {
+    const [width, near, top] = [1.4, 0.35, eaves + 1.35];
+    addGabledRange(frame, {
+      from,
+      width,
+      front: near,
+      depth: 2.2,
+      eaves: top,
+      ridge: top + 0.55,
+      surface: surfaces[name],
+      color,
+      roof,
+      trim,
+    });
+    const face = createWall(frame, [from, near], [from + width, near]);
+    addOpening(face, "square", [0.2, eaves + 0.32, 1, 0.95], 0.05);
+  }
+
+  /** Glaze the front of a little house from the floor to the point of its gable. */
+  function addGlazedFront(front, { size: [width], eaves, ridge }) {
+    addTallPanes(front, [0.6, 0.15, width - 1.2, 2.05], 4);
+    const [middle, rise] = [width / 2, (ridge - eaves) / (width / 2)];
+    const corners = [
+      [middle - 1.6, eaves + 0.15],
+      [middle + 1.6, eaves + 0.15],
+      [middle, eaves + 0.15 + 1.6 * rise],
+    ];
+    addGableGlass(front, corners, [[middle, corners[0][1], corners[2][1]]], WHITE);
+  }
+
+  /** Raise a little house of one or two floors with its own roof, and whatever it has before it. */
+  function addCottage(plot, house, kind) {
+    const { at, size, isLong, eaves, ridge, walls, below, roof, trim } = house;
+    const [width, depth] = size;
+    const [x, , z] = plot.at(at[0], 0, at[1]);
+    const [nextX, , nextZ] = plot.at(at[0] + 1, 0, at[1]);
+    const frame = createFrame([x, z], [nextX - x, nextZ - z]);
+    const rect = [0, width, 0, depth];
+    const looks = { eaves, ridge, surface: surfaces[walls[0]], color: walls[1], roof, trim };
+    if (isLong) addLongRange(frame, rect, looks);
+    else addGabledRange(frame, { from: 0, width, front: 0, depth, ...looks });
+    const sides = wallsOf(frame, rect);
+    for (const wall of Object.values(sides)) {
+      if (below) cladStrip(wall, [0, STOREY], surfaces[below[0]], below[1], 0.03);
+      if (below) addBar(wall, [0, wall.length], [STOREY - 0.08, STOREY + 0.06], [0, 0.07], trim);
+      cladStrip(wall, [-0.3, 0.14], surfaces.brick, BRICK, 0.05);
+    }
+    addCottageWindows(sides, house, kind);
+    if (house.door) addFrontDoor(sides.front, house.door);
+    if (house.isGlazed) addGlazedFront(sides.front, house);
+    if (house.veranda) addVeranda(frame, house.veranda, roof, trim);
+    if (house.balcony) addCottageBalcony(frame, sides.front, house.balcony);
+    for (const from of house.dormers ?? []) addCottageDormer(frame, from, house);
+    if (house.chimney) {
+      const [u, v] = house.chimney;
+      const stack = { pots: 1, color: BRICK, potColor: 0xb5573a };
+      addChimney(frame, [u, u + 0.6, v, v + 0.8], [eaves, ridge + 0.8], stack);
+    }
+    if (house.climber) {
+      const [from, to, high] = house.climber;
+      addClimber(sides.front, [from, to], [0, high], 0x51692f);
+    }
+  }
+
+  /** Put up a garden shed, by its corner in a plot, its width, depth and colour. */
+  function addGardenShed(plot, [u, v, width, depth, color]) {
+    addGabledRange(plot, {
+      from: u,
+      width,
+      front: v,
+      depth: v + depth,
+      eaves: 1.8,
+      ridge: 2.5,
+      surface: surfaces.timber,
+      color,
+      roof: 0x55524c,
+      trim: color,
+    });
+    const front = createWall(plot, [u, v], [u + width, v]);
+    addPatch(front, [width / 2 - 0.4, 0.05, 0.8, 1.7], surfaces.timber, 0x4f4a40, 0.03);
+  }
+
+  /** Run a picket fence along a line of a plot. */
+  function addPickets(plot, [from, to], v, color) {
+    const wall = createWall(plot, [from, v], [to, v]);
+    for (const y of [0.3, 0.72]) addBar(wall, [0, wall.length], [y, y + 0.08], [0, 0.04], color);
+    for (let s = 0; s < wall.length - 0.05; s += 0.22)
+      addPatch(wall, [s, 0.05, 0.12, 0.95], surfaces.plain, color, 0.06);
+  }
+
+  /** Part the front gardens: white or bare pickets or a clipped hedge before each, with a way to its door, and boards between them. */
+  function addCottageFences(plot, { houses }) {
+    const fronts = houses.filter(({ at }) => at[1] < 5);
+    fronts.forEach(({ at: [u, v], size: [width, depth], door, veranda }, i) => {
+      const near = v - (veranda ? veranda[2] : 0) - 0.6;
+      const gate = u + (door ? door[0] + 0.45 : width / 2);
+      const [from, to] = [u - 0.5, u + width + 0.5];
+      for (const [low, high] of [
+        [from, gate - 0.6],
+        [gate + 0.6, to],
+      ]) {
+        if (high - low < 0.5) continue;
+        if (i % 3 === 2) addHedge(plot, [low, high], [near - 0.15, near + 0.4], 0.95, 0x4f6a34);
+        else addPickets(plot, [low, high], near, i % 3 ? 0x7b6a55 : WHITE);
       }
-      const bays = Math.round(length / 3.6);
-      for (let floor = 0; floor < floors; floor++)
-        for (let bay = 0; bay < bays; bay++) {
-          const s = ((bay + 0.5) * length) / bays - 1.1;
-          addPatch(wall, [s, floor * STOREY + 0.75, 2.2, 1.5], surfaces.plain, WHITE, 1.68);
-          addPatch(wall, [s + 0.1, floor * STOREY + 0.85, 2, 1.3], surfaces.plain, 0x46555d, 1.71);
-        }
+      const side = [to + 0.1, to + 0.16, near, v + depth];
+      addMass(plot, side, [0, 1.3], surfaces.timber, 0x7b6a55);
+    });
+  }
+
+  /** Build the three groups of little houses. */
+  function addCottages() {
+    for (const group of WeirPool.EEL_PIE_COTTAGES) {
+      const plot = createFrame(group.corner, group.right);
+      group.houses.forEach((house, i) =>
+        addCottage(plot, house, COTTAGE_WINDOWS[(i * 3 + 1) % COTTAGE_WINDOWS.length]),
+      );
+      for (const shed of group.sheds) addGardenShed(plot, shed);
+      addCottageFences(plot, group);
     }
   }
 
@@ -834,8 +1238,7 @@ WeirPool.addEelPieHamSide = (kit) => {
   addWaterside();
   addDockBridge();
   addClimbers();
-  addFlats();
-  addBandedTerrace();
+  addCottages();
 };
 
 /** The loose things on that side of the island, and where nothing grows there by itself. */

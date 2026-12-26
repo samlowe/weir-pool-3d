@@ -81,7 +81,6 @@ WeirPool.eelPieMoorings = (() => {
     ["west", -1, 40, 7.4, 4],
     ["west", -1, 50, 9.8, 1],
     ["bridge", -1, 7.6, 8.4, 1],
-    ["jetty", 1, 0.4, 6.8, 4],
     ["ham", -1, 0.5, 9.2, 2],
     ["ham", -1, 11, 8, 1],
     ["ham", -1, 20.4, 10.4, 3],
@@ -290,10 +289,21 @@ WeirPool.eelPieMoorings = (() => {
     style,
   }));
   cruisers.push(...hamCruisers);
+  /** The small cruiser with its stern to the dock below the White Swan, past the bushes. */
+  cruisers.push({ x: -44.8, z: -1845.2, angle: 0.3, length: 5.8, style: 1 });
 
   /** The rusty hull hauled up in the gap past the boathouse, and the timber block at the barge's end. */
   const RUSTY_HULL = { x: -353.4, z: -1643.4, angle: Math.atan2(-0.32, -0.95), length: 7.6 };
   const HAM_BLOCK = [-483.6, -1589.4];
+
+  /** The small boat under a grey cover at the upstream end of the pontoon by the island's tip, and the orange buoy that it lies by. */
+  const TIP_BOAT = {
+    ...beside("west", -1, -4.4, 5.8, BEAMS.covered / 2),
+    kind: "covered",
+    color: 0xdcdcd6,
+    roof: 0x858c90,
+  };
+  const EYOT_BUOY = { x: -582.2, z: -1567.6, radius: 0.32 };
 
   const houseboats = [
     ...boatsAlong,
@@ -302,6 +312,7 @@ WeirPool.eelPieMoorings = (() => {
     ...besideIsland,
     ...besideHam,
     ...besidePontoons,
+    TIP_BOAT,
   ];
 
   /** The Twickenham Yacht Club's dinghies, bow on to its pontoon: metres along it, length, colour, lean, and the cover or a sail. */
@@ -437,6 +448,7 @@ WeirPool.eelPieMoorings = (() => {
     outlineOf(SWAN_SHORE.inflatable, 0.8),
     outlineOfBuoy(SWAN_SHORE.buoy),
     outlineOfBuoy(SLIP_BUOY),
+    outlineOfBuoy(EYOT_BUOY),
   ];
 
   /** The water that each boat takes up, as [x, z] corners. */
@@ -478,6 +490,7 @@ WeirPool.eelPieMoorings = (() => {
     YARD_POSTS,
     SWAN_SHORE,
     SLIP_BUOY,
+    EYOT_BUOY,
     BARMY_PUNT,
     HAM_WALLS,
     HAM_DECK,

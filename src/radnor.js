@@ -4,7 +4,7 @@
  * OpenStreetMap; this file has what else is known about it, and what has been made up to fill the gaps.
  */
 WeirPool.reachDesigns.radnor = (() => {
-  const { world, util, pontoons, planting, marinersEntrance } = WeirPool;
+  const { world, util, pontoons, planting, marinersEntrance, radnorCrossDeep } = WeirPool;
   const { LEVELS } = world;
   const { boxAt, rodBetween, gangwayParts, toPoints, lerp, distanceToPolyline } = util;
   const { ground: GROUND } = LEVELS;
@@ -107,12 +107,6 @@ WeirPool.reachDesigns.radnor = (() => {
     [-768, -999],
   ];
 
-  /** The white houses past the school, by the tint of their roof tiles. */
-  const [RED_ROOFED, GREEN_ROOFED] = [
-    { isRendered: true, roofTint: [1.75, 0.95, 0.7] },
-    { isRendered: true, roofTint: [0.75, 1.15, 1.1] },
-  ];
-
   /** What OpenStreetMap leaves out about some buildings, by their ids there. Heights are judged by eye from what each is. */
   const BUILDING_FACTS = {
     43631377: { levels: 1, hasBalconies: false },
@@ -121,7 +115,6 @@ WeirPool.reachDesigns.radnor = (() => {
     191464125: { levels: 2, hasBalconies: false },
     191464126: { levels: 2, hasBalconies: false },
     555454169: { levels: 1 },
-    813719212: { levels: 2, isOld: true, ...RED_ROOFED },
   };
 
   /**
@@ -198,17 +191,17 @@ WeirPool.reachDesigns.radnor = (() => {
   ];
 
   /**
-   * Houses made up to fill the gap between Strawberry Vale and its river gardens, where there are some but none is mapped, and past the
-   * school, where photographs show white ones: the
-   * middle of each and the direction its front runs, as [x, z], with its width and depth.
+   * Houses made up to fill the gap between Strawberry Vale and its river gardens, where there are some but none is mapped, and two that
+   * src/radnor-cross-deep.js has since taken the place of, which are kept out of sight under the ground: the middle of each and the
+   * direction its front runs, as [x, z], with its width and depth.
    */
   const MADE_UP_HOUSES = [
     { middle: [-767, -916], along: [-0.5, -0.87], size: [11, 9] },
     { middle: [-778, -936], along: [-0.55, -0.84], size: [10, 9.5] },
     { middle: [-790, -955], along: [-0.6, -0.8], size: [12, 9] },
     { middle: [-804, -971], along: [-0.62, -0.78], size: [10.5, 9] },
-    { middle: [-765.2, -1378.4], along: [0.6, -0.8], size: [11, 9], ...RED_ROOFED },
-    { middle: [-757.6, -1390.2], along: [0.6, -0.8], size: [10, 9], ...GREEN_ROOFED },
+    { middle: [-765.2, -1378.4], along: [0.6, -0.8], size: [11, 9], ...radnorCrossDeep.SUNK },
+    { middle: [-757.6, -1390.2], along: [0.6, -0.8], size: [10, 9], ...radnorCrossDeep.SUNK },
   ];
 
   /** Outline a house as the map does its buildings, as a flat list of numbers. */
@@ -228,9 +221,10 @@ WeirPool.reachDesigns.radnor = (() => {
     ...buildings.map((building) => ({
       ...building,
       ...BUILDING_FACTS[building.id],
+      ...(radnorCrossDeep.REBUILT_IDS.includes(Number(building.id)) && radnorCrossDeep.SUNK),
       landmark: WeirPool.radnorLandmarks.IDS.includes(Number(building.id)),
     })),
-    ...MADE_UP_HOUSES.map((house) => ({ ...house, points: outlineHouse(house), levels: 2 })),
+    ...MADE_UP_HOUSES.map((house) => ({ levels: 2, ...house, points: outlineHouse(house) })),
   ];
 
   /** The dark river wall before the school, from its upstream end, as in the reach's map data. */
@@ -500,6 +494,13 @@ WeirPool.reachDesigns.radnor = (() => {
       marinersEntrance.build(),
       WeirPool.swanIslandYard.build(),
     ],
-    listParts: () => [...pierParts(), ...swanBridgeParts(), ...memorialParts(), ...benchParts()],
+    listAddedPlants: radnorCrossDeep.listPlants,
+    listParts: () => [
+      ...pierParts(),
+      ...swanBridgeParts(),
+      ...memorialParts(),
+      ...benchParts(),
+      ...radnorCrossDeep.listParts(),
+    ],
   };
 })();

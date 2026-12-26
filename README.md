@@ -111,9 +111,11 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/pontoon-watcher.js`: the white-haired man standing on that pontoon
 - `src/strawberry-vale.js`: the houses and gardens next door, mostly invented
 - `src/radnor.js`, `src/radnor-school.js`, `src/radnor-landmarks.js`: the reach past Mallard Place: its grounds and river walls, Radnor House School, and Radnor Gardens and the sheds
+- `src/radnor-cross-deep.js`: the houses, gardens and trees between Radnor House School and Thames Eyot
 - `src/swan-island-yard.js`, `src/radnor-moorings.js`: the boatyard on Swan Island, and the boats moored around it
 - `src/eel-pie.js`, `src/eel-pie-landmarks.js`, `src/eel-pie-boathouses.js`, `src/eel-pie-clubs.js`, `src/eel-pie-pubs.js`, `src/eel-pie-wharf.js`, `src/eel-pie-ham-side.js`, `src/eel-pie-slipway.js`, `src/eel-pie-greenery.js`: the reach round Eel Pie Island: its grounds and trees, the boathouses, the rowing club and two yacht clubs, the two pubs across from it, the boatyard, and the houses on its main-channel side
-- `src/eel-pie-embankment.js`, `src/eel-pie-moorings.js`: the footbridge, river walls, steps and slipway there, and the pontoons and moored boats
+- `src/eel-pie-embankment.js`, `src/eel-pie-moorings.js`: the footbridge, river walls, steps and slipway there, and the pontoons and moored boats; and Thames Eyot with its lawn and the white pavilion
+- `src/eel-pie-riverside.js`, `src/eel-pie-riverside-moorings.js`: the houses, dinghies and boats on the Twickenham bank downstream of the White Swan
 - `src/mariners-entrance.js`: the Thames Young Mariners' entrance: its walls, bridge and gates, and the lake behind
 - `src/ham-house.js`, `src/ham-house-moorings.js`: the reach past Ham House, with plain blocks so far for Ham House, Marble Hill and Orleans House, and the ferry's landings and the boats moored above it
 - `src/houseboats.js`, `src/cruisers.js`, `src/sailing-dinghies.js`: models of moored boats
