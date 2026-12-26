@@ -2,7 +2,7 @@
  * What stands along the Surrey bank from the Lansdowne boathouses to Richmond Bridge, as seen from the river: Blade House's arcade and
  * vaulted flats, Richmond Canoe Club, the Lansdowne Boat House, the gabled white houses upstream of them, a few houses of Petersham
  * Road, Stein's and its beer garden, the Gaucho restaurant, and the pontoons with what lies at them. The footprints are from
- * OpenStreetMap; the boathouses and Gaucho are after photographs, and the rest is made up to suit. All of it is flat-coloured faces,
+ * OpenStreetMap; the boathouses, Stein's and Gaucho are after photographs, and the rest is made up to suit. All of it is flat-coloured faces,
  * gathered by colour into parts for one mesh, but for three painted signs.
  */
 WeirPool.richmondBoathouses = (() => {
@@ -53,6 +53,14 @@ WeirPool.richmondBoathouses = (() => {
     green: 0x2f463a,
     cream: 0xe9e0c6,
     wood: 0x8a6d4a,
+    honey: 0xb07a45,
+    honeyDark: 0x9a6838,
+    beerTable: 0xc8763a,
+    beerFrame: 0x24389a,
+    parasol: 0x1f3f94,
+    planter: 0xa39a8c,
+    planterGap: 0x6f675c,
+    chalkboard: 0x23303a,
     soffit: 0x67503a,
     blue: 0x2c5da8,
     red: 0xc23a22,
@@ -752,13 +760,13 @@ WeirPool.richmondBoathouses = (() => {
     addPlainHouse("91030828", { storeys: 3, wall: PAINT.render });
   }
 
-  /** Add an eight-sided parasol on its pole, its panels in two colours. */
-  function addParasol(front, [u, v], [first, second]) {
+  /** Add an eight-sided parasol on its pole, its panels in two colours, reaching so many metres out from the pole. */
+  function addParasol(front, [u, v], [first, second], reach = 1.5) {
     const rim = (i) => {
       const angle = (i / 8) * Math.PI * 2;
-      return front.at(u + Math.cos(angle) * 1.5, 2.15, v + Math.sin(angle) * 1.5);
+      return front.at(u + Math.cos(angle) * reach, 2.15, v + Math.sin(angle) * reach);
     };
-    const peak = front.at(u, 2.7, v);
+    const peak = front.at(u, 1.8 + reach * 0.6, v);
     for (let i = 0; i < 8; i++) {
       const color = i % 2 ? first : second;
       addUpward(rim(i), rim(i + 1), peak, color);
@@ -770,35 +778,105 @@ WeirPool.richmondBoathouses = (() => {
   }
 
   /** Add a table with a bench along each side. */
-  function addTable(front, [u, v], color) {
+  function addTable(front, [u, v], color, legs = PAINT.iron) {
     addBlock(front, [u - 1, u + 1], [0.72, 0.8], [v - 0.4, v + 0.4], color);
     for (const side of [-0.75, 0.75])
       addBlock(front, [u - 1, u + 1], [0.4, 0.46], [v + side - 0.15, v + side + 0.15], color);
     for (const end of [-0.8, 0.8])
-      addRect(front, [u + end - 0.05, u + end + 0.05], [0, 0.72], v, PAINT.iron);
+      addRect(front, [u + end - 0.05, u + end + 0.05], [0, 0.72], v, legs);
   }
 
-  /** Build Stein's: a timber kiosk with a serving hatch, and tables under blue and white parasols between it and the towpath. */
+  /** Where Stein's front wall runs, and how high its terrace stands above the towpath. */
+  const STEINS = { from: [1109.8, -2847.1], to: [1113.3, -2839.2], terrace: 0.6 };
+  /** The front of Stein's, with heights measured from its terrace. */
+  const steinsFront = () => frontBetween(STEINS.from, STEINS.to, GROUND + STEINS.terrace);
+
+  /** Add a long planter of weathered slats, full of shrubs of uneven height. */
+  function addPlanter(front, [u0, u1], v) {
+    addBlock(front, [u0, u1], [0, 0.62], [v, v + 0.6], PAINT.planter, PAINT.hedge);
+    for (const y of [0.2, 0.41])
+      addRect(front, [u0, u1], [y, y + 0.03], v - 0.01, PAINT.planterGap);
+    const random = seededRandom(Math.round(u0 * 53 + 997));
+    for (let u = u0 + 0.05; u + 0.5 < u1; u += 0.55) {
+      const top = 0.85 + random() * 0.55;
+      addBlock(front, [u, u + 0.5], [0.6, top], [v + 0.08, v + 0.52], PAINT.hedge);
+    }
+  }
+
+  /** Add a patio heater: a post on a drum, with a wide steel hood. */
+  function addHeater(front, [u, v]) {
+    addBlock(front, [u - 0.2, u + 0.2], [0, 0.6], [v - 0.2, v + 0.2], PAINT.lead);
+    addRect(front, [u - 0.035, u + 0.035], [0.6, 2.2], v, PAINT.lead);
+    addBlock(front, [u - 0.42, u + 0.42], [2.2, 2.3], [v - 0.42, v + 0.42], PAINT.iron);
+  }
+
+  /** Build Stein's itself: one low storey clad in honey-coloured boards, with a serving hatch under a shallow roof. */
+  function addSteinsKiosk(front) {
+    const [width, depth, eaves, board] = [front.length, 7.6, 2.8, 0.2];
+    addBlock(front, [0, width], [-STEINS.terrace, eaves], [0, depth], PAINT.honey);
+    const sides = wallsOf(
+      [front.at(0, 0), front.at(width, 0), front.at(width, 0, depth), front.at(0, 0, depth)].map(
+        ([x, , z]) => [x, z],
+      ),
+      GROUND + STEINS.terrace,
+    );
+    for (const side of sides)
+      for (let y = board; y < eaves; y += board * 2)
+        addRect(side, [0, side.length], [y, y + board], -0.015, PAINT.honeyDark);
+    addRect(front, [1.2, width - 2.6], [1.05, 2.1], -0.03, 0x1c1a16);
+    addBlock(front, [1, width - 2.4], [0.95, 1.05], [-0.35, 0], PAINT.honey);
+    addRect(front, [width - 1.7, width - 0.8], [0, 2.1], -0.03, PAINT.timberGap);
+    addBlock(front, [-0.4, width + 0.4], [eaves, eaves + 0.22], [-0.7, depth + 0.3], PAINT.iron);
+  }
+
+  /** Fly Stein's blue and white flag from a pole behind the roof. */
+  function addSteinsFlag(front) {
+    const [u, v, top] = [1.2, 5.5, 8];
+    addBlock(front, [u - 0.05, u + 0.05], [2.8, top], [v - 0.05, v + 0.05], PAINT.white);
+    for (const [row, color] of [PAINT.white, PAINT.blue, PAINT.white, PAINT.blue].entries()) {
+      const heights = [top - 0.35 * (row + 1), top - 0.35 * row];
+      addBlock(front, [u + 0.05, u + 1.9], heights, [v - 0.02, v + 0.02], color);
+    }
+  }
+
+  /**
+   * Build Stein's and its beer garden: a terrace on a low wall by the towpath, edged with planters, with rows of orange tables on blue
+   * legs under great blue parasols.
+   */
   function addSteins() {
-    const front = frontBetween([1109.8, -2847.1], [1113.3, -2839.2]);
-    const width = front.length;
-    addBlock(front, [0, width], [0, 2.9], [0, 7.6], PAINT.green, PAINT.slate);
-    addGable(front, [0, width], [2.9, 4.6], [0, 7.6], { wall: PAINT.green, barge: PAINT.cream });
-    addRect(front, [1, width - 1], [1.05, 2.25], -0.02, 0x1c1a16);
-    addBlock(front, [0.8, width - 0.8], [0.95, 1.08], [-0.35, 0], PAINT.wood);
-    addSlope(front, [0.6, 2.35], [width - 0.6, 2.35], [-1.2, 0], PAINT.cream);
-    for (const u of [-9, -5, 11.5, 15.5])
-      for (const v of [-4, -1.8]) addTable(front, [u, v], PAINT.wood);
-    for (const u of [0.5, 4.5, 8]) addTable(front, [u, -4], PAINT.wood);
-    for (const [u, v] of [
-      [-7, -2.9],
-      [2.5, -3.2],
-      [8, -2.9],
-      [13.5, -2.9],
+    const front = steinsFront();
+    const { terrace } = STEINS;
+    addSteinsKiosk(front);
+    addSteinsFlag(front);
+    addBlock(front, [-11, 17.5], [-terrace, 0], [-6, 0], PAINT.concrete, PAINT.paving);
+    for (const u of [-9.2, -6.6, -4, 11, 13.6, 16])
+      for (const v of [-4, -1.6]) addTable(front, [u, v], PAINT.beerTable, PAINT.beerFrame);
+    for (const u of [-1.4, 1.2, 6.4, 8.8])
+      addTable(front, [u, -3.6], PAINT.beerTable, PAINT.beerFrame);
+    for (const place of [
+      [-7.8, -2.8],
+      [0, -3],
+      [12.4, -2.8],
     ])
-      addParasol(front, [u, v], [PAINT.blue, PAINT.white]);
-    addRailing(front, [-11, 17.5], 0, -5.2, PAINT.wood, 2);
-    return front;
+      addParasol(front, place, [PAINT.parasol, PAINT.parasol], 2.7);
+    for (const place of [
+      [-3.4, -4.9],
+      [5, -4.9],
+      [9.9, -4.9],
+    ])
+      addHeater(front, place);
+    for (const span of [
+      [-11, -7.4],
+      [-7.2, -3.6],
+      [-3.4, 0.2],
+      [0.4, 2.6],
+      [5.4, 9],
+      [9.2, 13],
+      [13.2, 17.5],
+    ])
+      addPlanter(front, span, -5.9);
+    addBlock(front, [3, 3.7], [0, 1.15], [-5.9, -5.6], PAINT.timber);
+    addRect(front, [3.08, 3.62], [0.15, 1.07], -5.92, PAINT.chalkboard);
   }
 
   /** Build the Gaucho restaurant: one dark storey of glass under a slate hipped roof with wide eaves. */
@@ -1235,6 +1313,7 @@ WeirPool.richmondBoathouses = (() => {
       [1167, -2680.5],
       [1157, -2704],
       [1144, -2735],
+      [1115.9, -2820.5],
     ];
     for (const [x, z] of places) {
       const front = frontBetween([x, z], [x + 0.37, z + 0.93]);
@@ -1281,7 +1360,7 @@ WeirPool.richmondBoathouses = (() => {
 
   /** The signs, each by its words, colours and height on the canvas. */
   const SIGNS = [
-    { words: "STEIN'S", board: "#24508f", ink: "#f4f2e8" },
+    { words: "STEIN'S", board: "#d8d4c8", ink: "#3f4a55" },
     { words: "GAUCHO", board: "#2f3032", ink: "#e8e6df" },
     { words: "RICHMOND CANOE CLUB", board: "#eeeee6", ink: "#8c1f1f" },
   ];
@@ -1304,7 +1383,12 @@ WeirPool.richmondBoathouses = (() => {
       });
     });
     const places = [
-      { from: [1109.8, -2847.1], to: [1113.3, -2839.2], spot: [0.5, 2.62, -0.1], size: [3.4, 0.5] },
+      {
+        from: STEINS.from,
+        to: STEINS.to,
+        spot: [1.5 / Math.hypot(3.5, 7.9), STEINS.terrace + 0.31, -5.93],
+        size: [1.7, 0.4],
+      },
       { from: [1058.7, -2926.8], to: [1063.2, -2920], spot: [0.5, 2.82, -0.12], size: [3.2, 0.48] },
       { from: ROW_LINE[0], to: ROW_LINE[1], spot: [32.5 / 55.98, 3.15, -1.36], size: [4.2, 0.42] },
     ];

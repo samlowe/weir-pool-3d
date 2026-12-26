@@ -40,6 +40,12 @@ WeirPool.reachDesigns.richmond = (() => {
     [1183.2, -2639],
     [1181.2, -2652],
   ];
+  /**
+   * The brick walls along the landward side of the towpath either side of Stein's, as metres inland of the water and where they run along
+   * z: the high one upstream of its terrace, with a gate in it, and the low one with a railing downstream.
+   */
+  const HIGH_WALL = { inland: 9, from: -2787, to: -2826.5, height: 2.1, gate: -2820 };
+  const LOW_WALL = { inland: 9, from: -2860, to: -2890, height: 0.75 };
   /** The canoe club's ramp from its pontoon up to the towpath, and how far to each side of its middle is kept clear. */
   const CANOE_RAMP = {
     line: [
@@ -226,7 +232,7 @@ WeirPool.reachDesigns.richmond = (() => {
       ["oak", 1153, -2779, 13, 12, plane],
       ["oak", 1134, -2786, 16, 15, olive],
       ["oak", 1132, -2800, 19, 17, plane],
-      ["willow", 1119, -2807, 12, 13, willow],
+      ["willow", 1124, -2810, 12, 14, willow],
       ["ash", 1126, -2823, 15, 12, olive],
       ["oak", 1117, -2862, 17, 14, plane],
       ["oak", 1104, -2868, 20, 17, olive],
@@ -236,6 +242,10 @@ WeirPool.reachDesigns.richmond = (() => {
       ["willow", 1086, -2900, 12, 13, willow],
       ["oak", 1091, -2915, 17, 14, olive],
       ["ash", 1041, -2958, 14, 12, olive],
+      /* The great dark yew over Stein's. */
+      ["cedar", 1120.5, -2834.5, 11, 13, dark],
+      /* The tree at the downstream corner of its terrace. */
+      ["ash", 1102.5, -2857.5, 14, 12, plane],
       /* Behind the walk by the landing stages. */
       ["oak", 1027, -2968, 11, 11, plane],
       ["oak", 1015, -2985, 12, 12, plane],
@@ -291,7 +301,7 @@ WeirPool.reachDesigns.richmond = (() => {
     return [
       [1144, -2758, 3.4],
       [1137, -2777, 2.6],
-      [1127, -2793, 3.8],
+      [1131, -2795, 3.8],
       [1120, -2818, 3],
       [1112, -2859, 3.2],
       [1100, -2877, 3.6],
@@ -307,6 +317,47 @@ WeirPool.reachDesigns.richmond = (() => {
     isAtBridge(plant.x, plant.z) || Boolean(WeirPool.richmondBoathouses?.isInTheWay(plant));
   /** Keep only the plants that stand clear of both. */
   const clear = (plants) => plants.filter((plant) => !isInTheWay(plant));
+
+  /** Grow climbers and shrubs that show over the top of the high brick wall. */
+  function wallGreenery() {
+    const random = util.seededRandom(1851);
+    return between(HIGH_WALL.inland + 1, HIGH_WALL.from, HIGH_WALL.to).map(([x, z]) => {
+      const height = 1.5 + random() * 1.2;
+      const tint = [0.25, 0.4, 0.27 + random() * 0.08];
+      return { species: "shrub", x, z, y: ground + 1.1, height, breadth: height * 1.7, tint };
+    });
+  }
+
+  /** Build the brick walls beside the towpath: courses in two shades with a coping, an iron gate in the high one and a railing on the low. */
+  function brickWallParts() {
+    const [brick, course, coping, iron] = [0xb0946a, 0x9c8059, 0xcdbd9c, 0x222426];
+    const parts = [];
+    for (const { inland: metres, from, to, height, gate } of [HIGH_WALL, LOW_WALL]) {
+      const line = between(metres, from, to);
+      line.slice(1).forEach((end, i) => {
+        const frame = util.frameBetween(line[i], end);
+        const { length } = frame;
+        const add = (color, width, tall, long, y, along = length / 2) =>
+          parts.push({
+            geometry: util.framedBox(frame, width, tall, long, 0, ground + y, along),
+            color,
+          });
+        if (gate <= line[i][1] && gate > end[1]) {
+          for (let along = 0.15; along < length; along += 0.22)
+            add(iron, 0.04, 1.9, 0.04, 0.95, along);
+          for (const y of [0.2, 1.1, 1.8]) add(iron, 0.05, 0.05, length, y);
+          return;
+        }
+        add(brick, 0.3, height + 0.1, length + 0.05, height / 2 - 0.05);
+        for (let y = 0.25; y < height - 0.1; y += 0.5) add(course, 0.32, 0.12, length + 0.05, y);
+        add(coping, 0.42, 0.1, length + 0.1, height + 0.05);
+        if (gate) return;
+        for (const y of [0.55, 1]) add(iron, 0.05, 0.05, length, height + y);
+        add(iron, 0.05, 1, 0.05, height + 0.5, 0);
+      });
+    }
+    return parts;
+  }
 
   /** Build the low pale wall behind the towpath, with its coping. */
   function gardenWallParts() {
@@ -398,18 +449,24 @@ WeirPool.reachDesigns.richmond = (() => {
     listPlants: () => [],
     listOvergrowth: () => clear(roughBank()),
     listAddedPlants: () => [
-      ...clear([...matureTrees(), ...embankmentBushes(), ...towpathBushes()]),
+      ...clear([...matureTrees(), ...embankmentBushes(), ...towpathBushes(), ...wallGreenery()]),
       ...(WeirPool.richmondHill?.listPlants() ?? []),
     ],
     moorBoats: moorings && (() => WeirPool.cruisers.moor(moorings.boats)),
-    buildLandmarks: () =>
-      [
+    *buildLandmarks() {
+      for (const module of [
         WeirPool.richmondHill,
         WeirPool.starAndGarter,
         WeirPool.richmondBridge,
         WeirPool.richmondTowerHouse,
         WeirPool.richmondBoathouses,
-      ].flatMap((module) => module?.build() ?? []),
-    listParts: () => [...(WeirPool.richmondBoathouses?.listParts() ?? []), ...gardenWallParts()],
+      ])
+        yield* [module?.build() ?? []].flat();
+    },
+    listParts: () => [
+      ...(WeirPool.richmondBoathouses?.listParts() ?? []),
+      ...gardenWallParts(),
+      ...brickWallParts(),
+    ],
   };
 })();
