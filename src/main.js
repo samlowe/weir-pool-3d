@@ -72,10 +72,12 @@
   const REFLECTION_HAZE_SHARE = 0.85;
   const MAX_PIXEL_RATIO = window.matchMedia("(pointer: coarse)").matches ? 1.5 : 2;
   const element = (id) => document.getElementById(id);
-  const options = new URLSearchParams([
-    ...new URLSearchParams(location.hash.slice(1)),
-    ...new URLSearchParams(location.search),
-  ]);
+  const options =
+    WeirPool.resume.take() ??
+    new URLSearchParams([
+      ...new URLSearchParams(location.hash.slice(1)),
+      ...new URLSearchParams(location.search),
+    ]);
 
   const canvas = element("scene");
   const renderer = new THREE.WebGLRenderer({
@@ -572,6 +574,28 @@
     element("speed").textContent = Math.round(dynamics.knots());
   }
 
+  /** Describe the trip as it stands in the terms of the page address, with autopilot added if that is driving. */
+  function describeTrip() {
+    const trip = new URLSearchParams(options);
+    for (const name of ["place", "lat", "lon", "heading", "skip", "autopilot"]) trip.delete(name);
+    const whereabouts = launch.holdsBoat() ? { place: "launch" } : places.toAddress(boat);
+    const settings = {
+      ...whereabouts,
+      view: cameras.currentId(),
+      sky: element("sky").value,
+      flow: riverFlow.cumecs(),
+      ...(isAutopilot && { autopilot: "on" }),
+    };
+    for (const [name, value] of Object.entries(settings)) trip.set(name, value);
+    return trip;
+  }
+
+  /** Carry on from the same place in a fresh page if the browser drops the scene's graphics, once it can draw again. */
+  function reloadAfterContextLoss() {
+    canvas.addEventListener("webglcontextlost", () => WeirPool.resume.keep(describeTrip()));
+    canvas.addEventListener("webglcontextrestored", () => location.reload());
+  }
+
   /** Draw the opening frame behind the loading screen, then reveal it and start the frame loop. */
   function revealFirstFrame(now) {
     frame(now);
@@ -581,10 +605,12 @@
   }
 
   bindControls();
+  reloadAfterContextLoss();
   window.addEventListener("resize", resize);
   resize();
   const addressedPlace = places.fromAddress(options);
   const isPlaced = addressedPlace !== undefined && goTo(addressedPlace);
+  if (isPlaced && options.has("autopilot")) setAutopilot(true);
   const skip = places.readNumber(options, "skip") ?? 0;
   if (!isPlaced && skip > 0) skipAhead(Math.min(skip, LONGEST_SKIP));
   if (options.has("view")) cameras.select(options.get("view"));

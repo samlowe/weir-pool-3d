@@ -144,6 +144,7 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/wildlife-models.js`, `src/wildlife.js`: the swans, ducks and seal, and how they behave
 - `src/chart.js`: the map in the corner
 - `src/places.js`: the places in the Go to menu, and starting positions from the address
+- `src/resume.js`: carrying on from the same place when the page has to reload because the browser dropped its graphics
 - `src/dynamics.js`, `src/hulls.js`, `src/craft-contact.js`: handling, and collisions with banks and other craft
 - `src/autopilot.js`, `src/way-out.js`: following the route, giving way, and finding a way out of tight places
 - `src/cameras.js`, `src/main.js`: views and the frame loop

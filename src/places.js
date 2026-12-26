@@ -3,9 +3,9 @@
 /**
  * Create the list of places.
  * @param {{x: number, z: number, heading: number}} start Where the boat usually starts, which is the first place.
- * @returns {{PLACES: object[], find: Function, fromAddress: Function, readNumber: Function}} The named places, each
- *   with an id, name, position and heading, or marked isLaunch; and functions to find one by id, and to read a place or a number from the
- *   page address.
+ * @returns {{PLACES: object[], find: Function, fromAddress: Function, toAddress: Function, readNumber: Function}} The named places, each
+ *   with an id, name, position and heading, or marked isLaunch; and functions to find one by id, to read a place or a number from the
+ *   page address, and to describe a place as the address does.
  */
 WeirPool.createPlaces = (start) => {
   const { world, util } = WeirPool;
@@ -13,6 +13,9 @@ WeirPool.createPlaces = (start) => {
   /** Convert a compass bearing in degrees to the scene's heading, which is measured from south towards east. */
   const headingFromBearing = (bearing) =>
     util.wrapAngle(Math.PI - THREE.MathUtils.degToRad(bearing % 360));
+
+  /** Convert the scene's heading to a compass bearing in degrees. */
+  const bearingFromHeading = (heading) => 180 - THREE.MathUtils.radToDeg(heading);
 
   /** Describe a named place from its coordinates and the compass bearing the boat faces there. */
   const createPlace = (id, name, lat, lon, bearing) => ({
@@ -78,5 +81,15 @@ WeirPool.createPlaces = (start) => {
     return { ...place, heading: headingFromBearing(bearing) };
   }
 
-  return { PLACES, find, fromAddress, readNumber };
+  /**
+   * Describe a position as the page address does, for fromAddress to read.
+   * @param {{x: number, z: number, heading: number}} pose Map position and heading.
+   * @returns {{lat: number, lon: number, heading: number}} The address options.
+   */
+  const toAddress = ({ x, z, heading }) => ({
+    ...world.toLatLon(x, z),
+    heading: bearingFromHeading(heading),
+  });
+
+  return { PLACES, find, fromAddress, toAddress, readNumber };
 };

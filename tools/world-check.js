@@ -22,7 +22,7 @@ window.worldCheck = (() => {
   const GROUND = { step: 4, inset: 0.25, tolerance: 3 };
   /** Where a sample of the ground came from. */
   const SOURCE = { none: 0, painted: 1, plain: 2 };
-  const NOT_NEEDED = ["src/usage.js", "src/main.js"];
+  const NOT_NEEDED = ["src/usage.js", "src/resume.js", "src/main.js"];
   const MOST_LISTED = 6;
 
   /** The handling of each craft as given in src/river-traffic.js, as far as its routes depend on it. */
