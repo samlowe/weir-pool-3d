@@ -9,11 +9,13 @@ WeirPool.createWater = (renderer, sky) => {
    * that most of it lies over the wake. Ripples are soaked up within edge metres of its sides, and what is left fades
    * from sight over the fade distance.
    */
-  const WAKE_AREA = { size: 320, cells: 800, trailSeconds: 4.5, edge: 14, fade: 30 };
+  const WAKE_AREA = { size: 320, cells: 640, trailSeconds: 4.5, edge: 14, fade: 30 };
   const WAKE_CELL = WAKE_AREA.size / WAKE_AREA.cells;
   /** Speed of the simulated ripples in m/s, and the m/s² that a push of 1 gives the surface. */
   const RIPPLE_SPEED = 3.48;
   const PUSH_ACCELERATION = 360;
+  /** Wave stiffness derived from RIPPLE_SPEED and WAKE_CELL so ripples keep the same physical speed. */
+  const WAKE_STIFFNESS = RIPPLE_SPEED ** 2 / (PUSH_ACCELERATION * WAKE_CELL ** 2);
   /** Metres in one frame beyond which a hull must have been lifted and put down, not driven. */
   const JUMP_DISTANCE = 4;
   const MAX_HULLS = 12;
@@ -49,7 +51,7 @@ WeirPool.createWater = (renderer, sky) => {
     texture.magFilter = THREE.LinearFilter;
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.generateMipmaps = true;
-    texture.anisotropy = 8;
+    texture.anisotropy = 4;
     return texture;
   }
 
@@ -408,7 +410,7 @@ WeirPool.createWater = (renderer, sky) => {
           vec4 l = texture2D(state, uv - vec2(TEXEL, 0)), r = texture2D(state, uv + vec2(TEXEL, 0));
           vec4 d = texture2D(state, uv - vec2(0, TEXEL)), u = texture2D(state, uv + vec2(0, TEXEL));
           float height = here.r, velocity = here.g, foam = texture2D(state, uv - stream * ${SIM_STEP.toFixed(8)} / area.zw).a;
-          velocity += (l.r + r.r + d.r + u.r - 4.0 * height) * 0.21;
+          velocity += (l.r + r.r + d.r + u.r - 4.0 * height) * ${WAKE_STIFFNESS.toFixed(6)};
           velocity *= 0.988;
           vec2 offset = p - boat.xy;
           float fresh = 0.0;
@@ -426,7 +428,7 @@ WeirPool.createWater = (renderer, sky) => {
             fresh = clamp((wash * 1.5 + bowWave * 0.95 + scuff * 0.7) * speckle + wash * 0.3, 0.0, 1.0);
           }
           height = clamp(height + velocity * ${(SIM_STEP * 6).toFixed(4)}, -0.4, 0.4) * 0.998;
-          float breaking = smoothstep(0.17, 0.42, length(vec2(r.r - l.r, u.r - d.r)) * 1.25);
+          float breaking = smoothstep(0.17, 0.42, length(vec2(r.r - l.r, u.r - d.r)) * ${(0.5 / WAKE_CELL).toFixed(4)});
           if (breaking > 0.0) breaking *= noise(p * 3.1 + 7.0);
           foam = mix(foam, 0.25 * (l.a + r.a + d.a + u.a), 0.03) * 0.9945;
           foam = max(foam, max(fresh, breaking * 0.45));
@@ -650,11 +652,12 @@ WeirPool.createWater = (renderer, sky) => {
         const vec2 CURRENT = vec2(-0.42, -0.2);
         const float WAKE_TEXEL = ${(1 / WAKE_AREA.cells).toFixed(8)}, FADE = ${WAKE_AREA.fade.toFixed(1)};
 
-        /* Sample one froth layer carried by the current, cross-fading two phases to hide the loop. */
-        vec4 driftingFroth(vec2 p, vec2 flow, float scale, float rate) {
+        /* Sample one froth layer carried by the current, cross-fading two phases with explicit gradients for branched use. */
+        vec4 driftingFroth(vec2 p, vec2 flow, float scale, float rate, vec2 dpdx, vec2 dpdy) {
           float a = fract(time * rate), b = fract(time * rate + 0.5);
-          vec4 first = texture2D(froth, (p - flow * a / rate) * scale);
-          vec4 second = texture2D(froth, (p - flow * b / rate + 3.7) * scale);
+          vec2 gx = dpdx * scale, gy = dpdy * scale;
+          vec4 first = textureGrad(froth, (p - flow * a / rate) * scale, gx, gy);
+          vec4 second = textureGrad(froth, (p - flow * b / rate + 3.7) * scale, gx, gy);
           return mix(first, second, abs(a * 2.0 - 1.0));
         }
 
@@ -691,6 +694,7 @@ WeirPool.createWater = (renderer, sky) => {
 
         void main() {
           vec2 p = vWorld.xz;
+          vec2 dpdx = dFdx(p), dpdy = dFdy(p);
           vec3 toEye = cameraPosition - vWorld;
           float distanceToEye = length(toEye);
           toEye /= distanceToEye;
@@ -714,22 +718,30 @@ WeirPool.createWater = (renderer, sky) => {
             vec2 fromEdge = min(wakeUv, 1.0 - wakeUv) * wakeArea.zw;
             float wakeShown = smoothstep(0.0, FADE, min(fromEdge.x, fromEdge.y));
             if (wakeShown > 0.0) {
-              wakeFoam = texture2D(wakeMap, wakeUv).a * wakeShown;
+              vec4 wakeHere = texture2D(wakeMap, wakeUv);
+              wakeFoam = wakeHere.a * wakeShown;
               wakeSlope = vec2(
-                texture2D(wakeMap, wakeUv + vec2(WAKE_TEXEL, 0.0)).r - texture2D(wakeMap, wakeUv - vec2(WAKE_TEXEL, 0.0)).r,
-                texture2D(wakeMap, wakeUv + vec2(0.0, WAKE_TEXEL)).r - texture2D(wakeMap, wakeUv - vec2(0.0, WAKE_TEXEL)).r) / 0.8 * wakeShown;
+                texture2D(wakeMap, wakeUv + vec2(WAKE_TEXEL, 0.0)).r - wakeHere.r,
+                texture2D(wakeMap, wakeUv + vec2(0.0, WAKE_TEXEL)).r - wakeHere.r) / ${WAKE_CELL.toFixed(4)} * wakeShown;
             }
           #endif
 
           wakeSlope = capSlope(wakeSlope * 1.9, 0.36);
           float disturbed = clamp(length(wakeSlope) * 4.0 + wakeFoam + whiteWater * 1.5, 0.0, 1.0);
           vec2 drifted = p - CURRENT * time * 0.35;
-          vec2 slope = streamScale > 0.1 ? carriedRipples(drifted, stream) : rippleSlope(drifted);
+          #ifdef TIDAL
+            vec2 slope = streamScale > 0.1 ? carriedRipples(drifted, stream) : rippleSlope(drifted);
+          #else
+            vec2 slope = rippleSlope(drifted);
+          #endif
           float rush = smoothstep(0.5, 2.6, length(stream));
           float gusts = 0.6 * noise(p * 0.021 + time * 0.02) + 0.4 * noise(p.yx * vec2(0.09, 0.05) - time * 0.04);
           float wind = smoothstep(0.28, 0.68, gusts);
           slope *= 0.2 * (0.55 + 0.45 * chop) * mix(0.5, 1.25, wind);
-          slope += (texture2D(ripples, drifted * 0.29 + time * vec2(0.05, -0.04)).rg + texture2D(ripples, drifted.yx * 0.93 - time * 0.07).rg) * 0.14 * disturbed;
+          if (disturbed > 0.01) {
+            slope += (textureGrad(ripples, drifted * 0.29 + time * vec2(0.05, -0.04), dpdx * 0.29, dpdy * 0.29).rg
+              + textureGrad(ripples, drifted.yx * 0.93 - time * 0.07, dpdx.yx * 0.93, dpdy.yx * 0.93).rg) * 0.14 * disturbed;
+          }
           slope += wakeSlope;
           slope = capSlope(slope / (1.0 + distanceToEye * 0.006), 0.6);
           vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
@@ -763,20 +775,22 @@ WeirPool.createWater = (renderer, sky) => {
           vec3 halfway = normalize(toEye + sunDirection);
           color += sunGlint * (pow(max(dot(normal, halfway), 0.0), 420.0) * 7.0 + pow(max(dot(normal, halfway), 0.0), 60.0) * 0.16);
 
-          vec4 close = driftingFroth(p, flow, 0.27, 0.5);
-          vec4 wide = driftingFroth(p.yx, flow.yx, 0.071, 0.37);
-          float tongues = mix(0.45 + 0.75 * wide.a, 1.0, smoothstep(0.4, 0.75, whiteWater));
-          float scum = rush * 0.24 * smoothstep(0.45, 0.8, wide.a);
-          float amount = clamp(whiteWater * tongues + wakeFoam + shoreline * 0.12 + scum, 0.0, 1.0);
-          float pattern = close.r * 0.62 + wide.r * 0.3 + close.g * 0.22 + (wide.a - 0.5) * 0.34;
-          float blur = clamp(max(length(dFdx(p)), length(dFdy(p))) * 1.4, 0.0, 1.0);
-          float softness = mix(0.13, 0.42, blur);
-          float threshold = mix(0.92, 0.1, pow(amount, 0.8));
-          float coverage = smoothstep(threshold - softness, threshold + softness, pattern) * smoothstep(0.015, 0.14, amount);
-          float relief = close.b * 0.55 + wide.b * 0.45;
-          float brightness = 0.36 + 0.42 * smoothstep(0.32, 0.72, relief) + 0.24 * smoothstep(0.3, 0.75, close.g) + clamp(sunward * 0.7, -0.14, 0.14) + 0.1 * whiteWater;
-          vec3 foamColor = mix(vec3(0.84, 0.95, 0.93), vec3(1.0, 1.0, 0.98), clamp(brightness, 0.0, 1.0)) * brightness * (0.55 + 0.5 * light) * waterLight;
-          color = mix(color, foamColor, coverage * mix(0.8, 0.96, amount));
+          float blur = clamp(max(length(dpdx), length(dpdy)) * 1.4, 0.0, 1.0);
+          if (whiteWater * 1.2 + wakeFoam + shoreline * 0.12 + rush * 0.24 > 0.015) {
+            vec4 close = driftingFroth(p, flow, 0.27, 0.5, dpdx, dpdy);
+            vec4 wide = driftingFroth(p.yx, flow.yx, 0.071, 0.37, dpdx.yx, dpdy.yx);
+            float tongues = mix(0.45 + 0.75 * wide.a, 1.0, smoothstep(0.4, 0.75, whiteWater));
+            float scum = rush * 0.24 * smoothstep(0.45, 0.8, wide.a);
+            float amount = clamp(whiteWater * tongues + wakeFoam + shoreline * 0.12 + scum, 0.0, 1.0);
+            float pattern = close.r * 0.62 + wide.r * 0.3 + close.g * 0.22 + (wide.a - 0.5) * 0.34;
+            float softness = mix(0.13, 0.42, blur);
+            float threshold = mix(0.92, 0.1, pow(amount, 0.8));
+            float coverage = smoothstep(threshold - softness, threshold + softness, pattern) * smoothstep(0.015, 0.14, amount);
+            float relief = close.b * 0.55 + wide.b * 0.45;
+            float brightness = 0.36 + 0.42 * smoothstep(0.32, 0.72, relief) + 0.24 * smoothstep(0.3, 0.75, close.g) + clamp(sunward * 0.7, -0.14, 0.14) + 0.1 * whiteWater;
+            vec3 foamColor = mix(vec3(0.84, 0.95, 0.93), vec3(1.0, 1.0, 0.98), clamp(brightness, 0.0, 1.0)) * brightness * (0.55 + 0.5 * light) * waterLight;
+            color = mix(color, foamColor, coverage * mix(0.8, 0.96, amount));
+          }
 
           gl_FragColor = vec4(color, 1.0);
           #include <tonemapping_fragment>

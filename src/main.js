@@ -522,18 +522,15 @@
     }
   }
 
-  /** Move the boat along with its spray and wake. */
-  function advance(dt) {
-    simulate(dt);
-    spray.update(boat, dt);
-    water.advanceWake(boat, dt, traffic.craft);
-  }
-
   /** Fast-forward on load, playing only the last few seconds (the wake option) of spray and wake. */
   function skipAhead(seconds) {
     const effects = Math.min(seconds, Math.max(0, places.readNumber(options, "wake") ?? 4));
     simulate(seconds - effects);
-    for (let i = 0; i < effects * 30; i++) advance(1 / 30);
+    for (let i = 0; i < effects * 30; i++) {
+      simulate(1 / 30);
+      spray.update(boat, 1 / 30, boat);
+      water.advanceWake(boat, 1 / 30, traffic.craft);
+    }
   }
 
   /** Advance and draw one frame, changing the resolution first if need be, never after drawing. */
@@ -542,7 +539,8 @@
     lastFrame = now;
     if (!options.has("fixed")) adaptQuality(elapsed, elapsed / 1000);
     const dt = isPaused ? 0 : Math.min(elapsed / 1000, MAX_FRAME);
-    advance(dt);
+    simulate(dt);
+    water.advanceWake(boat, dt, traffic.craft);
     lifeboat.root.position.set(boat.x, boat.y, boat.z);
     lifeboat.root.rotation.set(boat.pitch, boat.heading, boat.roll);
     lifeboat.animate(boat, time, dt);
@@ -552,6 +550,7 @@
     pontoonWatcher.update({ time, dt, boat });
     lifeboat.crew[0].person.visible = !cameras.hidesHelm();
     cameras.update(boat, Math.max(dt, 0.0001), launch);
+    spray.update(boat, dt, camera.position);
     traffic.update({
       time,
       dt,
