@@ -220,8 +220,14 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
     };
   }
 
+  /** Distance from the quays, and from what others can land on but the lifeboat cannot, and the way off them. */
+  function lifeboatStopRoom(x, z) {
+    const { distance, ...wayOff } = world.lifeboatStopRoom(x, z);
+    return { distance, away: () => wayOff };
+  }
+
   /**
-   * Open water around a point of the river, counting the slipway, the boat test moorings and the downstream end of the
+   * Open water around a point of the river, counting the slipways, the boat test moorings and the downstream end of the
    * playable reach as banks. The banks give way towards the locks by the relief, whose walls are then measured separately, and
    * the slipway by its own give.
    */
@@ -234,6 +240,7 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
       { distance: world.limitRoom(x, z), away: () => world.wayOffLimit },
       slipwayRoom(x, z, slipGive),
       testReachRoom(x, z),
+      lifeboatStopRoom(x, z),
     ].reduce((nearest, bank) => (bank.distance < nearest.distance ? bank : nearest));
   }
 

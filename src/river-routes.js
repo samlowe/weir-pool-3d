@@ -99,12 +99,12 @@ WeirPool.createRiverRoutes = () => {
       [460, -1841.5],
       [470, -1840.4],
       [475.3, -1836.9],
-      [472.8, -1832.9],
-      [466.6, -1831.4],
+      [471.8, -1833.2],
+      [465.9, -1829.85],
     ],
     astern: [
-      [466.4, -1831.5],
-      [470.6, -1833.9],
+      [465.4, -1829.7],
+      [470.2, -1832.4],
       [475.2, -1835.2],
     ],
     inward: [
@@ -123,16 +123,18 @@ WeirPool.createRiverRoutes = () => {
     creep: 0.15,
   };
   /**
-   * Paddling about the slipway by Ham House's car park: the place where the middle of the slipway meets water deep enough to float in,
-   * and in metres: how far those who go from there back away before they turn, the insets from the edge of the bank's shallows of the lanes
-   * down and up the river, how much further out the first is past the slipway and over what distance, and how near the slipway they no
-   * longer step aside for others; and the slowest speed in m/s.
+   * Paddling about the slipway by Ham House's car park: where the middle of the craft nearest the bank lies on the slipway's foot, facing
+   * down the river; and in metres: how far those who go from there back away up the river, and how much further for each metre nearer the
+   * bank, so as to come out past the quay; how far apart along the river leaving the lanes and joining them is spread; the insets from the
+   * edge of the bank's shallows of the lanes down and up the river, how much further out the first is past the slipway and over what
+   * distance, and how near the slipway they no longer step aside for others; and the slowest speed in m/s.
    */
   const POTTERING = {
-    slip: [115.5, -1747.9],
-    backing: 4.6,
+    slip: [110.4, -1743],
+    backing: { least: 6.5, more: 0.95, outermost: 5.1 },
+    spread: { leaving: 15, joining: 17 },
     lanes: { down: 4.5, up: 11 },
-    pastSlip: { further: 3.5, before: 18, after: 34 },
+    pastSlip: { further: 0.5, before: 18, after: 34 },
     straight: 6,
     creep: 0.15,
   };
@@ -195,11 +197,16 @@ WeirPool.createRiverRoutes = () => {
   }
 
   /**
-   * Metres of open water around a point, counting the posts outside the barge lock, the boat test moorings and the ferry's
+   * Metres of open water around a point, counting quays, the posts outside the barge lock, the boat test moorings and the ferry's
    * landings as banks. The moorings are only measured nearby, being slow to search.
    */
   function openWater(x, z) {
-    const clear = Math.min(world.clearance(x, z), world.lockPostRoom(x, z), ferryBerthRoom(x, z));
+    const clear = Math.min(
+      world.clearance(x, z),
+      world.lockPostRoom(x, z),
+      ferryBerthRoom(x, z),
+      world.quayRoom(x, z),
+    );
     const isByMoorings = x < -520 && z < -350 && z > -510;
     return isByMoorings ? Math.min(clear, world.testReachRoom(x, z).distance) : clear;
   }
@@ -619,15 +626,14 @@ WeirPool.createRiverRoutes = () => {
 
   /**
    * Lay out a paddle from the slipway by Ham House's car park: down the river close to the bank, back up further out past the slipway, and
-   * down to it again. It starts by backing straight out from between any others there, and swinging round.
-   * @param {{berth: number, down: number, up: number}} plan Metres along the slipway from its middle to where it starts and ends, downstream
-   *   being above zero, and the x of the furthest that it goes down and up the river.
+   * down to it again. It starts by backing up the river from beside any others there, and swings out past the quay.
+   * @param {{berth: number, down: number, up: number}} plan Metres out from the craft nearest the bank to where it starts and ends, and the x of the furthest that it goes down and up the river.
    * @param {object} kind Handling of the craft, from createRiverTraffic.
    * @returns {object|null} The route, or null if the river stops short of there.
    */
   function pottering({ berth, down, up }, kind) {
     if (!ferryLandings) return null;
-    const { slip, backing, lanes, pastSlip, straight, creep } = POTTERING;
+    const { slip, backing, spread, lanes, pastSlip, straight, creep } = POTTERING;
     const banks = (potteringBanks ??= measureBanks(1));
     const start = centre.findIndex(({ x, z }) => z < -1500 && x >= 0);
     const distanceTo = (x) => start + centre.slice(start).findIndex((point) => point.x >= x);
@@ -638,16 +644,12 @@ WeirPool.createRiverRoutes = () => {
     const offset = (inset) => (s) => banks[Math.round(s)] - inset - near(s) * pastSlip.further;
     const [downOffset, upOffset] = [offset(lanes.down), offset(lanes.up)];
     const [bottom, top] = [distanceTo(down), distanceTo(up)];
-    const from = [slip[0] + berth, slip[1]];
-    const swing = [
-      [0, 0],
-      [0, -0.42],
-      [-0.1, -0.7],
-      [-0.36, -1],
-    ].map(([x, z]) => [from[0] + x * backing, from[1] + z * backing]);
-    const away = swing[swing.length - 1];
-    const lead = distanceTo(away[0]) + 8;
-    const home = distanceTo(from[0]) - 7;
+    const from = [slip[0], slip[1] - berth];
+    const back = backing.least + (backing.outermost - berth) * backing.more;
+    const away = [from[0] - back, from[1]];
+    const swing = [0, 0.35, 0.7, 1].map((share) => [from[0] - back * share, from[1]]);
+    const lead = distanceTo(away[0]) + spread.leaving;
+    const home = distanceTo(from[0]) - spread.joining;
     const asternLine = sampleLine(swing).map(({ x, z }) => [x, z]);
     const laps = [
       ...lane(lead, bottom, downOffset),
@@ -658,9 +660,9 @@ WeirPool.createRiverRoutes = () => {
     ].map(toMap);
     const [leaving, joining] = [laps[0], laps[laps.length - 1]];
     const ahead = [
-      ...curvePoints(away, [away[0] + 2, away[1] + 0.3], [leaving[0] - 3, leaving[1]], leaving),
+      ...curvePoints(away, [away[0] + 5, away[1]], [leaving[0] - 6, leaving[1]], leaving),
       ...laps.slice(1, -1),
-      ...curvePoints(joining, [joining[0] + 4, joining[1]], [from[0], from[1] - 4.5], from),
+      ...curvePoints(joining, [joining[0] + 5, joining[1]], [from[0] - 7, from[1]], from),
     ];
     const asternRun = asternLine.reduce(
       (sum, [x, z], i) =>

@@ -2,15 +2,20 @@
  * The reach past Ham House: Orleans House and Marble Hill on the Twickenham side, and Ham House at the end of its drive across from them,
  * with the car park's slipway upstream of it and Hammerton's Ferry between. src/reach-scenery.js builds it from OpenStreetMap.
  *
- * So far most of this is only a STAND-IN, so that the reach can be used and what can be seen from the river can be judged. The three houses
- * are plain blocks on their mapped outlines, the slipway and the ferry's floating boathouse are plain slabs, the row of small boats is of
- * ordinary cruisers, and which banks are walled is a guess. The ferry's jetty on the Ham side is after a photograph.
+ * This puts the reach together from its parts, each in a file of its own: the houses and grounds on either side, the car park and its
+ * bank, the bank of Orleans Gardens, and the ferry's landings, its floating headquarters and the boats moored about it. What the
+ * photographs do not show, such as the woods inland, is made up from the map.
  */
 WeirPool.reachDesigns["ham-house"] = (() => {
   const { util, pontoons, world, hamHouseMoorings } = WeirPool;
   const { toPoints, mergeParts, boxAt, rodBetween, frameBetween, seededRandom, lerp } = util;
   /** What each part of the reach adds, each from a file of its own. */
-  const PARTS = [WeirPool.hamHouseEstate, WeirPool.marbleHill, WeirPool.hamHouseCarPark];
+  const PARTS = [
+    WeirPool.hamHouseEstate,
+    WeirPool.marbleHill,
+    WeirPool.hamHouseCarPark,
+    WeirPool.gardensBank,
+  ];
   const gatherFrom = (list) => PARTS.flatMap((part) => part[list]());
   const { ground: GROUND, tidal: TIDAL } = world.LEVELS;
   const DATA = WeirPool.REACH_DATA?.["ham-house"];
@@ -18,8 +23,11 @@ WeirPool.reachDesigns["ham-house"] = (() => {
 
   const water = toPoints(DATA.water);
   const downstreamCut = DATA.cuts.find(({ direction }) => direction === "downstream");
-  /** Where Orleans Gardens' river wall is taken to end. */
-  const WALL_END_X = 292;
+  /**
+   * The Twickenham bank upstream of here counts as walled, so that none of the plants of chance grow on it: src/ham-house-gardens-bank.js
+   * builds and plants it.
+   */
+  const GARDENS_END_X = 292;
 
   /**
    * The houses that are plain blocks so far, by their ids in OpenStreetMap: metres to the eaves and to the top of the roof, how much of the
@@ -32,11 +40,6 @@ WeirPool.reachDesigns["ham-house"] = (() => {
     631392416: { eaves: 11, top: 13.5, crown: 0.2, wall: 0x9c5a42, roof: 0x5b6066, chimneys: 0 },
   };
 
-  /** The ferry's jetty on the Ham side, from the grass by the towpath to its end over the water's edge, as [x, z] pairs. */
-  const HAM_JETTY = [
-    [462.9, -1819.4],
-    [460.2, -1825.2],
-  ];
   /** The pier that the ferry lies at on the Twickenham side: these many of its points are the jetty out to the pontoon. */
   const TWICKENHAM_JETTY_POINTS = 5;
   const [WEATHERED, POST] = [0x8d857a, 0x5d574d];
@@ -153,18 +156,15 @@ WeirPool.reachDesigns["ham-house"] = (() => {
     return parts;
   }
 
-  /** Build the ferry's jetties: the Ham one, and the way out over the shallows to the Twickenham landing on its pontoon. */
+  /** Build the way out over the shallows to the ferry's Twickenham landing on its pontoon. */
   function listJetties(ferryPier) {
     const points = ferryPier.slice(0, TWICKENHAM_JETTY_POINTS);
     const heightAt = (i) => lerp(GROUND + 0.15, pontoons.DECK_HEIGHT, i / (points.length - 1));
-    return [
-      ...jettyParts(...HAM_JETTY, { heights: [GROUND + 0.3, GROUND + 0.12], width: 1.5 }),
-      ...points
-        .slice(1)
-        .flatMap((to, i) =>
-          jettyParts(points[i], to, { heights: [heightAt(i), heightAt(i + 1)], width: 1.5 }),
-        ),
-    ];
+    return points
+      .slice(1)
+      .flatMap((to, i) =>
+        jettyParts(points[i], to, { heights: [heightAt(i), heightAt(i + 1)], width: 1.5 }),
+      );
   }
 
   /** Build the pontoons and jetties, and what each part of the reach adds. */
@@ -188,7 +188,7 @@ WeirPool.reachDesigns["ham-house"] = (() => {
   return {
     seed: 1610,
     pieceAt: (x) => [260, 440].filter((end) => x > end).length,
-    isWalledAt: (i, x) => i < downstreamCut.edge && x < WALL_END_X,
+    isWalledAt: (i, x) => i < downstreamCut.edge && x < GARDENS_END_X,
     isIslandWalledAt: () => false,
     isWallBuiltAt: (x, z) => PARTS.some((part) => part.isBankBuiltAt(x, z)),
     isIslandWallBuiltAt: () => false,
@@ -211,6 +211,7 @@ WeirPool.reachDesigns["ham-house"] = (() => {
         landmark:
           Boolean(BLOCKS[building.id]) || PARTS.some(({ builds }) => builds.includes(building.id)),
       })),
+    isInTheWay: (plant) => PARTS.some((part) => part.isInTheWay?.(plant)),
     listPlants: () => gatherFrom("listPlants"),
     listOvergrowth: () => gatherFrom("listOvergrowth"),
     moorBoats: () => WeirPool.cruisers.moor(hamHouseMoorings.boats),

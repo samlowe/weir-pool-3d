@@ -218,6 +218,7 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
         world.clearance(x, z),
         world.limitRoom(x, z) - LIMIT_MARGIN,
         world.lockPostRoom(x, z),
+        world.quayRoom(x, z),
       );
       if (x > -130) metres = Math.min(metres, weirDistance(x, z) - WEIR_ROOM);
       if (Math.hypot(x - SLIPWAY.bottom[0], z - SLIPWAY.bottom[1]) < 45)

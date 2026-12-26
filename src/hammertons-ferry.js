@@ -5,8 +5,8 @@
 (() => {
   const { clamp, lerp, mergeParts, boxAt, rodBetween } = WeirPool.util;
   const { halfLength: HALF_LENGTH, halfWidth: HALF_BEAM } = WeirPool.HAMMERTONS_FERRY;
-  const [ALUMINIUM, FLOOR_METAL, STEEL] = [0xa9afb0, 0x7c8180, 0xb9bfc1];
-  const [WHITE, PANEL, DARK] = [0xf0f0ec, 0xb3b9b9, 0x1b1d20];
+  const [ALUMINIUM, FLOOR_METAL, STEEL] = [0xa9afb0, 0x96968c, 0xa3a9ab];
+  const [WHITE, DARK] = [0xf0f0ec, 0x1b1d20];
   const [ORANGE, AWNING] = [0xe2541f, 0x12382c];
 
   /** Heights above the water, in metres: the floor, the tops of the sides and benches, and the rails. */
@@ -166,7 +166,7 @@
     return parts;
   }
 
-  /** Build the steel rails with grey panels between them. */
+  /** Build the steel rails with white panels between them. */
   function railParts() {
     const parts = [];
     const x = HALF_BEAM - 0.1;
@@ -190,7 +190,7 @@
               at(0.98, RAIL - 0.08),
               at(0.02, RAIL - 0.08),
             ],
-            PANEL,
+            WHITE,
           ),
         );
       }
@@ -225,18 +225,56 @@
     ];
   }
 
-  /** Build the orange life rings, floats and fuel tank, and the furled awning on its frame along the starboard side. */
-  function gearParts() {
-    const awningX = -HALF_BEAM + 0.12;
-    const [awningStern, awningBow, awningHeight] = [-3, 0.4, 2.08];
-    const frame = (from, to) => ({ geometry: rodBetween(from, to, 0.018, 6), color: STEEL });
+  /** Build the coil of orange float line on the bow, banded with white. */
+  function floatLineParts() {
+    const [middleY, middleZ, tube] = [GUNWALE + 0.11, 3.16, 0.085];
+    const coils = [0.54, 0.36, 0.5, 0.33].map((radius, i) => ({
+      radius,
+      y: middleY + Math.floor(i / 2) * 0.15,
+      turn: i * 0.7,
+    }));
+    const ring = ({ radius, y }, thickness, arc, turn, color) => ({
+      geometry: new THREE.TorusGeometry(radius, thickness, 6, arc > 1 ? 20 : 2, arc)
+        .rotateX(Math.PI / 2)
+        .rotateY(turn)
+        .translate(0, y, middleZ),
+      color,
+    });
+    return coils.flatMap((coil) => [
+      ring(coil, tube, Math.PI * 2, 0, ORANGE),
+      ...[0, 1, 2, 3].map((band) =>
+        ring(coil, tube + 0.006, 0.07 / coil.radius, coil.turn + (band * Math.PI) / 2, WHITE),
+      ),
+    ]);
+  }
+
+  /** Build the green canopy, folded on the hoop that stands across the boat over the helm. */
+  function canopyParts() {
+    const [half, height, z] = [HALF_BEAM - 0.12, 2.16, -1.9];
+    const top = [
+      [-half, height - 0.1, z],
+      [-half * 0.86, height, z],
+      [half * 0.86, height, z],
+      [half, height - 0.1, z],
+    ];
+    const leg = (from, to) => ({ geometry: rodBetween(from, to, 0.02, 6), color: WHITE });
     return [
-      ...[0, 1, 2].map((i) => ({
-        geometry: new THREE.TorusGeometry(0.27, 0.075, 7, 18)
-          .rotateX(Math.PI / 2)
-          .translate(0.12, GUNWALE + 0.1 + i * 0.14, 3.2),
-        color: ORANGE,
+      ...top.slice(1).map((to, i) => ({
+        geometry: rodBetween(top[i], to, 0.085, 8),
+        color: AWNING,
       })),
+      ...[-1, 1].flatMap((side) => [
+        leg([side * half, height - 0.12, z], [side * half, RAIL, z + 0.65]),
+        leg([side * half, height - 0.12, z], [side * half, RAIL, z - 0.75]),
+      ]),
+    ];
+  }
+
+  /** Build the orange float line, floats and fuel tank, and the canopy. */
+  function gearParts() {
+    return [
+      ...floatLineParts(),
+      ...canopyParts(),
       ...[-0.42, 0.42].map((x) => ({
         geometry: new THREE.CapsuleGeometry(0.13, 0.42, 3, 8)
           .rotateX(Math.PI / 2 - 0.35)
@@ -244,18 +282,6 @@
         color: ORANGE,
       })),
       { geometry: boxAt(0.5, 0.24, 0.34, 0.45, FLOOR + 0.12, -2.5), color: ORANGE },
-      {
-        geometry: rodBetween(
-          [awningX, awningHeight, awningStern],
-          [awningX, awningHeight, awningBow],
-          0.085,
-          8,
-        ),
-        color: AWNING,
-      },
-      frame([awningX, RAIL, -2.6], [awningX, awningHeight, -2.6]),
-      frame([awningX, RAIL, -0.1], [awningX, awningHeight, -0.1]),
-      frame([awningX, RAIL, -1.2], [awningX, awningHeight, -0.1]),
     ];
   }
 

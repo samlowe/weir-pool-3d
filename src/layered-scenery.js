@@ -163,7 +163,8 @@ WeirPool.layeredScenery = (() => {
   }
 
   /**
-   * Gather meshes that stand still into a few. Any that is see-through, or whose texture is larger than a layer, is kept as it is.
+   * Gather meshes that stand still into a few. Any that is see-through, has a texture larger than a layer, or has
+   * staysApart set in its userData, as many copies of one model may, is kept as it is.
    * @param {THREE.Object3D[]} objects Meshes with standard materials, instanced or not, or groups of them.
    * @param {object} [options] How to gather them.
    * @param {string} [options.name] Name for the meshes.
@@ -179,8 +180,10 @@ WeirPool.layeredScenery = (() => {
       object.traverse((mesh) => {
         if (mesh.isMesh && mesh.geometry.attributes.position.count) meshes.push(mesh);
       });
-    const isTaken = ({ material: { map, transparent } }) =>
-      !transparent && !(map && Math.max(map.image.width, map.image.height) > size);
+    const isTaken = ({ material: { map, transparent }, userData }) =>
+      !userData.staysApart &&
+      !transparent &&
+      !(map && Math.max(map.image.width, map.image.height) > size);
     const taken = meshes.filter(isTaken);
     const images = [...new Set(taken.map(({ material }) => material.map?.image).filter(Boolean))];
     const pieces = new Map();

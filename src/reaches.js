@@ -50,6 +50,10 @@ WeirPool.reaches = (() => {
    *   around it, if not a wide margin on every side.
    * @param {(sheet: object) => void} [reach.drawObstacles] Draws in black whatever stands in its water besides mapped piers, on
    *   a sheet from src/clearance-field.js.
+   * @param {() => Array<{line: number[][], halfWidth: number}>} [reach.listQuays] Lists rectangles, as their centre lines and half their
+   *   widths, that stand in the water and that no boat can pass through. The current and plants take no notice of them.
+   * @param {() => Array<{line: number[][], halfWidth: number}>} [reach.listLifeboatStops] Lists more that stop only the lifeboat, as
+   *   smaller craft are drawn up on them.
    */
   WeirPool.defineReach = (reach) => {
     const data = WeirPool.REACH_DATA?.[reach.id];
@@ -205,17 +209,56 @@ WeirPool.defineReach({
 
 /**
  * Where Hammerton's Ferry lies at each side of the river, by the middle of the boat and the way its bow points, in radians from south
- * towards east. It faces upstream at both, with its bow at the landing: alongside the pontoon that OpenStreetMap has the Twickenham landing
- * on, and slanting in to the bank at the end of the Ham one's jetty. The Ham landing is where OpenStreetMap has steps, at the end of the
- * path from Ham House.
+ * towards east. It faces upstream at both, alongside the pontoon that OpenStreetMap has the Twickenham landing
+ * on, and along the foot of the steps that OpenStreetMap has on the Ham side, at the end of the path from Ham House.
  */
 WeirPool.FERRY_LANDINGS = {
   twickenham: { x: 380.8, z: -1879.2, heading: -1.268 },
-  ham: { x: 462.6, z: -1828.6, heading: -0.927 },
+  ham: { x: 460.63, z: -1828.14, heading: -1.256 },
+};
+
+/**
+ * The steps that the ferry lies at on the Ham side, in the map's metres: the stretch of the water's edge that the reach's design shapes
+ * about them, running downstream; the middle of the flight on that edge; half its width; and how far its foot stands out from the edge.
+ */
+WeirPool.HAM_FERRY_STEPS = {
+  edge: [
+    [455.6, -1823.6],
+    [466.77, -1827.24],
+  ],
+  middle: [461.1, -1825.39],
+  half: 2.1,
+  foot: 1.25,
+  /** Describe the ground that the flight covers past the bank's edge, as a line and half its width. */
+  describeStop() {
+    const { edge, middle, half, foot } = this;
+    const [[startX, startZ], [endX, endZ]] = edge;
+    const length = Math.hypot(endX - startX, endZ - startZ);
+    const [dirX, dirZ] = [(endX - startX) / length, (endZ - startZ) / length];
+    const inland = 2;
+    const back = (inland - foot) / 2;
+    const [x, z] = [middle[0] - dirZ * back, middle[1] + dirX * back];
+    return {
+      line: [
+        [x - dirX * half, z - dirZ * half],
+        [x + dirX * half, z + dirZ * half],
+      ],
+      halfWidth: (inland + foot) / 2,
+    };
+  },
 };
 
 /** Half the length and beam of Hammerton's Ferry in metres, judged from photographs. */
 WeirPool.HAMMERTONS_FERRY = { halfLength: 3.8, halfWidth: 1.35 };
+
+/**
+ * The quay and slipway by Ham House's car park, in the map's metres: the quay by where it starts and ends, its landward edge and its face;
+ * and the slipway's foot upstream of it, by the x where its slope meets the water and the z of its outer edge.
+ */
+WeirPool.HAM_HOUSE_SLIP = {
+  quay: { from: 118.4, to: 132.4, near: -1745.6, far: -1750.1 },
+  foot: { x: 111.4, outer: -1748.3 },
+};
 
 WeirPool.defineReach({
   id: "ham-house",
@@ -245,4 +288,33 @@ WeirPool.defineReach({
     [1158, -2520],
   ],
   drawObstacles: (sheet) => WeirPool.hamHouseMoorings?.draw(sheet),
+  /** Describe the quay by the car park, with the ground behind it and the boards before its faces. */
+  listQuays() {
+    const { from, to, far } = WeirPool.HAM_HOUSE_SLIP.quay;
+    const [bank, boards] = [-1741.5, 0.18];
+    return [
+      {
+        line: [
+          [from - boards, (bank + far - boards) / 2],
+          [to, (bank + far - boards) / 2],
+        ],
+        halfWidth: (bank - far + boards) / 2,
+      },
+    ];
+  },
+  /** Describe the slipway beside it, as far down as the lifeboat would run aground, and the ferry's steps. */
+  listLifeboatStops() {
+    const { quay, foot } = WeirPool.HAM_HOUSE_SLIP;
+    const [bank, afloat] = [-1741, 1.9];
+    return [
+      {
+        line: [
+          [foot.x - afloat, (bank + foot.outer) / 2],
+          [quay.from, (bank + foot.outer) / 2],
+        ],
+        halfWidth: (bank - foot.outer) / 2,
+      },
+      WeirPool.HAM_FERRY_STEPS.describeStop(),
+    ];
+  },
 });

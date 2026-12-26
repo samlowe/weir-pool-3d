@@ -310,6 +310,11 @@ WeirPool.world = (() => {
       halfWidth: TEST_REACH.pileRadius,
     })),
   ].map(describeRectangle);
+  /** List the rectangles that the reaches past the weir's describe by one of their functions. */
+  const gatherRectangles = (list) =>
+    lowerReaches.flatMap((reach) => reach[list]?.() ?? []).map(describeRectangle);
+  const QUAYS = gatherRectangles("listQuays");
+  const LIFEBOAT_STOPS = [...QUAYS, ...gatherRectangles("listLifeboatStops")];
 
   const WHARF_GANGWAY = createWharfGangway();
   const BOATHOUSE_GANGWAY = createBoathouseGangway();
@@ -568,19 +573,34 @@ WeirPool.world = (() => {
   }
 
   /**
+   * Find the room around a point among rectangles from describeRectangle.
+   * @returns {{distance: number, x: number, z: number}} Metres to the nearest, infinite if there are none, and the way off it.
+   */
+  function roomAmong(rectangles, x, z) {
+    let distance = Infinity;
+    let nearest = null;
+    for (const rectangle of rectangles) {
+      const room = distanceToRectangle(x, z, rectangle);
+      if (room < distance) [distance, nearest] = [room, rectangle];
+    }
+    return { distance, ...(nearest ? wayOffRectangle(x, z, nearest) : { x: 0, z: 0 }) };
+  }
+
+  /**
    * Find the room around a point among the moorings of the boat test reach. Their gap is too tight for the
    * metre-wide cells of the clearance field, so they are measured exactly instead of being drawn into it.
    * @returns {{distance: number, x: number, z: number}} Metres to the nearest pontoon, gangway or pile, and the way off it.
    */
-  function testReachRoom(x, z) {
-    let distance = Infinity;
-    let nearest = null;
-    for (const obstacle of TEST_REACH_OBSTACLES) {
-      const room = distanceToRectangle(x, z, obstacle);
-      if (room < distance) [distance, nearest] = [room, obstacle];
-    }
-    return { distance, ...wayOffRectangle(x, z, nearest) };
-  }
+  const testReachRoom = (x, z) => roomAmong(TEST_REACH_OBSTACLES, x, z);
+
+  /** Metres between a point and the nearest quay that stands in the water of a reach past the weir's. */
+  const quayRoom = (x, z) => roomAmong(QUAYS, x, z).distance;
+
+  /**
+   * Find the room around a point beside those quays, and whatever only the lifeboat has to keep off as well.
+   * @returns {{distance: number, x: number, z: number}} Metres to the nearest edge, and the way off it.
+   */
+  const lifeboatStopRoom = (x, z) => roomAmong(LIFEBOAT_STOPS, x, z);
 
   /** Metres between a point and the nearer of the posts outside the barge lock. */
   const lockPostRoom = (x, z) =>
@@ -1429,6 +1449,8 @@ WeirPool.world = (() => {
     isLockIslandBank,
     isTestReachWall,
     testReachRoom,
+    quayRoom,
+    lifeboatStopRoom,
     LOCK_ENTRANCE,
     isLockEntranceWall,
     LOCK_POSTS,

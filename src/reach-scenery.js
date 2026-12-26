@@ -15,6 +15,7 @@
  *   isStubWalledAt    As isWalledAt, for the river seen past the end while this reach is the last.
  *   isBuiltUp         Whether a point is among gardens and houses, where trees are few.
  *   keepClear         Outlines that plants stay off, as [x, z] pairs.
+ *   isInTheWay        Whether a plant that chance has placed is to be left out, without changing how the rest look, if any is.
  *   groundCuts        Outlines to cut out of the painted ground, where something lower is built.
  *   extraGround       Rectangles whose ground is painted although far from water, if any.
  *   describeCover     Lists shapes to paint over the grass, from src/ground.js, such as lawns and courts.
@@ -205,10 +206,10 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
         .filter((plant) => !isOnBuilding(plant) && !isKeptClear(plant)),
       ...design.listPlants(),
     ].filter((plant) => isWithin(plant) && !isInView(plant));
-    const plant = (list, chance) =>
-      planting.createPlants(list, species, foliage, chance, undefined, PLANT_CELL);
+    const plant = (list, chance, isCleared) =>
+      planting.createPlants(list, species, foliage, chance, isCleared, PLANT_CELL);
     return [
-      ...plant(plants, random),
+      ...plant(plants, random, design.isInTheWay),
       ...plant(design.listOvergrowth(), util.seededRandom(design.seed + 1)),
       ...plant(design.listAddedPlants?.() ?? [], util.seededRandom(design.seed + 2)),
     ];

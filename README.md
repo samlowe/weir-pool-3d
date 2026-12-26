@@ -117,7 +117,14 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/eel-pie-embankment.js`, `src/eel-pie-moorings.js`: the footbridge, river walls, steps and slipway there, and the pontoons and moored boats; and Thames Eyot with its lawn and the white pavilion
 - `src/eel-pie-riverside.js`, `src/eel-pie-riverside-moorings.js`: the houses, dinghies and boats on the Twickenham bank downstream of the White Swan
 - `src/mariners-entrance.js`: the Thames Young Mariners' entrance: its walls, bridge and gates, and the lake behind
-- `src/ham-house.js`, `src/ham-house-moorings.js`: the reach past Ham House, with plain blocks so far for Ham House, Marble Hill and Orleans House, and the ferry's landings and the boats moored above it
+- `src/ham-house.js`: the reach past Ham House, put together from the files below
+- `src/ham-house-estate.js`, `src/ham-house-front.js`: Ham House, its forecourt, drive and grounds
+- `src/ham-house-marble-hill.js`, `src/ham-house-villa.js`, `src/ham-house-octagon.js`: Marble Hill House and its lawn, and Orleans House's Octagon
+- `src/ham-house-gardens-bank.js`: the Twickenham bank along Orleans Gardens and behind the ferry's pontoon
+- `src/ham-house-moorings.js`, `src/ham-house-boathouse.js`: the boats moored above and below the ferry, and its floating headquarters
+- `src/ham-house-car-park.js`, `src/ham-house-ice-cream-van.js`: the car park and towpath on the Ham side
+- `src/ham-house-slip.js`, `src/ham-house-bank.js`, `src/ham-house-ferry-steps.js`: the quay and slipway there, the bank, and the steps that the ferry lands at
+- `src/shaped-banks.js`: banks that change shape along their length
 - `src/houseboats.js`, `src/cruisers.js`, `src/sailing-dinghies.js`: models of moored boats
 - `src/moorings.js`: where a row of moored boats lies, and the outlines to keep clear of
 - `src/building-kit.js`: walls, windows, roofs, hedges and materials shared by the detailed buildings

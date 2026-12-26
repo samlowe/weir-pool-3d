@@ -108,12 +108,12 @@ WeirPool.createRiverTraffic = (
   const LOCALS = {
     plans: {
       paddleboarders: [
-        { berth: -1.7, down: 205, up: 72 },
+        { berth: 1.7, down: 205, up: 72 },
         { berth: 5.1, down: 160, up: 88 },
       ],
       kayaks: [
-        { berth: -5.1, down: 290, up: 60 },
-        { berth: 1.7, down: 240, up: 78 },
+        { berth: 0, down: 290, up: 60 },
+        { berth: 3.4, down: 240, up: 78 },
       ],
     },
     rest: [25, 90],
