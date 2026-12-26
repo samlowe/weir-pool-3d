@@ -3,7 +3,7 @@
 WeirPool.riverLaneBank = (() => {
   const { util, world, shapedBanks } = WeirPool;
   const { seededRandom, lerp, smoothstep } = util;
-  const { heightOn, layOver, patchiness, createMesh } = shapedBanks;
+  const { heightOn, patchiness, createMesh } = shapedBanks;
   const top = world.LEVELS.ground;
   const angle = Math.atan2(3, 4.3);
   const cos = Math.cos(angle),
@@ -34,7 +34,7 @@ WeirPool.riverLaneBank = (() => {
     const foot = shore(s);
     const bend = patchiness(s, 14, 0.12);
     const gravel = patchiness(s, 3, 0.059);
-    const endBlend = Math.min(smoothstep(-258.5, -242, s), 1 - smoothstep(10.5, 16, s));
+    const endBlend = Math.min(smoothstep(-258.5, -242, s), 1 - smoothstep(9.5, 12.8, s));
     const toe = lerp(0.4, 0.18 + gravel * 1.36, endBlend);
     const crest = lerp(2.4, 4.5 + bend * 2.5 + gravel * 1.5, endBlend);
     const width = 1 - smoothstep(4.5, 10.5, Math.abs(s));
@@ -63,8 +63,27 @@ WeirPool.riverLaneBank = (() => {
     const ramp = d < 0 ? d * 0.32 : Math.min(top + 0.025, (d * (top + 0.025)) / (20 - foot));
     return lerp(bank, ramp, width);
   }
+  /** Match the standard tidal bank gradient so the ends of the shaped bank meet it without a colour step. */
+  function standardTint(y) {
+    const stops = [
+      [-1.1, 0x443d2e],
+      [0.2, 0x675b41],
+      [1.15, 0x79744d],
+      [2.35, 0x67783d],
+      [2.75, 0x6d8442],
+    ];
+    for (let i = 1; i < stops.length; i++) {
+      const [y0, c0] = stops[i - 1],
+        [y1, c1] = stops[i];
+      if (y <= y1 || i === stops.length - 1) {
+        const t = Math.max(0, Math.min(1, (y - y0) / (y1 - y0)));
+        return new THREE.Color(c0).lerp(new THREE.Color(c1), t).multiplyScalar(1.14);
+      }
+    }
+    return new THREE.Color(0x6d8442).multiplyScalar(1.14);
+  }
   /** Vary the shingle, wet silt and grass by exposure and elevation, not in parallel stripes. */
-  function tint({ s, foot, width }, d, y) {
+  function tint({ s, foot, width, endBlend }, d, y) {
     const patch = patchiness(s, d, 0.75);
     const grass =
       smoothstep(0.5, 1.7, y + 0.95 * patch) * (1 - smoothstep(0.24, 0.84, width + 0.22 * patch));
@@ -74,12 +93,13 @@ WeirPool.riverLaneBank = (() => {
       new THREE.Color(0x655e59),
       smoothstep(2.5, 8, d + patch),
     );
-    const towpath = 1 - smoothstep(1.1, 1.7, Math.abs(d + foot - 6.4));
+    const towpath = 1 - smoothstep(1.05, 1.55, Math.abs(d + foot - 6.4));
     if (Math.abs(s) < 14) turf.lerp(new THREE.Color(0xb9ac90), towpath);
-    return soil
+    const natural = soil
       .lerp(lane, width)
       .lerp(turf, grass)
       .multiplyScalar(0.51 + 0.49 * smoothstep(-0.08, 0.35, y));
+    return standardTint(y).lerp(natural, endBlend);
   }
   /** Sample the same surface for the scattered gravel at the foot of the slip. */
   function heightAt(s, inland) {
@@ -116,6 +136,35 @@ WeirPool.riverLaneBank = (() => {
         at(s, foot + (Math.abs(s) < 10.5 ? back - 1.2 : Math.min(back - 0.8, 8))),
       ),
   ];
+  /** Build a smooth vertex-coloured surface over rows of points so the towpath and seam blends have no stair-steps. */
+  function smoothSurface(rows, colorAt, size) {
+    const columns = rows[0].length;
+    const positions = [],
+      uvs = [],
+      colors = [],
+      index = [];
+    for (let i = 0; i < rows.length; i++) {
+      for (let j = 0; j < columns; j++) {
+        const [x, y, z] = rows[i][j];
+        const color = colorAt(i, j);
+        positions.push(x, y, z);
+        uvs.push(x / size, z / size);
+        colors.push(color.r, color.g, color.b);
+        if (i < rows.length - 1 && j < columns - 1) {
+          const here = i * columns + j,
+            next = (i + 1) * columns + j;
+          index.push(here, here + 1, next, next, here + 1, next + 1);
+        }
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setIndex(index);
+    geometry.computeVertexNormals();
+    return geometry;
+  }
   /** Build the beach and exposed bank with a shared, fine-grained surface. */
   function buildSlip(map) {
     const rows = sectionsAlongBank.map((p) => {
@@ -124,7 +173,7 @@ WeirPool.riverLaneBank = (() => {
         -0.5,
         0,
         ...Array.from({ length: 12 }, (_, i) => ((i + 1) * p.crest) / 12),
-        ...Array.from({ length: 10 }, (_, i) => lerp(p.crest, p.back, (i + 1) / 10)),
+        ...Array.from({ length: 18 }, (_, i) => lerp(p.crest, p.back, (i + 1) / 18)),
       ];
       return distances.map((d) => {
         const [x, z] = at(p.s, p.foot + d);
@@ -136,7 +185,7 @@ WeirPool.riverLaneBank = (() => {
       const p = sectionsAlongBank[i];
       return tint(p, local([x, z])[1] - p.foot, y);
     };
-    return createMesh(layOver(rows, colorAt, 4), { map });
+    return createMesh(smoothSurface(rows, colorAt, 4), { map });
   }
   /** Scatter low leafy drifts along the lip, with sedges at the toe and bare gaps between colonies. */
   function plants() {

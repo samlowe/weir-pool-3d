@@ -128,6 +128,64 @@ WeirPool.reachDesigns.petersham = (() => {
     return [...trees, ...bushes].filter((plant) => !WeirPool.marbleHill.isBeforeCamera(plant));
   }
 
+  /** Arch broad-crowned trees over River Lane and fill in the understorey behind the van and fence. */
+  function laneCanopy() {
+    const deep = [0.295, 0.35, 0.17],
+      olive = [0.215, 0.36, 0.29],
+      light = [0.236, 0.44, 0.38];
+    const ground = WeirPool.world.LEVELS.ground;
+    const trees = [
+      ["oak", -6.5, 29.5, 20, 23, deep],
+      ["oak", -13.5, 29, 18, 21, olive],
+      ["ash", -7.5, 38, 21, 19, olive],
+      ["oak", -12, 43, 19, 22, deep],
+      ["oak", -6.5, 49, 22, 24, deep],
+      ["ash", -8, 59, 20, 18, light],
+      ["oak", -7, 70, 21, 23, olive],
+      ["oak", -6.5, 83, 20, 22, deep],
+      ["oak", 7.2, 27, 19, 22, olive],
+      ["oak", 12, 30, 16, 18, deep],
+      ["oak", 7, 36.5, 21, 24, deep],
+      ["ash", 11.5, 41, 17, 15, light],
+      ["oak", 7.2, 47, 20, 23, olive],
+      ["oak", 11.5, 53, 18, 20, deep],
+      ["ash", 7, 58, 21, 18, light],
+      ["oak", 7.5, 69, 20, 23, deep],
+      ["oak", 7, 81, 19, 22, olive],
+      ["oak", -4.5, 95, 21, 24, deep],
+      ["oak", 5.5, 98, 20, 23, olive],
+    ].map(([species, s, d, height, breadth, tint]) => {
+      const [x, z] = bank.at(s, d);
+      return WeirPool.eelPieGreenery.grow([species, x, z, height, breadth, ground - 0.08, tint]);
+    });
+    const random = util.seededRandom(1914);
+    const bushes = [];
+    const addBush = (s, d, height, breadth) => {
+      const [x, z] = bank.at(s, d);
+      bushes.push({
+        species: "shrub",
+        x,
+        z,
+        y: ground - 0.12,
+        height,
+        breadth,
+        tint: random() < 0.55 ? deep : olive,
+        staysGreen: true,
+      });
+    };
+    for (let d = 28.5; d <= 76; d += 2.6) {
+      for (const s of [-6.8 - random() * 2.5, -11.5 - random() * 4.5])
+        addBush(s, d + (random() - 0.5) * 1.4, 1.5 + random() * 1.9, 2.2 + random() * 1.5);
+      for (const s of [6.4 + random() * 2.2, 9.5 + random() * 3.5])
+        addBush(s, d + (random() - 0.5) * 1.4, 1.3 + random() * 1.8, 2.1 + random() * 1.4);
+    }
+    for (let s = -16; s <= -5.5; s += 2.2)
+      addBush(s, 28 + random() * 2.5, 1.6 + random() * 1.5, 2.4 + random() * 1.2);
+    for (let s = 12.5; s <= 24; s += 2.6)
+      addBush(s, 22.8 + random() * 1.8, 1.1 + random() * 1.2, 2 + random() * 1.1);
+    return [...trees, ...bushes];
+  }
+
   /** Give the island a fringe of willows at its upstream point, and taller trees down the spine. */
   function islandTrees() {
     return [
@@ -205,7 +263,7 @@ WeirPool.reachDesigns.petersham = (() => {
     describeBuildings: (buildings) => buildings,
     listPlants: () => islandTrees(),
     listOvergrowth: vergePlants,
-    listAddedPlants: () => [...coffee.listPlants(), ...woodlandEdge()],
+    listAddedPlants: () => [...coffee.listPlants(), ...woodlandEdge(), ...laneCanopy()],
     moorBoats: () => WeirPool.cruisers.moor(moorings.boats),
     buildLandmarks: () => [...lane.buildLandmarks(), coffee.buildLandmark()],
     listParts: () => [...lane.listParts(), ...riverParts()],

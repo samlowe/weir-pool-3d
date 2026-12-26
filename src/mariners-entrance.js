@@ -455,7 +455,7 @@ WeirPool.marinersEntrance = (() => {
     }
     const [, , , inner, nose, tip, outer] = SOUTH;
     parts.push(
-      block([inner, nose, tip, outer], [GROUND - 0.3, GROUND + 0.35], COLOR.moss),
+      block([inner, nose, tip, outer], [GROUND, GROUND + 0.35], COLOR.moss),
       beam(
         moved(inner, [0.35, 0.94], 0.5),
         moved(outer, [0.35, 0.94], 0.5),
