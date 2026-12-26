@@ -4,6 +4,7 @@ WeirPool.reachDesigns.petersham = (() => {
     riverLane: lane,
     petershamCoffee: coffee,
     petershamMoorings: moorings,
+    petershamMeadows: meadows,
     util,
     planting,
     pontoons,
@@ -13,6 +14,7 @@ WeirPool.reachDesigns.petersham = (() => {
   if (!reach) return undefined;
   const { water, islands, piers } = reach.map;
   const bank = WeirPool.riverLaneBank;
+  /** Where chance plants nothing, about the open meadow that src/petersham-meadows.js paints. */
   const meadow = [
     [994, -2066],
     [1024, -2100],
@@ -54,6 +56,30 @@ WeirPool.reachDesigns.petersham = (() => {
     [893.5, -1991.2],
     [941.1, -1908],
   ];
+
+  /** Trees in front of the view across the meadows to Richmond Hill, each as x, z and the metres to clear about it. */
+  const HILL_VIEW_GAPS = [
+    [1128, -2262, 10],
+    [1165, -2327, 4],
+    [1194, -2558, 4],
+    [1207, -2513, 4],
+    [1230, -2370, 4],
+    [1252, -2552, 4],
+    [1301, -2486, 4],
+  ];
+
+  /** Tell whether a plant would be buried in Richmond Hill or hide the view of it. */
+  const isAgainstHill = ({ x, z }) =>
+    Boolean(WeirPool.richmondHill?.isRaised(x, z)) ||
+    HILL_VIEW_GAPS.some(([gapX, gapZ, room]) => Math.hypot(x - gapX, z - gapZ) < room);
+
+  /** Mark the buildings that Richmond Hill has its own models of as landmarks, so that they are not built twice. */
+  const leaveOutHillBuildings = (buildings) =>
+    buildings.map((building) =>
+      WeirPool.richmondHill?.builtIds.has(building.id)
+        ? { ...building, landmark: "richmondHill" }
+        : building,
+    );
 
   /** Break up the skyline with broad old crowns, slender emergent trees and smaller riverside saplings. */
   function woodlandEdge() {
@@ -253,19 +279,26 @@ WeirPool.reachDesigns.petersham = (() => {
     keepClear: [lane.clearing, meadow, verge, coffee.apron],
     isInTheWay: ({ x, z }) =>
       Math.hypot(x - 981.5, z + 2064.3) < 19 ||
-      (x > 720 && x < 972 && util.distanceToPolyline(x, z, towpath) < 10),
+      (x > 720 && x < 972 && util.distanceToPolyline(x, z, towpath) < 10) ||
+      isAgainstHill({ x, z }),
     describeCover: ({ area }) => [
-      area(meadow, "#698946"),
+      ...meadows.describeGround(),
       area(verge, "#58783b"),
       area(lane.apron, "#716d65"),
       area(coffee.apron, "#716556"),
     ],
-    describeBuildings: (buildings) => buildings,
+    describeBuildings: leaveOutHillBuildings,
     listPlants: () => islandTrees(),
-    listOvergrowth: vergePlants,
-    listAddedPlants: () => [...coffee.listPlants(), ...woodlandEdge(), ...laneCanopy()],
+    /* The meadows' plants go last in each list, so that the chance that shapes all the others is drawn as before. */
+    listOvergrowth: () => [...vergePlants(), ...meadows.listReeds()],
+    listAddedPlants: () => [
+      ...coffee.listPlants(),
+      ...woodlandEdge(),
+      ...laneCanopy(),
+      ...meadows.listShrubs(),
+    ],
     moorBoats: () => WeirPool.cruisers.moor(moorings.boats),
-    buildLandmarks: () => [...lane.buildLandmarks(), coffee.buildLandmark()],
-    listParts: () => [...lane.listParts(), ...riverParts()],
+    buildLandmarks: () => [...lane.buildLandmarks(), coffee.buildLandmark(), ...meadows.build()],
+    listParts: () => [...lane.listParts(), ...riverParts(), ...meadows.listParts()],
   };
 })();

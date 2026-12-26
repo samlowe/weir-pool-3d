@@ -120,6 +120,7 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/eel-pie-riverside.js`, `src/eel-pie-riverside-moorings.js`: the houses, dinghies and boats on the Twickenham bank downstream of the White Swan
 - `src/mariners-entrance.js`: the Thames Young Mariners' entrance: its walls, bridge and gates, and the lake behind
 - `src/ham-house.js`: the reach past Ham House, put together from the files below
+- `src/richmond.js`: the reach as far as Richmond Bridge: its banks, gardens and trees, with the hill, the Star & Garter, the bridge, the boathouses and the moored boats in `src/richmond-*.js` and `src/star-and-garter.js`
 - `src/ham-house-estate.js`, `src/ham-house-front.js`: Ham House, its forecourt, drive and grounds
 - `src/ham-house-marble-hill.js`, `src/ham-house-villa.js`, `src/ham-house-octagon.js`: Marble Hill House and its lawn, and Orleans House's Octagon
 - `src/ham-house-gardens-bank.js`: the Twickenham bank along Orleans Gardens and behind the ferry's pontoon
@@ -168,8 +169,9 @@ Playing needs nothing installed. To format and lint changed files, run `npm inst
 
 ## Licence and credits
 
-The code is under the [MIT licence](LICENSE). The map data in `src/map-data.js` and `src/map-data/` is not: it keeps its own licence, below.
+The code is under the [MIT licence](LICENSE). The map data in `src/map-data.js` and `src/map-data/` is not: it keeps its own licences, below.
 
 Map data © OpenStreetMap contributors, available under the [Open Database Licence](https://www.openstreetmap.org/copyright).
+Terrain heights in `src/map-data/richmond-hill.js`: © Environment Agency copyright and/or database right 2015. All rights reserved. Available under the [Open Government Licence](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
 Blackbird song in `src/birdsong-recordings.js`: excerpts, filtered and re-encoded, from [Blackbird (isolated)](https://freesound.org/s/811988/) by richwise on Freesound, released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 three.js r159 is in `vendor/` under the MIT licence. This is an unofficial model with no connection to the RNLI.

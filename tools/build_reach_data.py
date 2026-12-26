@@ -17,6 +17,15 @@ For Petersham alone, download d and e as above, then run:
 
 This uses the existing Ham House reach to check and snap the shared cut, and writes only petersham.js.
 
+For Richmond alone, download these, then run:
+
+    curl -o h.osm "https://api.openstreetmap.org/api/0.6/map?bbox=-0.3120,51.4500,-0.2990,51.4550"
+    curl -o i.osm "https://api.openstreetmap.org/api/0.6/map?bbox=-0.3120,51.4550,-0.2990,51.4600"
+    python3 -I tools/build_reach_data.py --richmond h.osm i.osm src/map-data/petersham.js src/map-data
+
+This likewise uses the existing Petersham reach, and writes only richmond.js. Its stub is shorter than the others', as Richmond Bridge
+hides what is past it, and a spike in the mapped outline under the bridge's Middlesex land arch is removed: see RICHMOND.
+
 src/map-data.js is only read, for the ends of the river that the first reach must meet and the buildings that it already has.
 Nothing is written unless every check passes. Coordinates are as in build_map_data.py.
 
@@ -100,6 +109,27 @@ PETERSHAM = {
     "downstream": ("north", "richmond"),
     "stub_end": (1, -3500, (0, 600)),
 }
+RICHMOND = {
+    "bounds": {"minX": 840, "maxX": 1320, "minZ": -3260, "maxZ": -2620},
+    "upstream": ("south", "petersham"),
+    "downstream": ("west", "richmond-riverside"),
+    "stub_end": (0, 240, (-3700, -3350)),
+    # Richmond Bridge hides the river past it, so its end may be nearer than STUB_LENGTH
+    "stub_length": 600,
+    # A thin tongue of water mapped under the bridge's Middlesex land arch, which would cross the west boundary twice more
+    "corrections": {
+        "the spike under Richmond Bridge": (
+            (861.2, -2989.9),
+            (855.1, -2986.2),
+            (840.7, -2974.9),
+            (839.1, -2976.1),
+            (837.5, -2977.9),
+            (870.9, -3008.2),
+        ),
+    },
+}
+# Reaches that can each be built alone, joining the published one upstream of them
+JOINING = {"petersham": PETERSHAM, "richmond": RICHMOND}
 
 LANDMARKS = {
     "28410119": "hamHouse",
@@ -117,6 +147,7 @@ STUB_LENGTH = 1050
 JOIN_TOLERANCE = 0.2
 SNAP_LIMIT = 10
 SAME_BUILDING = 0.5
+CORRECTION_TOLERANCE = 0.1
 CENTRE_GRID = 4
 CENTRE_DETAIL = 0.3
 ROOMY_CHANNEL = 30
@@ -339,8 +370,9 @@ def describe_stub(river, islands, name, reach):
     end = find_cut(river, reach["stub_end"], f"{name}: the end of the stub")
     left, right = banks_between(river, start, end, f"{name}: stub")
     length = min(math.dist(a, b) for a in sample([p for _, p in start], 5) for b in sample([p for _, p in end], 5))
-    if length < STUB_LENGTH:
-        raise MapDataError(f"{name}: the stub ends {length:.0f} m away, nearer than the {STUB_LENGTH} m that can be seen")
+    least = reach.get("stub_length", STUB_LENGTH)
+    if length < least:
+        raise MapDataError(f"{name}: the stub ends {length:.0f} m away, nearer than the {least} m that can be seen")
     outline = left + right[::-1]
     simple_left, simple_right = (simplify(bank, BEYOND_DETAIL) for bank in (left, right))
     water = simple_left + simple_right[::-1]
@@ -766,44 +798,95 @@ def main(sources, map_data_path, folder):
         write_reach(name, data, folder)
 
 
-def build_petersham(sources, ham_path, folder):
-    """Build just Petersham, preserving the already-published Ham House join."""
+def remove_points(ring, unwanted, description):
+    """
+    Remove a run of points from an outline, to correct a flaw in the map.
+
+    Args:
+        ring: Points of the outline.
+        unwanted: The consecutive points to remove, to the nearest tenth of a metre.
+        description: What to call the flaw if it is not as expected.
+
+    Returns:
+        The outline without them.
+
+    Raises:
+        MapDataError: If the outline does not have them, one after the other, so the map has changed and needs checking.
+    """
+    for first in range(len(ring) - len(unwanted) + 1):
+        if all(math.dist(a, b) <= CORRECTION_TOLERANCE for a, b in zip(ring[first:], unwanted)):
+            return ring[:first] + ring[first + len(unwanted) :]
+    raise MapDataError(f"The river's outline no longer has {description}, so check whether its correction is still needed")
+
+
+def read_reach(path, name):
+    """Read the data of a published reach from its file."""
+    text = Path(path).read_text(encoding="utf-8")
+    return json.loads(text.split(f'WeirPool.REACH_DATA["{name}"] = ', 1)[1].strip().rstrip(";"))
+
+
+def describe_joining_reach(sources, name, previous):
+    """
+    Describe one reach that joins an already published one, preserving that join.
+
+    Args:
+        sources: Paths of the OSM files.
+        name: The reach's id, a key of JOINING.
+        previous: Data of the published reach upstream of it.
+
+    Returns:
+        The reach's data.
+
+    Raises:
+        MapDataError: If any check fails.
+    """
+    reach = JOINING[name]
+    bounds, upstream_name = reach["bounds"], reach["upstream"][1]
+    ways = read_ways(sources)
+    islands = read_islands(sources, ways)
+    areas, holes = read_areas(sources, ways)
+    river = ways[TIDAL_WATER][0]
+    for description, unwanted in reach.get("corrections", {}).items():
+        river = remove_points(river, unwanted, description)
+    upstream, downstream = find_reach_cuts(river, name, reach)
+    joined = next(cut for cut in previous["cuts"] if cut["direction"] == "downstream")
+    endpoints = to_points(joined["points"])
+    if joined["neighbour"] != name or max(math.dist(p, q) for (_, p), q in zip(upstream, endpoints)) > SNAP_LIMIT:
+        raise MapDataError(f"{name}: the upstream cut does not match that of {upstream_name}")
+    upstream = [(crossing[0], point) for crossing, point in zip(upstream, endpoints)]
+    left, right = banks_between(river, upstream, downstream, name)
+    water = left + right[::-1]
+    found = find_islands(islands, bounds, name)
+    data = {
+        "bounds": bounds,
+        "water": flat(water),
+        "cuts": describe_cuts(left, right, reach["upstream"], reach["downstream"]),
+        "islands": [describe_island(island_name, ring, water) for island_name, ring in found],
+        "centreLine": flat(find_centre_line(left, right, [ring for _, ring in found], name)),
+        **describe_features({**ways, **areas}, holes, bounds, river, [ring for _, ring in islands]),
+        "stub": describe_stub(river, islands, name, reach),
+    }
+    check_centre_line(name, data)
+    check_joins({upstream_name: previous, name: data})
+    seen = {building["id"] for building in previous["buildings"]}
+    if any(building["id"] in seen for building in data["buildings"]):
+        raise MapDataError(f"A building appears in both {upstream_name} and {name}")
+    return data
+
+
+def build_joining_reach(name, sources, previous_path, folder):
+    """Write the file of one reach, joining the already published one upstream of it."""
     try:
-        ham = json.loads(Path(ham_path).read_text(encoding="utf-8").split('WeirPool.REACH_DATA["ham-house"] = ', 1)[1].strip().rstrip(';'))
-        ways = read_ways(sources)
-        islands = read_islands(sources, ways)
-        areas, holes = read_areas(sources, ways)
-        river = ways[TIDAL_WATER][0]
-        upstream, downstream = find_reach_cuts(river, "petersham", PETERSHAM)
-        ham_cut = next(c for c in ham["cuts"] if c["direction"] == "downstream")
-        endpoints = to_points(ham_cut["points"])
-        if ham_cut["neighbour"] != "petersham" or max(math.dist(p, q) for (_, p), q in zip(upstream, endpoints)) > SNAP_LIMIT:
-            raise MapDataError("Petersham's upstream cut does not match Ham House")
-        upstream = [(crossing[0], point) for crossing, point in zip(upstream, endpoints)]
-        left, right = banks_between(river, upstream, downstream, "petersham")
-        water = left + right[::-1]
-        found = find_islands(islands, PETERSHAM["bounds"], "petersham")
-        data = {
-            "bounds": PETERSHAM["bounds"],
-            "water": flat(water),
-            "cuts": describe_cuts(left, right, PETERSHAM["upstream"], PETERSHAM["downstream"]),
-            "islands": [describe_island(name, ring, water) for name, ring in found],
-            "centreLine": flat(find_centre_line(left, right, [ring for _, ring in found], "petersham")),
-            **describe_features({**ways, **areas}, holes, PETERSHAM["bounds"], river, [ring for _, ring in islands]),
-            "stub": describe_stub(river, islands, "petersham", PETERSHAM),
-        }
-        check_centre_line("petersham", data)
-        check_joins({"ham-house": ham, "petersham": data})
-        seen = {b["id"] for b in ham["buildings"]}
-        if any(b["id"] in seen for b in data["buildings"]):
-            raise MapDataError("A building appears in both Ham House and Petersham")
+        previous = read_reach(previous_path, JOINING[name]["upstream"][1])
+        data = describe_joining_reach(sources, name, previous)
     except MapDataError as error:
         sys.exit(f"Nothing written. {error}")
-    write_reach("petersham", data, folder)
+    write_reach(name, data, folder)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "--petersham":
-        build_petersham(sys.argv[2:-2], *sys.argv[-2:])
+    option = sys.argv[1].removeprefix("--") if len(sys.argv) > 1 else None
+    if option in JOINING:
+        build_joining_reach(option, sys.argv[2:-2], *sys.argv[-2:])
     else:
         main(sys.argv[1:-2], *sys.argv[-2:])

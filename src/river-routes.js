@@ -56,6 +56,8 @@ WeirPool.createRiverRoutes = () => {
   const BANK_MARGIN = 1.2;
   /** Where visiting craft come and go while nobody is near: well past the furthest that can be seen from about the locks. */
   const USUAL_END_Z = -965;
+  /** Metres from a narrow place within which craft keep to the middle, and beyond which they are back in their lanes. */
+  const NARROWS = { within: 20, beyond: 70 };
   const ROWING = {
     eight: { offset: 12, upstreamZ: -215, downstreamZ: -785 },
     scull: { offset: 19.5, upstreamZ: -255, downstreamZ: -705 },
@@ -498,6 +500,19 @@ WeirPool.createRiverRoutes = () => {
     return curve.getSpacedPoints(Math.ceil(curve.getLength())).map(({ x, y }) => [x, y]);
   }
 
+  /** Share of her lane's offset that the passenger boat keeps at a distance downstream: none near where a reach says it narrows. */
+  function laneShare(s) {
+    const { x, z } = centre[clamp(Math.round(s), 0, centre.length - 1)];
+    return reaches
+      .all()
+      .flatMap(({ narrows }) => narrows ?? [])
+      .reduce(
+        (share, [atX, atZ]) =>
+          Math.min(share, smoothstep(NARROWS.within, NARROWS.beyond, Math.hypot(x - atX, z - atZ))),
+        1,
+      );
+  }
+
   /**
    * Lay out the passenger boat's way between the downstream edge and her berth in the barge lock.
    * @param {boolean} isInbound True to come up the reach into the lock, false to come out and go back down.
@@ -529,7 +544,7 @@ WeirPool.createRiverRoutes = () => {
     const lined = onAxis(-lineUp);
     const handle = Math.hypot(lined[0] - laneStart[0], lined[1] - laneStart[1]) / 3;
     const approach = [
-      ...lane(downstreamEnd, join + 1, () => n).map(toMap),
+      ...lane(downstreamEnd, join + 1, (s) => n * laneShare(s)).map(toMap),
       ...curvePoints(
         laneStart,
         [

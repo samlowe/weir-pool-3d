@@ -84,7 +84,7 @@ world is plain land: one merged mesh of flat squares in the grass colour, as `su
 | `eel-pie` | -920 to 40 | -2140 to -1500 | 17 | Eel Pie Island, Twickenham, 196 buildings |
 | `ham-house` | 40 to 680 | -2140 to -1340 | 13 + 6 | Ham House, Orleans House, 9 buildings |
 | `petersham` | 680 to 1320 | -2620 to -1660 | 18 | Later. Glover's Island |
-| `richmond` | 520 to 1320 | -3580 to -2620 | 20 | Later. Richmond Bridge, Corporation and Flowerpot Islands |
+| `richmond` | 840 to 1320 | -3260 to -2620 | 11 | As far as Richmond Bridge, with Richmond Hill |
 | `richmond-lock` | 40 to 520 | -3740 to -3100 | 11 | Later. Railway bridge, Twickenham Bridge, the lock |
 
 Checked against OpenStreetMap: together they hold the whole river outline, each boundary cuts the river exactly once, and no island

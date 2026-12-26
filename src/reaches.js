@@ -46,6 +46,8 @@ WeirPool.reaches = (() => {
    *   downstream, if not the centre line in its map data.
    * @param {number[][]} [reach.onward] The middle of the channel that craft take past the reach's downstream end, as far as where
    *   they come and go while this is the last reach: further than anyone at the limit would notice them.
+   * @param {number[][]} [reach.narrows] Places on the course or past it, such as a bridge's arch, where the passenger boat leaves her
+   *   lane for the middle of the channel.
    * @param {{minX: number, maxX: number, minZ: number, maxZ: number}} [reach.chartArea] What the minimap may show of the reach and
    *   around it, if not a wide margin on every side.
    * @param {(sheet: object) => void} [reach.drawObstacles] Draws in black whatever stands in its water besides mapped piers, on
@@ -347,4 +349,76 @@ WeirPool.defineReach({
     [945, -2980],
   ],
   drawObstacles: (sheet) => WeirPool.petershamMoorings?.draw(sheet),
+});
+
+/**
+ * Richmond Bridge, in the map's metres. A position on it is start + along*s + upstream*o, where along runs from the Middlesex
+ * end to the Surrey one and upstream is square to it. In metres: the s at each bank of the river; half the width of the deck
+ * either side of its middle; the s at which the road ends; the clear spans of the five arches from Middlesex to Surrey; the s at
+ * the middle of each of the four piers that stand in the water; half a pier's thickness; and how far either side of the middle
+ * of the deck the rounded cutwaters reach.
+ */
+WeirPool.RICHMOND_BRIDGE = {
+  start: [844.2, -2994.6],
+  along: [0.7324, -0.6809],
+  upstream: [0.6809, 0.7324],
+  river: { from: 31.3, to: 122.7 },
+  halfWidth: 5.3,
+  roadTo: 141,
+  spans: [13.7, 15.2, 18.3, 15.2, 13.7],
+  piers: [46.95, 65.95, 88.05, 107.05],
+  pierHalfThickness: 1.9,
+  cutwater: 7.3,
+  /**
+   * Find the map position of a point on the bridge.
+   * @param {number} s Metres along it from its Middlesex end.
+   * @param {number} [o] Metres upstream of its middle, negative downstream.
+   * @returns {number[]} The position, as [x, z].
+   */
+  at(s, o = 0) {
+    const { start, along, upstream } = this;
+    return [start[0] + along[0] * s + upstream[0] * o, start[1] + along[1] * s + upstream[1] * o];
+  },
+};
+
+WeirPool.defineReach({
+  id: "richmond",
+  /* About 25 m upstream of Richmond Bridge. */
+  limit: [
+    [875.9, -2989.9],
+    [960.1, -3068.2],
+  ],
+  /* Down the middle, to the head of the bridge's centre arch. */
+  course: [
+    [1154, -2590],
+    [1130, -2670],
+    [1095, -2760],
+    [1050, -2840],
+    [1004, -2918],
+    [966, -2971],
+    [934.6, -3010.6],
+  ],
+  /* Square through the centre arch, and on down the river behind the bridge. */
+  onward: [
+    [917.6, -3028.9],
+    [900.6, -3047.2],
+    [880.2, -3069.2],
+    [858, -3090],
+    [830, -3106],
+  ],
+  /* The bridge's centre arch. */
+  narrows: [WeirPool.RICHMOND_BRIDGE.at(77)],
+  /** Draw the bridge's piers, thicker than they are so that no part of a hull gets into them, and the boats moored about them. */
+  drawObstacles(sheet) {
+    const { context, trace } = sheet;
+    const bridge = WeirPool.RICHMOND_BRIDGE;
+    const fattening = 0.6;
+    const reachOut = bridge.cutwater + fattening;
+    context.lineWidth = 2 * (bridge.pierHalfThickness + fattening);
+    for (const s of bridge.piers) {
+      trace([bridge.at(s, -reachOut), bridge.at(s, reachOut)]);
+      context.stroke();
+    }
+    WeirPool.richmondMoorings?.draw(sheet);
+  },
 });
