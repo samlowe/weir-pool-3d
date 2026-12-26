@@ -216,7 +216,8 @@ window.worldCheck = (() => {
 
   /** The current and the height of the waves at each flow, leaving the flow as it was found. */
   function describeFlow() {
-    const { riverFlow } = WeirPool;
+    const { riverFlow, reaches, util } = WeirPool;
+    if (riverFlow.solveDownTo) util.finishSteps(riverFlow.solveDownTo(reaches.all().at(-1).id));
     const currentAt = (x, z) => {
       const current = riverFlow.currentAt(x, z);
       return [current.x, current.z];

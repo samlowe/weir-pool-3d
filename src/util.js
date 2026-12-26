@@ -158,6 +158,23 @@ WeirPool.util = (() => {
     return texture;
   }
 
+  /** Keep a texture's canvas after its upload, for one that reaches built later need to copy, and return it. */
+  function keepImage(texture) {
+    texture.onUpdate = null;
+    return texture;
+  }
+
+  /**
+   * Do all that is left of some work that is written as a generator, so that it can also be done a step at a time.
+   * @param {Generator} steps The work, which yields wherever it may be broken off.
+   * @returns {*} What it returns.
+   */
+  function finishSteps(steps) {
+    let step = steps.next();
+    while (!step.done) step = steps.next();
+    return step.value;
+  }
+
   /** Let go of an attribute's array. Suits onUpload, which calls it on the attribute. */
   function dropArray() {
     this.array = null;
@@ -371,7 +388,9 @@ WeirPool.util = (() => {
     closestOnPolyline,
     distanceToPolyline,
     walkPolyline,
+    finishSteps,
     releaseAfterUpload,
+    keepImage,
     releaseGeometry,
     keepShape,
     canvasTexture,

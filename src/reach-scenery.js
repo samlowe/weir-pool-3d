@@ -24,7 +24,8 @@
  *   listOvergrowth    Lists more of them, whose looks are drawn apart so that they leave those of all else as they are.
  *   listAddedPlants   Lists still more, if any, whose looks are drawn apart from those of all the others.
  *   moorBoats         Builds the boats that are moored, if the reach has a drawObstacles that draws them.
- *   buildLandmarks    Builds the buildings that describeBuildings marked as landmarks.
+ *   buildLandmarks    Builds the buildings that describeBuildings marked as landmarks: as a list, or better as a generator that yields them
+ *                     one at a time, and nothing wherever else the work may be broken off.
  *   listParts         Lists the parts of whatever else is built, to be merged.
  */
 WeirPool.reachDesigns = {};
@@ -45,6 +46,7 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
     planting,
     plantBatches,
     layeredScenery,
+    tiles,
   } = WeirPool;
   const { LEVELS, BANK_PROFILES } = world;
   const { toPoints, seededRandom, clamp, lerp, closestOnPolyline, pointInPolygon, mergeParts } =
@@ -57,6 +59,8 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
   const LANDING_ROOM = 3;
   /** Metres that plants on the banks are kept from an area that has to be left bare. */
   const CLEAR_ROOM = 3;
+  /** Metres that plants on the banks are kept from the walls of buildings. */
+  const WALL_ROOM = 2;
   /** Metres kept clear about a camera on the bank, of trees and of lower plants. */
   const VIEW_ROOM = { tree: 9, low: 3.5 };
   /** Width in metres of the squares that plants are drawn in, which keeps a reach to a few squares across. */
@@ -166,10 +170,12 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
     return plan.read();
   }
 
-  /** Plant the reach. */
-  function createVegetation({ species, foliage }) {
+  /** Plant the reach, a step at a time. */
+  function* createVegetation({ species, foliage }) {
     const plan = createPlantingMap();
+    yield;
     const clearance = world.clearanceAsLast(id);
+    yield;
     const isWithin = ({ x, z }) =>
       x >= bounds.minX && x < bounds.maxX && z >= bounds.minZ && z < bounds.maxZ;
     const landings = [...map.piers, ...bridges].flatMap((line) => [line[0], line[line.length - 1]]);
@@ -189,23 +195,35 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
           pointInPolygon(x, z, outline) ||
           closestOnPolyline(x, z, [...outline, outline[0]]).distance < CLEAR_ROOM,
       );
+    const footprints = buildings.map(({ points }) => {
+      const outline = toPoints(points);
+      const nearby = tiles.grow(tiles.around(outline), WALL_ROOM);
+      return { nearby, edge: [...outline, outline[0]] };
+    });
     const isOnBuilding = ({ x, z }) =>
-      buildings.some(({ points }) => {
-        const outline = toPoints(points);
-        return closestOnPolyline(x, z, [...outline, outline[0]]).distance < 2;
-      });
+      footprints.some(
+        ({ nearby: { minX, maxX, minZ, maxZ }, edge }) =>
+          x > minX &&
+          x < maxX &&
+          z > minZ &&
+          z < maxZ &&
+          closestOnPolyline(x, z, edge).distance < WALL_ROOM,
+      );
+    const trees = planting.placeTrees(plan, bounds, random, design.isBuiltUp, clearance);
+    yield;
+    const bankPlants = planting.placeBankPlants(plan, traceBanksToPlant(), random, {
+      isWater,
+      crossings: bridges,
+      isBareAt: isLanding,
+      clearance,
+    });
+    yield;
     const plants = [
-      ...planting.placeTrees(plan, bounds, random, design.isBuiltUp, clearance),
-      ...planting
-        .placeBankPlants(plan, traceBanksToPlant(), random, {
-          isWater,
-          crossings: bridges,
-          isBareAt: isLanding,
-          clearance,
-        })
-        .filter((plant) => !isOnBuilding(plant) && !isKeptClear(plant)),
+      ...trees,
+      ...bankPlants.filter((plant) => !isOnBuilding(plant) && !isKeptClear(plant)),
       ...design.listPlants(),
     ].filter((plant) => isWithin(plant) && !isInView(plant));
+    yield;
     const plant = (list, chance, isCleared) =>
       planting.createPlants(list, species, foliage, chance, isCleared, PLANT_CELL);
     return [
@@ -245,38 +263,44 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
     (x < (bounds.minX + bounds.maxX) / 2 ? 0 : 1) + (z < (bounds.minZ + bounds.maxZ) / 2 ? 0 : 2);
 
   /**
-   * Build the scenery, once the banks have been traced and joined to the neighbours'.
+   * Build the scenery a step at a time, once the banks have been traced and joined to the neighbours'.
    * @param {object} shared What all reaches are made with.
    * @param {object[]} shared.painting Shapes to paint the ground with, in order, from every reach's layers.
    * @param {Array<number[][]>} shared.waters Outlines of all the water, near which the ground needs painting.
    * @param {object} shared.bankMaterials From createMaterials in src/banks.js.
    * @param {object} shared.species From createSpecies in src/planting.js.
    * @param {THREE.Material} shared.foliage From createFoliage there.
+   * @yields {undefined} After each piece of work.
    * @returns {THREE.Group} All of it, named after the reach, with the reach's bounds in its userData.
    */
-  function build({ painting, waters, bankMaterials, species, foliage }) {
+  function* build({ painting, waters, bankMaterials, species, foliage }) {
     const group = new THREE.Group();
     group.name = `${id}-reach`;
     group.userData.bounds = bounds;
     const { extraGround } = design;
-    const land = ground.createGround({ bounds, waters, extraGround, painting, isContinued: true });
-    const bankMeshes = riverBanks.createMeshes(banks, bankMaterials);
-    const plants = createVegetation({ species, foliage });
-    const built = [
-      ...bankMeshes,
-      WeirPool.createOrdinaryBuildings(buildings, random).group,
-      createStructures(),
-      ...design.buildLandmarks(),
-      ...(lakes.length ? [createStillWater()] : []),
-      ...(isMoored ? design.moorBoats() : []),
-    ];
-    group.add(
-      ...layeredScenery.gatherGround(land, `${id}-ground`),
-      ...plantBatches.gather(plants, quarterAt),
-      ...layeredScenery.gather(built, { name: `${id}-scenery`, pieceAt: design.pieceAt }),
-    );
+    const isContinued = true;
+    const land = yield* ground.layGround({ bounds, waters, extraGround, painting, isContinued });
+    const built = riverBanks.createMeshes(banks, bankMaterials);
+    yield;
+    const plants = yield* createVegetation({ species, foliage });
+    built.push(WeirPool.createOrdinaryBuildings(buildings, random).group);
+    yield;
+    built.push(createStructures());
+    yield;
+    for (const landmark of design.buildLandmarks()) {
+      if (landmark) built.push(landmark);
+      yield;
+    }
+    if (lakes.length) built.push(createStillWater());
+    if (isMoored) built.push(...design.moorBoats());
+    yield;
+    group.add(...(yield* layeredScenery.gatherGroundInSteps(land, `${id}-ground`)));
+    group.add(...plantBatches.gather(plants, quarterAt));
+    yield;
+    const pieces = { name: `${id}-scenery`, pieceAt: design.pieceAt };
+    group.add(...(yield* layeredScenery.gatherInSteps(built, pieces)));
     return group;
   }
 
-  return { bounds, map, design, lakes, banks, traceBanks, describeLayers, build };
+  return { id, bounds, map, design, lakes, banks, traceBanks, describeLayers, build };
 };

@@ -1,13 +1,16 @@
 /*
  * What the river's shaders need to know about each place, on the graphics card: the clearance, the shallows off the beach
- * and the pattern of the current. The parts of the map near water are stored as tiles, one to a layer of a texture.
+ * and the pattern of the current. The parts of the map near water are stored as tiles, one to a layer of a texture. Those of the weir's
+ * reach are filled in at once, and the rest reach by reach once the current there is known.
  */
-WeirPool.createWaterField = () => {
+WeirPool.createWaterField = (renderer) => {
   const { world, tiles, reaches, riverFlow, footbridgeBeach } = WeirPool;
   const { outflow } = riverFlow;
   /** Cells of a metre along the side of a layer. Its border of one cell is shared with the tiles around it. */
   const SPAN = tiles.SIZE + 2;
   const CHANNELS = 4;
+  /** Numbers in a layer. */
+  const LAYER_LENGTH = SPAN * SPAN * CHANNELS;
   /**
    * Metres past the downstream end of the last reach to have tiles for. The lifeboat's wake carries on up to 160 m from it, and it
    * has to stop short of the end.
@@ -78,19 +81,25 @@ WeirPool.createWaterField = () => {
     };
   }
 
-  /** Fill a texture with a layer for each tile, so that ripples stop at banks and boats and go with the current. */
-  function createTileTexture(wanted) {
-    const values = new Uint16Array(SPAN * SPAN * CHANNELS * wanted.length);
+  /** Write a tile's layer of the texture into an array that holds nothing else. */
+  function writeLayer(tile, values) {
     const place = new Float64Array(CHANNELS);
+    const writeCell = createCellWriter(tile);
     let at = 0;
-    for (const tile of wanted) {
-      const writeCell = createCellWriter(tile);
-      for (let r = 0; r < SPAN; r++)
-        for (let c = 0; c < SPAN; c++) {
-          writeCell(place, c, r);
-          for (let k = 0; k < CHANNELS; k++) values[at++] = THREE.DataUtils.toHalfFloat(place[k]);
-        }
-    }
+    for (let r = 0; r < SPAN; r++)
+      for (let c = 0; c < SPAN; c++) {
+        writeCell(place, c, r);
+        for (let k = 0; k < CHANNELS; k++) values[at++] = THREE.DataUtils.toHalfFloat(place[k]);
+      }
+  }
+
+  /** Create a texture with a layer for each tile, so that ripples stop at banks and boats and go with the current. */
+  function createTileTexture(wanted) {
+    const values = new Uint16Array(LAYER_LENGTH * wanted.length);
+    wanted.forEach((tile, layer) => {
+      if (reachOf(tile) === 0)
+        writeLayer(tile, values.subarray(layer * LAYER_LENGTH, (layer + 1) * LAYER_LENGTH));
+    });
     const texture = new THREE.DataArrayTexture(values, SPAN, SPAN, wanted.length);
     texture.format = THREE.RGBAFormat;
     texture.type = THREE.HalfFloatType;
@@ -120,17 +129,61 @@ WeirPool.createWaterField = () => {
     return { index, area: new THREE.Vector4(minX, minZ, across, down) };
   }
 
+  /** Find the place in the list of reaches of the one that a tile is in. Those past the end go with the last. */
+  function reachOf(tile) {
+    const { minX, minZ } = tiles.boundsOf(tile);
+    const listed = reaches.all();
+    const reach = reaches.at(minX, minZ);
+    return reach ? listed.indexOf(reach) : listed.length - 1;
+  }
+
   const wanted = listTiles();
   const { index, area } = createIndexTexture(wanted);
+  const fieldTiles = createTileTexture(wanted);
+  const beyondCurrent = new THREE.Vector2();
+
+  /**
+   * Fill in the layers of a reach, once its current is known, and again those of the reaches above it whose borders reach into it.
+   * @param {string} id The reach's id.
+   * @yields {undefined} After each layer.
+   */
+  function* fillReach(id) {
+    const reach = reaches.find(id);
+    const place = reaches.all().indexOf(reach);
+    const { minX, maxX, minZ, maxZ } = tiles.grow(reach.bounds, 1);
+    const isTouched = (tile) => {
+      const square = tiles.boundsOf(tile);
+      const isBeside =
+        square.minX < maxX && square.maxX > minX && square.minZ < maxZ && square.maxZ > minZ;
+      return reachOf(tile) === place || (reachOf(tile) < place && isBeside);
+    };
+    const corner = new THREE.Box3(new THREE.Vector3(), new THREE.Vector3(SPAN - 1, SPAN - 1, 0));
+    for (const [layer, tile] of wanted.entries()) {
+      if (!isTouched(tile)) continue;
+      const values = new Uint16Array(LAYER_LENGTH);
+      writeLayer(tile, values);
+      const patch = new THREE.DataTexture(
+        values,
+        SPAN,
+        SPAN,
+        THREE.RGBAFormat,
+        THREE.HalfFloatType,
+      );
+      renderer.copyTextureToTexture3D(corner, new THREE.Vector3(0, 0, layer), patch, fieldTiles);
+      yield;
+    }
+    beyondCurrent.set(outflow.x, outflow.z);
+  }
 
   return {
     /** What a material that uses the shader code needs among its uniforms. */
     uniforms: {
-      fieldTiles: { value: createTileTexture(wanted) },
+      fieldTiles: { value: fieldTiles },
       tileIndex: { value: index },
       tileGrid: { value: area },
-      outflow: { value: new THREE.Vector2(outflow.x, outflow.z) },
+      outflow: { value: beyondCurrent },
     },
+    fillReach,
     /**
      * Shader code for a function fieldAt, which gives the clearance, shallows and pattern of the current at a map position.
      * All water that is drawn has tiles, but for the far end of the river past the last reach. So where there are none it

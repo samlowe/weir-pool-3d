@@ -4,6 +4,7 @@
  * layers of one, and what else tells their materials apart is kept with each corner.
  */
 WeirPool.layeredScenery = (() => {
+  const { finishSteps } = WeirPool.util;
   /**
    * Where everything about a corner is kept, in words of four bytes from its start. Besides the usual, tint is square roots of its
    * colour, as dark ones would show steps otherwise, then its layer of the texture and whether it is seen from in front only; and
@@ -74,7 +75,7 @@ WeirPool.layeredScenery = (() => {
   }
 
   /** Put canvases into one texture of square layers, repeating smaller ones across theirs, after a white layer for whatever has none. */
-  function createLayers(images, size) {
+  function* createLayers(images, size) {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = size;
     const context = canvas.getContext("2d", { willReadFrequently: true });
@@ -84,7 +85,7 @@ WeirPool.layeredScenery = (() => {
       0,
       size * size * 4,
     );
-    images.forEach((image, i) => {
+    for (const [i, image] of images.entries()) {
       context.clearRect(0, 0, size, size);
       for (let y = 0; y < size; y += image.height)
         for (let x = 0; x < size; x += image.width) context.drawImage(image, x, y);
@@ -94,7 +95,8 @@ WeirPool.layeredScenery = (() => {
           pixels.subarray(row * size * 4, (row + 1) * size * 4),
           size * size * 4 * (i + 1) + (size - 1 - row) * size * 4,
         );
-    });
+      yield;
+    }
     canvas.width = canvas.height = 0;
     const texture = new THREE.DataArrayTexture(data, size, size, images.length + 1);
     texture.colorSpace = THREE.SRGBColorSpace;
@@ -268,7 +270,7 @@ WeirPool.layeredScenery = (() => {
   }
 
   /**
-   * Gather meshes that stand still into a few. Any that is see-through, has a texture larger than a layer, or has
+   * Gather meshes that stand still into a few, a step at a time. Any that is see-through, has a texture larger than a layer, or has
    * staysApart set in its userData, as many copies of one model may, is kept as it is.
    * @param {THREE.Object3D[]} objects Meshes with standard materials, instanced or not, or groups of them.
    * @param {object} [options] How to gather them.
@@ -277,9 +279,13 @@ WeirPool.layeredScenery = (() => {
    * @param {(x: number, z: number) => number} [options.pieceAt] Number of the piece that a point belongs to, so that a piece out of
    *   sight can be left out. Only what casts shadows is divided.
    * @param {object} [options.settings] Settings of the material that are the same for all, such as alphaTest.
+   * @yields {undefined} After each piece of work.
    * @returns {THREE.Mesh[]} The meshes, those that cast shadows apart from those that do not.
    */
-  function gather(objects, { name = "", size = 512, pieceAt = () => 0, settings = {} } = {}) {
+  function* gatherInSteps(
+    objects,
+    { name = "", size = 512, pieceAt = () => 0, settings = {} } = {},
+  ) {
     const meshes = [];
     for (const object of objects)
       object.traverse((mesh) => {
@@ -310,35 +316,43 @@ WeirPool.layeredScenery = (() => {
           for (const vertex of vertices) addCorner(pieces.get(key), attributes, vertex, surface);
         }
       }
+      yield;
     }
     const isTwoSided = taken.some(({ material }) => material.side === THREE.DoubleSide);
-    const material = createMaterial(createLayers(images, size), {
+    const layers = yield* createLayers(images, size);
+    const material = createMaterial(layers, {
       side: isTwoSided ? THREE.DoubleSide : THREE.FrontSide,
       ...settings,
     });
-    const gathered = [...pieces].map(([key, corners]) => {
+    const gathered = [];
+    for (const [key, corners] of pieces) {
       const mesh = new THREE.Mesh(toGeometry(corners), material);
       mesh.name = `${name}-${key}`;
       mesh.castShadow = key !== "unshadowed";
       mesh.receiveShadow = true;
-      return mesh;
-    });
+      gathered.push(mesh);
+      yield;
+    }
     return [...gathered, ...meshes.filter((mesh) => !isTaken(mesh))];
   }
 
+  /** Gather meshes at once, given and returning the same as gatherInSteps. */
+  const gather = (objects, options) => finishSteps(gatherInSteps(objects, options));
+
   /**
-   * Gather painted ground tiles into one mesh and release their temporary canvases.
+   * Gather painted ground tiles into one mesh, a step at a time, and release their temporary canvases.
    * Plain land meshes are kept as they are, since they must give way to painted tiles where they overlap.
    * @param {THREE.Mesh[]} meshes Ground meshes returned by ground.createGround.
    * @param {string} name Name prefix for the gathered ground mesh.
+   * @yields {undefined} After each piece of work.
    * @returns {THREE.Mesh[]} The gathered painted mesh followed by any plain land meshes.
    */
-  function gatherGround(meshes, name) {
+  function* gatherGroundInSteps(meshes, name) {
     const isPainted = ({ material }) => material.map;
     const painted = meshes.filter(isPainted);
     if (!painted.length) return meshes;
     const [{ material }] = painted;
-    const gathered = gather(painted, {
+    const gathered = yield* gatherInSteps(painted, {
       name,
       size: material.map.image.width,
       settings: { alphaTest: material.alphaTest },
@@ -350,5 +364,8 @@ WeirPool.layeredScenery = (() => {
     return [...gathered, ...meshes.filter((mesh) => !isPainted(mesh))];
   }
 
-  return { gather, gatherGround };
+  /** Gather painted ground at once, given and returning the same as gatherGroundInSteps. */
+  const gatherGround = (meshes, name) => finishSteps(gatherGroundInSteps(meshes, name));
+
+  return { gather, gatherInSteps, gatherGround, gatherGroundInSteps };
 })();

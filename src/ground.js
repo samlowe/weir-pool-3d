@@ -355,18 +355,27 @@ WeirPool.ground = (() => {
    * @param {object[]} reach.painting The shapes to paint, in order.
    * @param {boolean} [reach.isContinued] Whether the painting takes in the reaches around, so that tiles which overlap at the edge
    *   between two of them show the same thing.
+   * @yields {undefined} After each piece of work.
    * @returns {THREE.Mesh[]} A mesh for each painted tile, and one for the plain land if there is any.
    */
-  function createGround({ bounds, waters, extraGround, painting, isContinued = false }) {
+  function* layGround({ bounds, waters, extraGround, painting, isContinued = false }) {
     const needed = tiles.neededIn(bounds, { waters, extraGround });
     const neededKeys = new Set(needed.map(tiles.key));
     const painted = isContinued ? tiles.grow(bounds, BORDER) : bounds;
     const sheet = paintSheet(painted, painting);
     const plain = tiles.covering(bounds).filter((tile) => !neededKeys.has(tiles.key(tile)));
-    const meshes = needed.map((tile) => createTile(tile, bounds, sheet, painted));
+    yield;
+    const meshes = [];
+    for (const tile of needed) {
+      meshes.push(createTile(tile, bounds, sheet, painted));
+      yield;
+    }
     releaseCanvas(sheet);
     return [...meshes, ...(plain.length ? [createPlainSquares(plain, bounds, painting)] : [])];
   }
+
+  /** Lay the ground of a reach at once, given and returning the same as layGround. */
+  const createGround = (reach) => WeirPool.util.finishSteps(layGround(reach));
 
   /**
    * Lay plain land around the world, out to where the haze hides it.
@@ -403,6 +412,7 @@ WeirPool.ground = (() => {
     line,
     eraseArea,
     eraseLine,
+    layGround,
     createGround,
     createSurround,
   };

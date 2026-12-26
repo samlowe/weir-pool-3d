@@ -347,7 +347,7 @@ WeirPool.strawberryValeBank = (() => {
 
   /** Build the weathered timber piling face along polylines, each with its own top height. */
   function createPilingFace(stretches) {
-    pilingTexture ??= createTimberBankTexture(seededRandom(6104));
+    pilingTexture ??= util.keepImage(createTimberBankTexture(seededRandom(6104)));
     const [positions, uvs, indices] = [[], [], []];
     let along = 0;
     for (const { line, top } of stretches) {
@@ -381,7 +381,7 @@ WeirPool.strawberryValeBank = (() => {
 
   /** Build the grassy lawn slopes rising behind low-walled garden frontages, with end cheeks and a skirt tucked under the flat ground. */
   function createLawnSlopes(lines) {
-    lawnTexture ??= createLawnSlopeTexture(seededRandom(6105));
+    lawnTexture ??= util.keepImage(createLawnSlopeTexture(seededRandom(6105)));
     const [positions, uvs, indices] = [[], [], []];
     const pushQuad = (corners, quadUvs) => {
       const base = positions.length / 3;

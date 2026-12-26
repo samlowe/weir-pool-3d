@@ -1,5 +1,12 @@
-/* Ground, river banks, trees and reeds. */
-WeirPool.createLandscape = ({ isBatched = true } = {}) => {
+/**
+ * Build the ground, river banks, trees and reeds.
+ * @param {object} [options] How to build them.
+ * @param {boolean} [options.isBatched] Whether to gather the weir reach's plants and ground into few meshes.
+ * @param {(id: string, steps: Generator) => void} [options.postpone] Takes charge of building the scenery of each reach past the weir's,
+ *   given its id and the work, which returns a group to add to the scene. Without it they are all built at once.
+ * @returns {THREE.Group} All that has been built.
+ */
+WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
   const { world, util, banks: riverBanks, ground, planting } = WeirPool;
   const { LEVELS, BANK_PROFILES, DOWNSTREAM_SEAM } = world;
   const { toPoints, pointInPolygon, seededRandom, lerp } = util;
@@ -485,11 +492,11 @@ WeirPool.createLandscape = ({ isBatched = true } = {}) => {
   );
   const { foliage, species } = addVegetation();
   if (hasLowerReaches) addStubPlants(species, foliage);
-  group.add(
-    stubGroup,
-    ...lowerReaches.map(({ build }) =>
-      build({ painting, waters, bankMaterials, species, foliage }),
-    ),
-  );
+  group.add(stubGroup);
+  for (const { id, build } of lowerReaches) {
+    const steps = build({ painting, waters, bankMaterials, species, foliage });
+    if (postpone) postpone(id, steps);
+    else group.add(util.finishSteps(steps));
+  }
   return group;
 };

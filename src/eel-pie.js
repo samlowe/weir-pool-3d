@@ -298,11 +298,11 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
       WeirPool.houseboats.moor(eelPieMoorings.houseboats),
       WeirPool.sailingDinghies.moor(eelPieMoorings.dinghies),
     ],
-    buildLandmarks: () => [
-      eelPieLandmarks.build(listChalets(DATA.buildings)),
-      ...eelPieEmbankment.buildWalls(),
-      eelPieRiverside.buildWalls(),
-    ],
+    *buildLandmarks() {
+      yield* eelPieLandmarks.build(listChalets(DATA.buildings));
+      yield* eelPieEmbankment.buildWalls();
+      yield eelPieRiverside.buildWalls();
+    },
     listParts: () => [
       ...pierParts(),
       ...eelPieEmbankment.listParts(),

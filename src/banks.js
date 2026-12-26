@@ -183,7 +183,7 @@ WeirPool.banks = (() => {
     const [wall, earth] = [createWallTexture, createMudTexture].map(
       (createTexture) =>
         new THREE.MeshStandardMaterial({
-          map: createTexture(chance),
+          map: WeirPool.util.keepImage(createTexture(chance)),
           roughness: 0.95,
           side: THREE.DoubleSide,
           envMapIntensity: 0.5,

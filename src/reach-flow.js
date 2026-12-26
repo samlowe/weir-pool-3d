@@ -24,7 +24,7 @@ WeirPool.solveReachFlow = (() => {
   const outletEase = (depth) => easeAt(depth) * 2;
 
   /**
-   * Work out the current through a reach.
+   * Work out the current through a reach, a step at a time.
    * @param {object} problem What to solve.
    * @param {object} problem.raster The reach as measured by src/clearance-field.js, which is not kept.
    * @param {{columns: number, rows: number, minX: number, minZ: number}} problem.area The part of the raster to solve, in cells.
@@ -38,11 +38,12 @@ WeirPool.solveReachFlow = (() => {
    * @param {(x: number, z: number) => boolean} [problem.isTurbulent] Tells where the water is too rough for slack water to form in the lee of anything.
    * @param {number} [problem.accuracy] The error at which to stop, as a share of the first guess's.
    * @param {boolean} [problem.isSplit] Whether to reckon with the river being split by islands, which is far quicker where it is.
+   * @yields {undefined} Wherever the work may be broken off.
    * @returns {{velocities: object, leaving: Map<number, number>, outflow: {x: number, z: number}}} Velocities in m/s, as a grid for
    *   src/tiled-field.js with x and z for each cell, and carried on by a cell past the cuts; the cumecs that leave over each metre of the
    *   outlet, by the x or z of its middle; and the average velocity over the outlet.
    */
-  function solve({
+  function* solve({
     raster,
     area,
     isClear,
@@ -284,9 +285,10 @@ WeirPool.solveReachFlow = (() => {
     /**
      * Find the water levels that carry the inflow away to the downstream cut, by conjugate gradients, preconditioned
      * cell by cell (incomplete Cholesky) and piece by piece.
+     * @yields {undefined} Between one round and the next.
      * @returns {Float64Array} The level in each cell of the grid, in units that only their differences matter for.
      */
-    function solveLevels({ cells, stretches }, equations) {
+    function* solveLevels({ cells, stretches }, equations) {
       const { east, south, below, above, total, left } = equations;
       const count = cells.length;
       const [levels, step, eased, pushed, pivot] = Array.from(
@@ -295,7 +297,9 @@ WeirPool.solveReachFlow = (() => {
       );
       const stretchOf = cells.map((cell) => stretches[cell]);
       const pieceOf = isSplit ? splitIntoPieces(stretchOf, equations) : stretchOf;
+      yield;
       const correctPieces = createPieceSolver(pieceOf, equations);
+      yield;
       /** The ease of flow from the cells west and north of each, alone and times their pivots, side by side for speed. */
       const [fromWest, fromNorth, pivotWest, pivotNorth, pivotEast] = Array.from(
         { length: 5 },
@@ -368,6 +372,7 @@ WeirPool.solveReachFlow = (() => {
         product = ease();
         const kept = product / before;
         for (let i = 0; i < count; i++) step[i] = eased[i] + kept * step[i];
+        yield;
       }
       const grid = new Float64Array(columns * rows);
       cells.forEach((cell, i) => (grid[cell] = levels[i]));
@@ -493,14 +498,23 @@ WeirPool.solveReachFlow = (() => {
     }
 
     const water = findWetCells();
+    yield;
     const depths = measureDepths(water.cells);
+    yield;
     const ease = measureEase(water, depths);
+    yield;
     const inflow = findInflow(water.cells);
-    const levels = solveLevels(water, listEquations(water, ease, depths, inflow));
+    yield;
+    const equations = listEquations(water, ease, depths, inflow);
+    yield;
+    const levels = yield* solveLevels(water, equations);
+    yield;
     const crossings = cuts.map((cut) => measureCrossing(cut, water, depths, levels, inflow));
     const even = findVelocities(water.cells, ease, depths, levels, crossings);
     const joined = turnFromInlet(water.cells, even);
+    yield;
     const values = carryOver(addLees(water, capSpeeds(water.cells, joined)), crossings);
+    yield;
     return {
       velocities: { ...area, values },
       leaving: new Map(Array.from(crossings[0], ([cell, cumecs]) => [outlet.along(cell), cumecs])),

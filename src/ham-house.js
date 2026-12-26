@@ -303,7 +303,10 @@ WeirPool.reachDesigns["ham-house"] = (() => {
     listPlants: () => gatherFrom("listPlants"),
     listOvergrowth: () => gatherFrom("listOvergrowth"),
     moorBoats: () => WeirPool.cruisers.moor(hamHouseMoorings.boats),
-    buildLandmarks: () => [...buildBlocks(), ...gatherFrom("buildLandmarks")],
+    *buildLandmarks() {
+      yield* buildBlocks();
+      for (const part of PARTS) yield* part.buildLandmarks();
+    },
     listParts,
   };
 })();

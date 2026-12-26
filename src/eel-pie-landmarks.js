@@ -75,30 +75,42 @@ WeirPool.eelPieLandmarks = (() => {
   }
 
   /**
-   * Build them all.
+   * Build them all, a few at a time.
    * @param {object[]} chalets The island's small houses, each with its id and its map outline as flat points. Those on the Ham side that
    *   are built by hand are among them, so that the others keep the looks that chance gave them.
-   * @returns {THREE.Group} The buildings, with one mesh for each material.
+   * @yields {THREE.Group|undefined} The buildings, with one mesh for each material, at the end; and nothing wherever else the work may be
+   *   broken off.
    */
-  function build(chalets) {
+  function* build(chalets) {
     const builtByHand = new Set(WeirPool.EEL_PIE_HAM_SIDE_IDS);
     const kit = WeirPool.createBuildingKit({ name: "eel-pie-landmarks", seed: 1957 });
-    WeirPool.addEelPieBoathouses(kit);
-    WeirPool.addEelPieClubs(kit);
-    WeirPool.addEelPieSwan(kit);
-    WeirPool.addEelPieBarmyArms(kit);
-    WeirPool.addEelPieWharf(kit);
-    WeirPool.addEelPieHamSide(kit);
+    for (const add of [
+      WeirPool.addEelPieBoathouses,
+      WeirPool.addEelPieClubs,
+      WeirPool.addEelPieSwan,
+      WeirPool.addEelPieBarmyArms,
+      WeirPool.addEelPieWharf,
+      WeirPool.addEelPieHamSide,
+    ]) {
+      add(kit);
+      yield undefined;
+    }
     for (const { id, points } of chalets) {
       const looks = { color: kit.pick(CHALET_COLORS), roof: kit.pick(chaletRoofs(kit)) };
       if (!builtByHand.has(Number(id))) addChalet(kit, points, looks);
     }
-    WeirPool.addEelPieFrontage(kit);
-    WeirPool.addEelPieEyot(kit);
-    WeirPool.addEelPieRiverside(kit);
+    yield undefined;
+    for (const add of [
+      WeirPool.addEelPieFrontage,
+      WeirPool.addEelPieEyot,
+      WeirPool.addEelPieRiverside,
+    ]) {
+      add(kit);
+      yield undefined;
+    }
     kit.addMeshes();
     kit.group.name = "eel-pie-landmarks";
-    return kit.group;
+    yield kit.group;
   }
 
   return { IDS, build };

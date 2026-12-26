@@ -201,7 +201,7 @@ WeirPool.createWater = (renderer, sky) => {
 
   const rippleTexture = createRippleTexture();
   const foamTexture = createFoamTexture();
-  const field = WeirPool.createWaterField();
+  const field = WeirPool.createWaterField(renderer);
   const turbulenceTexture = createTurbulenceTexture();
   /** How strongly the river runs now, shared by every shader that needs it. */
   const streamUniforms = { streamScale: { value: 0 }, weirVigour: { value: 1 } };
@@ -1044,5 +1044,12 @@ WeirPool.createWater = (renderer, sky) => {
     reflection.update(scene, camera, [tidal, ...hidden]);
   }
 
-  return { group, resize, update, advanceWake: wake.update, liftBoat: wake.lift };
+  return {
+    group,
+    resize,
+    update,
+    advanceWake: wake.update,
+    liftBoat: wake.lift,
+    fillReach: field.fillReach,
+  };
 };

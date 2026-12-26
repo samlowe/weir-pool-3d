@@ -66,7 +66,7 @@ Ordered by **Impact** (High → Low), then **Size of Work** (XS → XL).
 | 6 | Speed up / offload or pre-bake `clearanceField` & `riverFlow` | Open | **High** | **M** | **+++** | **++** | — |
 | 7 | Bundle & minify scripts for deployment (keep zero-build dev) | Open | **High** | **M** | **+++** | + | — |
 | 8 | Keep geometry indexed, quantized & instanced in `layeredScenery` / `mergeParts` | Partial | **High** | **M–L** | **++** | **+++** | + |
-| 9 | Stream reaches in/out on demand & use a rolling `fieldTiles` allocator | Open | **Very High** | **L–XL** | **+++** | **+++** | **++** |
+| 9 | Stream reaches in/out on demand & use a rolling `fieldTiles` allocator | Part done: far reaches are built after the first picture (`src/reach-builder.js`), but never let go | **Very High** | **L–XL** | **+++** | **+++** | **++** |
 | 10 | Right-size oversized procedural `CanvasTexture`s & dense static landmarks | Open | **Medium–High** | **S** | **++** | **++** | + |
 | 11 | Smarter `adaptQuality` & high-DPI MSAA strategy | Open | **Medium–High** | **S–M** | — | — | **++** |
 | 12 | Reduce shader program count & synchronous `gl.flush()` stalls at boot | **Closed**, no change | **Medium** | **S** | **++** | — | + |

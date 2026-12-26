@@ -298,7 +298,11 @@ WeirPool.reachDesigns.petersham = (() => {
       ...meadows.listShrubs(),
     ],
     moorBoats: () => WeirPool.cruisers.moor(moorings.boats),
-    buildLandmarks: () => [...lane.buildLandmarks(), coffee.buildLandmark(), ...meadows.build()],
+    *buildLandmarks() {
+      yield* lane.buildLandmarks();
+      yield coffee.buildLandmark();
+      yield* meadows.build();
+    },
     listParts: () => [...lane.listParts(), ...riverParts(), ...meadows.listParts()],
   };
 })();

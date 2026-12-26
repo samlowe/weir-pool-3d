@@ -70,6 +70,10 @@
   /** Milliseconds between drawings of the minimap, on which nothing moves as much as a pixel in that time. */
   const CHART_INTERVAL = 50;
   const WARM_UP_SECONDS = 5;
+  /** Time in each frame to spend on building the reaches that are not needed yet: the least, in milliseconds, and share of a slow frame. */
+  const BUILDING_TIME = { least: 5, share: 0.2 };
+  /** Metres past the haze to have reaches ready, as the camera may be some way from the boat. */
+  const BUILDING_MARGIN = 150;
   /** Share of the haze distance beyond which scenery is omitted from rippled water reflections. */
   const REFLECTION_HAZE_SHARE = 0.85;
   const MAX_PIXEL_RATIO = window.matchMedia("(pointer: coarse)").matches ? 1.5 : 2;
@@ -137,6 +141,10 @@
   const unreflected = [spray.group, ...unreflectedActors];
   addToScene([structures.group, pontoonWatcher.mesh, traffic.group, wildlife.group, slipway.group]);
   addToScene(unreflectedActors, { isReflected: false });
+  const reachBuilder = WeirPool.createReachBuilder({
+    fillReach: water.fillReach,
+    addScenery: addReach,
+  });
   const fixedScenery = [structures.group];
   for (const createScenery of [
     WeirPool.createFerryRoad,
@@ -151,7 +159,7 @@
     WeirPool.createBoatTestReach,
     WeirPool.createMallardPlace,
     WeirPool.createLockIslands,
-    WeirPool.createLandscape,
+    () => WeirPool.createLandscape({ postpone: reachBuilder.postpone }),
     WeirPool.createObelisk,
     ...(WeirPool.createRadnor ? [WeirPool.createRadnor] : []),
   ]) {
@@ -159,7 +167,6 @@
     addToScene([scenery]);
     fixedScenery.push(scenery);
   }
-  reflectionStandIn.dispose();
   const hazyScenery = findHazyScenery(fixedScenery);
   scene.traverse((object) => object.geometry && WeirPool.util.releaseGeometry(object));
 
@@ -204,6 +211,32 @@
       for (const object of objects) renderer.compile(object, camera, scene);
     }
     renderer.getContext().flush();
+  }
+
+  /** Add a reach's scenery to the scene once it has been built, in the same way as what was there from the start. */
+  function addReach(scenery) {
+    addToScene([scenery]);
+    hazyScenery.push(...findHazyScenery([scenery]));
+    scenery.traverse((object) => object.geometry && WeirPool.util.releaseGeometry(object));
+  }
+
+  /** Find how far from the boat the reaches have to be ready, in metres. */
+  const buildingReach = () => scene.fog.far + BUILDING_MARGIN;
+
+  /** Make sure of the reaches that may be in sight of the boat, which may have been put down anywhere. */
+  function finishReachesInSight() {
+    if (!reachBuilder.isReadyNear(boat, buildingReach()))
+      reachBuilder.finishNear(boat, buildingReach());
+  }
+
+  /** Get on with building the reaches that are not in sight yet, given how many milliseconds the last frame took. */
+  function buildReachesAhead(elapsed) {
+    if (reachBuilder.isFinished()) return;
+    reachBuilder.work(
+      boat,
+      Math.max(BUILDING_TIME.least, Math.min(elapsed, 250) * BUILDING_TIME.share),
+    );
+    if (reachBuilder.isFinished()) reflectionStandIn.dispose();
   }
 
   /**
@@ -329,6 +362,23 @@
     return true;
   }
 
+  /** Go to a place chosen from the menu, saying so if the river there has to be built first. */
+  function travelTo(place) {
+    if (place.isLaunch || reachBuilder.isReadyNear(place, buildingReach())) {
+      goTo(place);
+      return;
+    }
+    showInterruption(`Getting ${place.name} ready…`, { isWaiting: true, canRetry: false });
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        if (renderer.getContext().isContextLost()) return;
+        reachBuilder.finishNear(place, buildingReach());
+        goTo(place);
+        loading.remove();
+      }),
+    );
+  }
+
   /** Press or release a driving key, taking the helm if the autopilot has it. */
   function hold(control, isDown) {
     if (!isDown) return held.delete(control);
@@ -427,7 +477,7 @@
   /** Attach keyboard and button controls. */
   function bindControls() {
     bindMenu("view", cameras.VIEWS, cameras.select);
-    bindMenu("place", places.PLACES, (id) => goTo(places.find(id)));
+    bindMenu("place", places.PLACES, (id) => travelTo(places.find(id)));
     element("place").addEventListener("blur", (event) => (event.target.value = ""));
     bindMenu("sky", conditions.CONDITIONS, (id) => {
       dissolve();
@@ -561,9 +611,10 @@
   function frame(now) {
     const elapsed = Math.max(0, now - lastFrame);
     lastFrame = now;
-    if (!options.has("fixed")) adaptQuality(elapsed, elapsed / 1000);
+    if (!options.has("fixed") && reachBuilder.isFinished()) adaptQuality(elapsed, elapsed / 1000);
     const dt = isPaused ? 0 : Math.min(elapsed / 1000, MAX_FRAME);
     simulate(dt);
+    finishReachesInSight();
     water.advanceWake(boat, dt, traffic.craft);
     lifeboat.root.position.set(boat.x, boat.y, boat.z);
     lifeboat.root.rotation.set(boat.pitch, boat.heading, boat.roll);
@@ -594,6 +645,7 @@
     refreshView();
     refreshStatus(dt);
     refreshSpeed();
+    buildReachesAhead(elapsed);
   }
 
   /** Describe the trip as it stands in the terms of the page address, with autopilot added if that is driving. */
@@ -668,6 +720,7 @@
   const isPlaced = addressedPlace !== undefined && goTo(addressedPlace);
   if (isPlaced && options.get("autopilot") === "on") setAutopilot(true);
   const skip = places.readNumber(options, "skip") ?? 0;
+  if (options.has("fixed") || skip > 0) reachBuilder.finishAll();
   if (!isPlaced && skip > 0) skipAhead(Math.min(skip, LONGEST_SKIP));
   if (options.has("view")) cameras.select(options.get("view"));
   WeirPool.debug = {

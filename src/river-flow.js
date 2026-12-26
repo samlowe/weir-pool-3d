@@ -4,7 +4,7 @@
  *
  * The pattern is worked out once, reach by reach, by src/reach-flow.js. It runs fast in deep midstream and in narrows and
  * slowly by the banks, and goes round pontoons and moored boats, leaving slack water behind them. Only its speed then
- * changes with the flow.
+ * changes with the flow. The weir's reach is worked out at once, and the rest when they are asked for, as few visitors need them all at first.
  */
 WeirPool.riverFlow = (() => {
   const { world, util, tiles } = WeirPool;
@@ -117,29 +117,54 @@ WeirPool.riverFlow = (() => {
     });
   }
 
+  /** The velocities in m/s at the flow they are worked out for, with x and z for each cell. Reaches not worked out yet have none. */
+  const pattern = WeirPool.createTiledField(2);
+  /** Their average where the last reach ends, for the river beyond, or none until that reach is worked out. */
+  const outflow = { x: 0, z: 0 };
+  /** The ids of the reaches worked out so far. */
+  const solved = new Set();
+
   /**
-   * Work out the pattern of the current at the flow it is worked out for, reach by reach downstream. What was measured of
-   * each reach is let go once it has been used.
-   * @returns {{pattern: object, outflow: {x: number, z: number}}} The velocities in m/s as a field from src/tiled-field.js, with x and z for
-   *   each cell; and their average where the last reach ends, for the river beyond.
+   * Work out the pattern of the current, reach by reach downstream. What was measured of each reach is let go once it has been used.
+   * @yields {undefined} Wherever the work may be broken off, which includes the end of each reach.
    */
-  function createPattern() {
-    const pattern = WeirPool.createTiledField(2);
-    let above = null;
+  function* solveReaches() {
     const reaches = WeirPool.reaches.all();
-    reaches.forEach((reach, i) => {
+    const last = reaches[reaches.length - 1];
+    let above = null;
+    for (const reach of reaches) {
       const raster = world.takeRaster(reach.id);
-      above = WeirPool.solveReachFlow(
+      yield;
+      above = yield* WeirPool.solveReachFlow(
         above ? describeLowerReach(raster, reach, above.leaving) : describeWeirReach(raster),
       );
-      const isLast = i === reaches.length - 1;
       const { velocities } = above;
-      pattern.add(velocities, isLast ? EVERYWHERE : reach.bounds, tilesWithCurrent(velocities));
-    });
-    return { pattern, outflow: above.outflow };
+      pattern.add(
+        velocities,
+        reach === last ? EVERYWHERE : reach.bounds,
+        tilesWithCurrent(velocities),
+      );
+      if (reach === last) Object.assign(outflow, above.outflow);
+      solved.add(reach.id);
+      yield;
+    }
   }
 
-  const { pattern, outflow } = createPattern();
+  const solving = solveReaches();
+
+  /**
+   * Work out the pattern a step at a time as far down as a reach. Several callers may take turns, as they share the work.
+   * @param {string} id The reach's id.
+   * @yields {undefined} Wherever the work may be broken off.
+   */
+  function* solveDownTo(id) {
+    while (!solved.has(id)) {
+      solving.next();
+      yield;
+    }
+  }
+
+  util.finishSteps(solveDownTo("weir"));
   let cumecs = FLOW.usual;
 
   /** Find how fast the river runs now, as a multiple of the pattern's speeds. */
@@ -194,6 +219,7 @@ WeirPool.riverFlow = (() => {
     CHOP_PER_SPEED,
     pattern,
     outflow,
+    solveDownTo,
     cumecs: () => cumecs,
     setCumecs,
     scale,

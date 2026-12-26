@@ -423,8 +423,11 @@ WeirPool.cruisers = (() => {
     return parts;
   }
 
-  /** Build a model the first time that it is needed. */
-  const modelOf = (style) => (models[style] ??= mergeParts(cruiserParts(style)));
+  /**
+   * Get a copy of a model, which is built the first time that it is needed. The first is kept out of the scene, where its arrays would be
+   * let go once it was drawn, as reaches built later need it too.
+   */
+  const modelOf = (style) => (models[style] ??= mergeParts(cruiserParts(style))).clone();
 
   /**
    * Moor boats, repeating the models.
