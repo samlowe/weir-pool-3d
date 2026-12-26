@@ -102,7 +102,11 @@ WeirPool.solveReachFlow = (() => {
      */
     function findWetCells() {
       const wet = new Uint8Array(columns * rows);
-      const isOpen = (cell) => raster.values[inRaster(cell)] > 0 && isClear(...middleOf(cell));
+      const isOpen = (cell) => {
+        if (raster.values[inRaster(cell)] <= 0) return false;
+        const [x, z] = middleOf(cell);
+        return isClear(x, z);
+      };
       const found = [];
       const away = new Int32Array(columns * rows);
       for (let cell = columns; cell < columns * (rows - 1); cell++)
@@ -207,16 +211,16 @@ WeirPool.solveReachFlow = (() => {
         pieceOf[first] = piece;
         while (found.length) {
           const i = found.pop();
-          for (const [other, ease] of [
-            [i + 1, east[i]],
-            [i - 1, i ? east[i - 1] : 0],
-            [below[i], south[i]],
-            [above[i], south[above[i]]],
-          ]) {
-            if (!ease || pieceOf[other] >= 0 || stretchOf[other] !== stretchOf[i]) continue;
-            pieceOf[other] = piece;
-            found.push(other);
-          }
+          if (east[i]) take(i + 1);
+          if (i && east[i - 1]) take(i - 1);
+          if (south[i]) take(below[i]);
+          if (south[above[i]]) take(above[i]);
+        }
+        /** Take an entry into the piece, unless it is in one already or in another stretch. */
+        function take(i) {
+          if (pieceOf[i] >= 0 || stretchOf[i] !== stretchOf[first]) return;
+          pieceOf[i] = piece;
+          found.push(i);
         }
       }
       for (let i = 0; i < pieceOf.length; i++) if (pieceOf[i] < 0) fillFrom(i);
@@ -292,30 +296,41 @@ WeirPool.solveReachFlow = (() => {
       const stretchOf = cells.map((cell) => stretches[cell]);
       const pieceOf = isSplit ? splitIntoPieces(stretchOf, equations) : stretchOf;
       const correctPieces = createPieceSolver(pieceOf, equations);
+      /** The ease of flow from the cells west and north of each, alone and times their pivots, side by side for speed. */
+      const [fromWest, fromNorth, pivotWest, pivotNorth, pivotEast] = Array.from(
+        { length: 5 },
+        () => new Float64Array(count + 1),
+      );
       for (let i = 0; i < count; i++) {
         const north = above[i];
-        const w = i ? east[i - 1] * pivot[i - 1] : 0;
-        const n = south[north] * pivot[north];
-        pivot[i] = 1 / Math.sqrt(total[i] - w * w - n * n);
+        fromWest[i] = i ? east[i - 1] : 0;
+        fromNorth[i] = south[north];
+        pivotWest[i] = i ? east[i - 1] * pivot[i - 1] : 0;
+        pivotNorth[i] = south[north] * pivot[north];
+        pivot[i] =
+          1 / Math.sqrt(total[i] - pivotWest[i] * pivotWest[i] - pivotNorth[i] * pivotNorth[i]);
+        pivotEast[i] = east[i] * pivot[i];
       }
 
       /** Apply the preconditioner to the water left over in each cell, and return the product of the two. */
       function ease() {
         let west = 0;
         for (let i = 0; i < count; i++) {
-          const north = above[i];
-          eased[i] = (left[i] + west + south[north] * pivot[north] * eased[north]) * pivot[i];
-          west = east[i] * pivot[i] * eased[i];
+          const value = (left[i] + west + pivotNorth[i] * eased[above[i]]) * pivot[i];
+          eased[i] = value;
+          west = pivotEast[i] * value;
         }
-        for (let i = count - 1; i >= 0; i--)
-          eased[i] =
-            (eased[i] + (east[i] * eased[i + 1] + south[i] * eased[below[i]]) * pivot[i]) *
-            pivot[i];
+        let next = eased[count];
+        for (let i = count - 1; i >= 0; i--) {
+          next = (eased[i] + (east[i] * next + south[i] * eased[below[i]]) * pivot[i]) * pivot[i];
+          eased[i] = next;
+        }
         const change = correctPieces(left);
         let product = 0;
         for (let i = 0; i < count; i++) {
-          eased[i] += change[pieceOf[i]];
-          product += eased[i] * left[i];
+          const value = eased[i] + change[pieceOf[i]];
+          eased[i] = value;
+          product += value * left[i];
         }
         return product;
       }
@@ -323,17 +338,19 @@ WeirPool.solveReachFlow = (() => {
       /** Find the net flow out of every cell that the step would cause, and return the product of the two. */
       function push() {
         let product = 0;
-        let west = 0;
+        let [before, here] = [0, step[0]];
         for (let i = 0; i < count; i++) {
-          const north = above[i];
-          pushed[i] =
-            total[i] * step[i] -
-            west -
-            east[i] * step[i + 1] -
+          const after = step[i + 1];
+          const value =
+            total[i] * here -
+            fromWest[i] * before -
+            east[i] * after -
             south[i] * step[below[i]] -
-            south[north] * step[north];
-          west = east[i] * step[i];
-          product += pushed[i] * step[i];
+            fromNorth[i] * step[above[i]];
+          pushed[i] = value;
+          product += value * here;
+          before = here;
+          here = after;
         }
         return product;
       }
@@ -409,16 +426,30 @@ WeirPool.solveReachFlow = (() => {
       return velocities;
     }
 
+    /** Find the unit direction of the current in each cell of water, as x and z, or nought where there is none to speak of. */
+    function findDirections(cells, velocities) {
+      const directions = new Float64Array(velocities.length);
+      for (const cell of cells) {
+        const [flowX, flowZ] = [velocities[cell * 2], velocities[cell * 2 + 1]];
+        const speed = Math.hypot(flowX, flowZ);
+        if (speed < 1e-6) continue;
+        directions[cell * 2] = flowX / speed;
+        directions[cell * 2 + 1] = flowZ / speed;
+      }
+      return directions;
+    }
+
     /** Metres upstream of a cell, following the current, to whatever shelters it; Infinity if nothing does within reach. */
-    function metresToShelter(cell, wet, velocities) {
-      let [x, z] = [(cell % columns) + 0.5, Math.floor(cell / columns) + 0.5];
+    function metresToShelter(cell, wet, directions) {
+      let x = (cell % columns) + 0.5;
+      let z = Math.floor(cell / columns) + 0.5;
       let at = cell;
       for (let metres = 1; metres <= LEE.reach; metres++) {
-        const [flowX, flowZ] = [velocities[at * 2], velocities[at * 2 + 1]];
-        const speed = Math.hypot(flowX, flowZ);
-        if (speed < 1e-6) return Infinity;
-        x -= flowX / speed;
-        z -= flowZ / speed;
+        const wayX = directions[at * 2];
+        const wayZ = directions[at * 2 + 1];
+        if (!wayX && !wayZ) return Infinity;
+        x -= wayX;
+        z -= wayZ;
         at = Math.floor(z) * columns + Math.floor(x);
         if (!wet[at]) return inlet?.isBeside(at - inlet.past) ? Infinity : metres;
       }
@@ -428,9 +459,10 @@ WeirPool.solveReachFlow = (() => {
     /** Slow the water in the lee of anything that stands in the current. */
     function addLees({ wet, cells }, velocities) {
       const sheltered = velocities.slice();
+      const directions = findDirections(cells, velocities);
       for (const cell of cells) {
         if (isTurbulent(...middleOf(cell))) continue;
-        const metres = metresToShelter(cell, wet, velocities);
+        const metres = metresToShelter(cell, wet, directions);
         if (metres === Infinity) continue;
         const share = lerp(LEE.share, 1, smoothstep(0, LEE.reach, metres - 1));
         sheltered[cell * 2] *= share;

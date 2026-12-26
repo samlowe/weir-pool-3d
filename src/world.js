@@ -1440,6 +1440,7 @@ WeirPool.world = (() => {
     downstreamPiers,
     mooredBoats,
     takeRaster: clearanceField.takeRaster,
+    clearanceTileAt: clearanceField.tileAt,
     turbulenceField,
     createWaterMask,
     slipwayPosition,

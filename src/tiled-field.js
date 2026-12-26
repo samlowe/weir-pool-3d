@@ -108,6 +108,25 @@ WeirPool.createTiledField = (() => {
       return lerp(top, bottom, v - r);
     }
 
-    return { add, read };
+    /**
+     * Find a stored tile, for reading many cells at once. Away from its border, each cell has what read gives for the cell's middle.
+     * @param {{column: number, row: number}} tile Which one.
+     * @returns {Float32Array|undefined} Its cells with their border, row by row, or undefined if there is no such tile, or if a single
+     *   reach does not answer for and cover all of it.
+     */
+    function tileAt(tile) {
+      const { minX, maxX, minZ, maxZ } = tiles.boundsOf(tile);
+      const part = partAt(minX, minZ);
+      if (!part || partAt(maxX - 1, maxZ - 1) !== part) return undefined;
+      const { minX: west, minZ: north, columns, rows } = part;
+      if (minX <= west || maxX >= west + columns || minZ <= north || maxZ >= north + rows)
+        return undefined;
+      const across = Math.round((minX - west + part.eastOfTiles) / tiles.SIZE);
+      const down = Math.round((minZ - north + part.southOfTiles) / tiles.SIZE);
+      if (across < 0 || across >= part.across) return undefined;
+      return part.kept[down * part.across + across];
+    }
+
+    return { add, read, tileAt };
   };
 })();

@@ -51,16 +51,43 @@ WeirPool.createWaterField = () => {
     place[3] = isPastEnd ? outflow.z : (riverFlow.pattern.read(x, z, 1) ?? 0);
   }
 
+  /**
+   * Prepare to write what is stored for the cells of a tile. Most are copied from the tiles that the clearance and the current are kept
+   * in, which is far quicker than looking each place up.
+   * @returns {(place: Float64Array, column: number, row: number) => void} Writes a cell, by its place in the layer.
+   */
+  function createCellWriter(tile) {
+    const { minX, minZ, maxX, maxZ } = tiles.boundsOf(tile);
+    const clearances = world.clearanceTileAt(tile);
+    const currents = riverFlow.pattern.tileAt(tile);
+    const isByLocks =
+      minX < lockArea.maxX && maxX > lockArea.minX && minZ < lockArea.maxZ && maxZ > lockArea.minZ;
+    const isPlain = clearances && currents && !isByLocks && !isBeyond(minX, minZ);
+    const last = SPAN - 1;
+    return (place, column, row) => {
+      const [x, z] = [minX + column - 0.5, minZ + row - 0.5];
+      if (!isPlain || !column || !row || column === last || row === last) {
+        writePlace(place, x, z);
+        return;
+      }
+      const cell = row * SPAN + column;
+      place[0] = clearances[cell];
+      place[1] = footbridgeBeach.shallowsAt(x, z);
+      place[2] = currents[cell * 2];
+      place[3] = currents[cell * 2 + 1];
+    };
+  }
+
   /** Fill a texture with a layer for each tile, so that ripples stop at banks and boats and go with the current. */
   function createTileTexture(wanted) {
     const values = new Uint16Array(SPAN * SPAN * CHANNELS * wanted.length);
     const place = new Float64Array(CHANNELS);
     let at = 0;
     for (const tile of wanted) {
-      const { minX, minZ } = tiles.boundsOf(tile);
+      const writeCell = createCellWriter(tile);
       for (let r = 0; r < SPAN; r++)
         for (let c = 0; c < SPAN; c++) {
-          writePlace(place, minX + c - 0.5, minZ + r - 0.5);
+          writeCell(place, c, r);
           for (let k = 0; k < CHANNELS; k++) values[at++] = THREE.DataUtils.toHalfFloat(place[k]);
         }
     }

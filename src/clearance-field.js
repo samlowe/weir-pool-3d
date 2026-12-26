@@ -47,80 +47,136 @@ WeirPool.clearanceField = (() => {
     };
   }
 
-  /** One-dimensional squared distance transform (Felzenszwalb and Huttenlocher). */
-  function distancePass(values, start, stride, count, scratch) {
-    const { line, sites, edges } = scratch;
-    for (let i = 0; i < count; i++) line[i] = values[start + i * stride];
-    let last = 0;
-    sites[0] = 0;
-    edges[0] = -Infinity;
-    edges[1] = Infinity;
-    for (let q = 1; q < count; q++) {
-      let crossing;
-      do {
-        const p = sites[last];
-        crossing = (line[q] + q * q - (line[p] + p * p)) / (2 * (q - p));
-      } while (crossing <= edges[last] && --last >= 0);
-      last++;
-      sites[last] = q;
-      edges[last] = crossing;
-      edges[last + 1] = Infinity;
-    }
-    last = 0;
-    for (let q = 0; q < count; q++) {
-      while (edges[last + 1] < q) last++;
-      const offset = q - sites[last];
-      values[start + q * stride] = offset * offset + line[sites[last]];
-    }
-  }
+  /** Stands for the distance to something that there is none of. It is squared, and must stay a whole number exactly. */
+  const NOWHERE = 30000;
 
-  /** Square of the distance from every cell to the nearest cell accepted by a test, in cells. */
-  function distanceTo(test, columns, rows) {
-    const values = new Float64Array(columns * rows);
-    for (let i = 0; i < values.length; i++) values[i] = test(i) ? 0 : 1e9;
-    const size = Math.max(columns, rows) + 1;
-    const scratch = {
-      line: new Float64Array(size),
-      sites: new Int32Array(size),
-      edges: new Float64Array(size + 1),
-    };
-    for (let c = 0; c < columns; c++) distancePass(values, c, columns, rows, scratch);
-    for (let r = 0; r < rows; r++) distancePass(values, r * columns, 1, columns, scratch);
-    return values;
-  }
-
-  /** Read a map canvas into a test of whether each cell is dry, or marked as an obstacle. */
-  function isDryIn(context) {
-    const { width: columns, height: rows } = context.canvas;
-    const pixels = context.getImageData(0, 0, columns, rows).data;
-    return (i) => pixels[i * 4] < 128;
+  /**
+   * Count the cells from every cell to the nearest marked one straight up or down from it.
+   * @param {Uint8Array} marks One for each cell, row by row.
+   * @param {number} mark What the cells to look for are marked with.
+   * @param {number} columns Cells in a row.
+   * @returns {Uint16Array} The counts, or NOWHERE for a column without any.
+   */
+  function countDownColumns(marks, mark, columns) {
+    const counts = new Uint16Array(marks.length);
+    for (let i = 0; i < columns; i++) counts[i] = marks[i] === mark ? 0 : NOWHERE;
+    for (let i = columns; i < marks.length; i++) {
+      const above = counts[i - columns];
+      counts[i] = marks[i] === mark ? 0 : above === NOWHERE ? NOWHERE : above + 1;
+    }
+    for (let i = marks.length - columns - 1; i >= 0; i--) {
+      const below = counts[i + columns] + 1;
+      if (below < counts[i]) counts[i] = below;
+    }
+    return counts;
   }
 
   /**
-   * Measure a rectangle of the map: metres of open water around each cell, negative on land.
+   * Prepare to find the squares of the distances to the nearest marked cell, in cells, a row at a time (Felzenszwalb and Huttenlocher).
+   * @param {Uint8Array} marks As for countDownColumns.
+   * @param {number} mark As for countDownColumns.
+   * @param {number} columns Cells in a row.
+   * @returns {(row: number, squares: Float64Array) => void} Fills in the squares for a row.
+   */
+  function createRowMeasurer(marks, mark, columns) {
+    const counts = countDownColumns(marks, mark, columns);
+    const line = new Float64Array(columns);
+    const sites = new Int32Array(columns);
+    const edges = new Float64Array(columns + 1);
+    return (row, squares) => {
+      const start = row * columns;
+      let last = -1;
+      for (let q = 0; q < columns; q++) {
+        const count = counts[start + q];
+        if (count === NOWHERE) continue;
+        line[q] = count * count;
+        let crossing = -Infinity;
+        while (last >= 0) {
+          const p = sites[last];
+          crossing = (line[q] + q * q - (line[p] + p * p)) / (2 * (q - p));
+          if (crossing > edges[last]) break;
+          last--;
+          crossing = -Infinity;
+        }
+        last++;
+        sites[last] = q;
+        edges[last] = crossing;
+      }
+      if (last < 0) {
+        squares.fill(NOWHERE * NOWHERE);
+        return;
+      }
+      edges[last + 1] = Infinity;
+      for (let q = 0, i = 0; q < columns; q++) {
+        while (edges[i + 1] < q) i++;
+        const offset = q - sites[i];
+        squares[q] = offset * offset + line[sites[i]];
+      }
+    };
+  }
+
+  /** Mark each cell of a map canvas that is dry, or has an obstacle, with 1. */
+  function markDry({ canvas, context }) {
+    const pixels = new Uint32Array(
+      context.getImageData(0, 0, canvas.width, canvas.height).data.buffer,
+    );
+    const marks = new Uint8Array(pixels.length);
+    for (let i = 0; i < marks.length; i++) marks[i] = (pixels[i] & 255) < 128 ? 1 : 0;
+    return marks;
+  }
+
+  /**
+   * Measure a rectangle of the map: metres of open water around each cell, negative on land. Only the rows asked for are worked
+   * out, and the others are left at nought.
    * @param {{minX: number, maxX: number, minZ: number, maxZ: number}} area The rectangle, a whole number of cells each way.
    * @param {(sheet: object) => void} drawWater Draws the water in white on a sheet from createSheet.
    * @param {(sheet: object) => void} [drawObstacles] Draws whatever stands in the water in black.
-   * @param {number} [cell] Width of a cell in metres.
-   * @returns {{values: Float32Array, bankRoom: Float32Array, columns: number, rows: number, minX: number, minZ: number}} The
-   *   clearance; the metres from each cell of water to the bank, looking past obstacles; the size of both in cells; and the
+   * @param {object} [options] How to measure it.
+   * @param {number} [options.cell] Width of a cell in metres.
+   * @param {{minZ: number, maxZ: number}} [options.wanted] The rows wanted, if not all: those between these positions, and one either side.
+   * @returns {{values: Float32Array, measureBankRoom: () => Float32Array, columns: number, rows: number, minX: number, minZ: number}} The
+   *   clearance; a function to find the metres from each cell of water to the bank, looking past obstacles; the size of both in cells; and the
    *   rectangle's north-west corner.
    */
-  function measure(area, drawWater, drawObstacles = () => {}, cell = 1) {
+  function measure(
+    area,
+    drawWater,
+    drawObstacles = () => {},
+    { cell = 1, wanted: { minZ, maxZ } = area } = {},
+  ) {
     const sheet = createSheet(area, 1 / cell);
-    const { canvas, context } = sheet;
-    const { width: columns, height: rows } = canvas;
+    const { width: columns, height: rows } = sheet.canvas;
+    const first = Math.max(0, Math.floor((minZ - area.minZ) / cell) - 1);
+    const end = Math.min(rows, Math.ceil((maxZ - area.minZ) / cell) + 1);
     drawWater(sheet);
-    const toBank = distanceTo(isDryIn(context), columns, rows);
+    const banks = markDry(sheet);
     drawObstacles(sheet);
-    const isDry = isDryIn(context);
-    const toLand = distanceTo(isDry, columns, rows);
-    const toWater = distanceTo((i) => !isDry(i), columns, rows);
+    const dry = markDry(sheet);
+    const measureToLand = createRowMeasurer(dry, 1, columns);
+    const measureToWater = createRowMeasurer(dry, 0, columns);
     const values = new Float32Array(columns * rows);
-    for (let i = 0; i < values.length; i++)
-      values[i] = (Math.sqrt(toLand[i]) - Math.sqrt(toWater[i])) * cell;
-    const bankRoom = Float32Array.from(toBank, (square) => Math.sqrt(square) * cell);
-    return { values, bankRoom, columns, rows, minX: area.minX, minZ: area.minZ };
+    const [toLand, toWater] = [new Float64Array(columns), new Float64Array(columns)];
+    for (let row = first; row < end; row++) {
+      measureToLand(row, toLand);
+      measureToWater(row, toWater);
+      for (let c = 0, i = row * columns; c < columns; c++, i++)
+        values[i] = (dry[i] ? -Math.sqrt(toWater[c]) : Math.sqrt(toLand[c])) * cell;
+    }
+
+    /** Measure the distance from each cell to the bank, in the same rows. */
+    function measureBankRoom() {
+      const measureToBank = createRowMeasurer(banks, 1, columns);
+      const bankRoom = new Float32Array(columns * rows);
+      const toBank = new Float64Array(columns);
+      for (let row = first; row < end; row++) {
+        measureToBank(row, toBank);
+        for (let c = 0, i = row * columns; c < columns; c++, i++)
+          bankRoom[i] = Math.sqrt(toBank[c]) * cell;
+      }
+      return bankRoom;
+    }
+
+    return { values, measureBankRoom, columns, rows, minX: area.minX, minZ: area.minZ };
   }
 
   /**
@@ -139,7 +195,9 @@ WeirPool.clearanceField = (() => {
     );
     const [minX, maxX, minZ, maxZ] = [west, east, north, south].map((edge) => edge * COARSE_CELL);
     const area = grid.grow({ minX, maxX, minZ, maxZ }, APRON);
-    const { values, columns, rows } = measure(area, drawWater, undefined, COARSE_CELL);
+    const { values, columns, rows } = measure(area, drawWater, undefined, {
+      cell: COARSE_CELL,
+    });
     return (x, z) => {
       const u = clamp((x - area.minX) / COARSE_CELL - 0.5, 0, columns - 1.001);
       const v = clamp((z - area.minZ) / COARSE_CELL - 0.5, 0, rows - 1.001);
@@ -160,7 +218,9 @@ WeirPool.clearanceField = (() => {
    * @param {Function} join.drawObstacles As for measure, with both reaches.
    */
   function seeAcrossJoin(raster, { area, drawWater, drawObstacles }) {
-    const whole = measure(grid.grow(area, JOIN_REACH), drawWater, drawObstacles);
+    const whole = measure(grid.grow(area, JOIN_REACH), drawWater, drawObstacles, {
+      wanted: area,
+    });
     for (let z = area.minZ; z < area.maxZ; z++)
       for (let x = area.minX; x < area.maxX; x++) {
         const i = (z - raster.minZ) * raster.columns + x - raster.minX;
@@ -180,14 +240,17 @@ WeirPool.clearanceField = (() => {
    * @param {Function} reaches[].drawWater As for measure.
    * @param {Function} reaches[].drawObstacles As for measure.
    * @param {object} [reaches[].join] The water by a reach that this one was measured without, as for seeAcrossJoin.
-   * @returns {{at: Function, takeRaster: Function}} Gives the clearance at a position, or undefined where there is no tile; and
-   *   hands over what was measured for a reach, as returned by measure.
+   * @returns {{at: Function, tileAt: Function, takeRaster: Function}} Gives the clearance at a position, or undefined where there is no tile; finds a tile, as src/tiled-field.js does; and
+   *   hands over what was measured for a reach, as returned by measure but with its bankRoom worked out.
    */
   function create(reaches) {
     const field = WeirPool.createTiledField(1);
     const rasters = new Map();
     for (const { id, area, answersFor, tiles, drawWater, drawObstacles, join } of reaches) {
-      const raster = measure(area, drawWater, drawObstacles);
+      const isBounded = Number.isFinite(answersFor.minZ) && Number.isFinite(answersFor.maxZ);
+      const raster = measure(area, drawWater, drawObstacles, {
+        wanted: isBounded ? answersFor : area,
+      });
       if (join) seeAcrossJoin(raster, join);
       field.add(raster, answersFor, tiles);
       rasters.set(id, raster);
@@ -195,12 +258,12 @@ WeirPool.clearanceField = (() => {
 
     /** Hand over a reach's raster, once only, so that its memory is freed when the taker has finished with it. */
     function takeRaster(id) {
-      const raster = rasters.get(id);
+      const { measureBankRoom, ...raster } = rasters.get(id);
       rasters.delete(id);
-      return raster;
+      return { ...raster, bankRoom: measureBankRoom() };
     }
 
-    return { at: field.read, takeRaster };
+    return { at: field.read, tileAt: field.tileAt, takeRaster };
   }
 
   return { APRON, JOIN_REACH, createSheet, measureCoarsely, create };
