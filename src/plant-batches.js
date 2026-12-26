@@ -4,8 +4,11 @@
  * every species in a cell.
  */
 WeirPool.plantBatches = (() => {
-  /** Corners in the largest model that is drawn with the small plants, which are kept apart as every plant costs as much as the largest. */
-  const SMALL_MODEL = 200;
+  /**
+   * Corners in the largest models of the small plants and of the ordinary trees. These and the few giants are kept apart, as every
+   * plant costs as much as the largest that it is drawn with.
+   */
+  const SIZE_LIMITS = [200, 800];
   const TEXELS = 3;
   const TEXTURE_WIDTH = 768;
 
@@ -93,8 +96,17 @@ WeirPool.plantBatches = (() => {
     );
   }
 
-  /** Draw plants with models of a like size in one mesh. */
-  function createBatch(plants, models, starts, materials) {
+  /** Have only the first so many plants of a mesh drawn for shadows. */
+  function limitShadows(mesh, shadowed) {
+    const { count } = mesh;
+    mesh.castShadow = shadowed > 0;
+    mesh.onBeforeShadow = () => (mesh.count = shadowed);
+    mesh.onAfterShadow = () => (mesh.count = count);
+  }
+
+  /** Draw plants with models of a like size in one mesh, those that cast shadows first. */
+  function createBatch(members, models, starts, materials) {
+    const plants = [...members].sort((a, b) => b.isShadowed - a.isShadowed);
     const corners = Math.max(...plants.map(({ model }) => models[model].attributes.position.count));
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute(
@@ -113,12 +125,12 @@ WeirPool.plantBatches = (() => {
     });
     geometry.setAttribute("plantModel", new THREE.InstancedBufferAttribute(choices, 3));
     mesh.customDepthMaterial = materials.shadow;
-    mesh.castShadow = plants.some(({ isShadowed }) => isShadowed);
+    limitShadows(mesh, plants.filter(({ isShadowed }) => isShadowed).length);
     return mesh;
   }
 
   /**
-   * Gather instanced plants into two meshes for each cell of the map, one of trees and one of smaller plants.
+   * Gather instanced plants into up to three meshes for each cell of the map: of small plants, of trees and of giant trees.
    * @param {THREE.InstancedMesh[]} meshes From createPlants in src/planting.js.
    * @param {(x: number, z: number) => number} cellAt Number of the cell that a point is in, so that those out of sight are left out.
    * @returns {THREE.InstancedMesh[]} The same plants, looking the same.
@@ -132,8 +144,9 @@ WeirPool.plantBatches = (() => {
     const batches = new Map();
     for (const plant of listPlants(meshes, models)) {
       const { elements } = plant.matrix;
-      const isSmall = models[plant.model].attributes.position.count <= SMALL_MODEL;
-      const key = `${cellAt(elements[12], elements[14])}:${isSmall}`;
+      const corners = models[plant.model].attributes.position.count;
+      const sizeClass = SIZE_LIMITS.filter((limit) => corners > limit).length;
+      const key = `${cellAt(elements[12], elements[14])}:${sizeClass}`;
       if (!batches.has(key)) batches.set(key, []);
       batches.get(key).push(plant);
     }

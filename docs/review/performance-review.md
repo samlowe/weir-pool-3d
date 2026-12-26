@@ -69,10 +69,10 @@ Ordered by **Impact** (High → Low), then **Size of Work** (XS → XL).
 | 9 | Stream reaches in/out on demand & use a rolling `fieldTiles` allocator | Open | **Very High** | **L–XL** | **+++** | **+++** | **++** |
 | 10 | Right-size oversized procedural `CanvasTexture`s & dense static landmarks | Open | **Medium–High** | **S** | **++** | **++** | + |
 | 11 | Smarter `adaptQuality` & high-DPI MSAA strategy | Open | **Medium–High** | **S–M** | — | — | **++** |
-| 12 | Reduce shader program count & synchronous `gl.flush()` stalls at boot | Open | **Medium** | **S** | **++** | — | + |
+| 12 | Reduce shader program count & synchronous `gl.flush()` stalls at boot | **Closed**, no change | **Medium** | **S** | **++** | — | + |
 | 13 | Optimize `spray.js` overdraw, buffer uploads & distant weir emission | **Done** | **Medium** | **S** | — | — | **++** |
-| 14 | Tighten haze/radial culling & shadow-caster set | Open | **Medium** | **S** | — | + | **++** |
-| 15 | Per-frame micro-optimizations (allocations, minimap & DOM throttling) | Partial | **Low** | **XS** | — | — | + |
+| 14 | Tighten haze/radial culling & shadow-caster set | **Done**, in part | **Medium** | **S** | — | + | **++** |
+| 15 | Per-frame micro-optimizations (allocations, minimap & DOM throttling) | **Done** | **Low** | **XS** | — | — | + |
 
 ---
 
@@ -241,9 +241,10 @@ Ordered by **Impact** (High → Low), then **Size of Work** (XS → XL).
 
 ---
 
-#### 12. Reduce Shader Program Count & Synchronous `gl.flush()` Stalls at Start-up
+#### 12. Reduce Shader Program Count & Synchronous `gl.flush()` Stalls at Start-up — **Closed, no change needed**
 - **Impact:** Medium (Start-up) · **Size:** Small (S)
 - **Where:** `src/main.js` (`addToScene`), `src/layered-scenery.js`
+- **Outcome:** Measured in headless Chromium, and there is no stall to remove. All 18 flushes take **1.1 ms** together, and asking for shader results about **14 ms**. The flushes are deliberate: they start the browser compiling while the scenery is being built, which batching to the end would lose. Compiling twice is needed too, as the reflection's programs have no tone mapping. The findings and recommendation below are kept for reference only.
 - **Finding:**
   - The scene compiles **93 WebGL shader programs** synchronously during startup.
   - `addToScene()` calls `renderer.compile(object, camera, scene)` **twice** per group (once with `reflectionStandIn`, once with `null`) and calls `renderer.getContext().flush()` after *every single* `addToScene()` call (18+ flushes during boot!).
@@ -267,9 +268,11 @@ Ordered by **Impact** (High → Low), then **Size of Work** (XS → XL).
 
 ---
 
-#### 14. Tighten Haze/Radial Culling & Shadow-Caster Set
+#### 14. Tighten Haze/Radial Culling & Shadow-Caster Set — **Done, in part**
 - **Impact:** Medium (High-Res FPS) · **Size:** Small (S)
 - **Where:** `src/main.js` (`hideHazyScenery`), `src/sky.js`, `src/plant-batches.js`
+- **Implemented:** In `src/plant-batches.js`, plants that cast no shadow are left out of the shadow pass, and the 20 largest trees have batches of their own, so that others are not padded to their size. Shadow triangles fell by **10% to 37%** at the four places measured, and plant corners by 6%, for 3 more meshes. The picture is pixel for pixel the same.
+- **Not done, on purpose:** Culling by distance from the camera would be **wrong**. The haze goes by depth ahead of the camera, so scenery at the sides that is farther off than `fog.far` can still be in plain view. Culling by reach would save nothing: the whole loop takes about 4 µs a frame. Three.js already leaves shadow casters outside the shadow's area undrawn.
 - **Finding:**
   - `hideHazyScenery()` iterates over all **401** fogged meshes every frame and only checks the forward plane (`extent.center.dot(ahead) - extent.radius < limit`). Meshes far *behind* or *beside* the camera stay `visible = true` and must be re-tested by Three.js in both the main pass and the reflection pass.
   - **249 meshes** have `castShadow = true` (including 75 unbatched `weir` plant meshes and distant scenery). Every frame Three.js traverses all 249 shadow casters against the 96×96 m shadow frustum.
@@ -283,16 +286,14 @@ Ordered by **Impact** (High → Low), then **Size of Work** (XS → XL).
 
 ### Tier 4 — Low Impact, Trivial Work (Polish)
 
-#### 15. Per-Frame Micro-Optimizations (Allocations, Minimap & DOM Throttling) — **Partial**
+#### 15. Per-Frame Micro-Optimizations (Allocations, Minimap & DOM Throttling) — **Done**
 - **Impact:** Low (GC smoothness / CPU hygiene) · **Size:** Extra Small (XS)
 - **Where:** `src/main.js` (`hideHazyScenery`, `frame`), `src/water.js` (`reflection.update`), `src/chart.js` (`draw`)
 - **Finding:**
   - ~~`reflection.update()` and `hideHazyScenery()` allocated temporary `Vector3` / `Quaternion` objects every frame~~ *(Fixed as part of #2)*.
   - `chart.draw()` clears and blits the `468×372` 2D minimap canvas every frame (60–120 Hz) even when the boat is stationary or moving slowly.
   - `element("speed").textContent = Math.round(dynamics.knots())` writes to the DOM every frame even when the integer value hasn't changed.
-- **Remaining:**
-  - Cache `lastKnots` before writing `element("speed").textContent`.
-  - Throttle `chart.draw()` to ~15–20 Hz (or redraw only when the boat/craft move noticeably).
+- **Implemented:** The speed is only written when the whole number changes, and the minimap is drawn at most 20 times a second.
 - **Fidelity impact:** None.
 
 ---
@@ -301,7 +302,7 @@ Ordered by **Impact** (High → Low), then **Size of Work** (XS → XL).
 
 | Phase | Items | Expected Outcome |
 | --- | --- | --- |
-| **Phase A — Quick Wins** | ~~#1 (Release CPU texture buffers)~~, ~~#13 (`spray.js`)~~, #14 (Haze/reach culling), #15 (Remaining micro-opts) | ~~**~265 MB CPU RAM freed**~~; ~~less high-res spray overdraw~~; cleaner frame pacing |
+| **Phase A — Quick Wins** | ~~#1 (Release CPU texture buffers)~~, ~~#13 (`spray.js`)~~, ~~#14 (Shadow pass and plant batches)~~, ~~#15 (Remaining micro-opts)~~ | ~~**~265 MB CPU RAM freed**~~; ~~less high-res spray overdraw~~; cleaner frame pacing |
 | **Phase B — High-Res Smoothness** | ~~#2 (Reflection pass)~~, ~~#3 (Batch `weir` plants/ground)~~, ~~#5 (Water shader & wake)~~, #11 (Tiered `adaptQuality` & DPR MSAA) | **~40–60% GPU frame-time reduction at 1440p/4K** without dropping resolution or visual fidelity; draw calls cut 33–49%, wake sim -36% |
-| **Phase C — Fast Start & Memory Headroom** | #4 (Share & bucket `layeredScenery` textures), #6 (Fast/pre-baked clearance & flow), #7 (Deploy bundle/minify), #8 (Indexed/quantized geometry), #10 (Right-size giant textures), #12 (Shader compile batching) | **>60% faster startup**, **~250–300 MB additional GPU+CPU memory saved**, comfortable headroom for Richmond & Richmond Lock |
+| **Phase C — Fast Start & Memory Headroom** | #4 (Share & bucket `layeredScenery` textures), #6 (Fast/pre-baked clearance & flow), #7 (Deploy bundle/minify), #8 (Indexed/quantized geometry), #10 (Right-size giant textures) | **>60% faster startup**, **~250–300 MB additional GPU+CPU memory saved**, comfortable headroom for Richmond & Richmond Lock |
 | **Phase D — Unbounded River Expansion** | #9 (On-demand reach streaming + rolling `fieldTiles` layer pool) | Constant memory and startup time regardless of how many reaches are added downstream/upstream |

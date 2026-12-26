@@ -67,6 +67,8 @@
     },
   ];
   const STATUS_SECONDS = 1;
+  /** Milliseconds between drawings of the minimap, on which nothing moves as much as a pixel in that time. */
+  const CHART_INTERVAL = 50;
   const WARM_UP_SECONDS = 5;
   /** Share of the haze distance beyond which scenery is omitted from rippled water reflections. */
   const REFLECTION_HAZE_SHARE = 0.85;
@@ -169,6 +171,8 @@
   let descent = null;
   let shownView = "";
   let shownStatus = "";
+  let shownKnots = 0;
+  let chartDrawnAt = -Infinity;
   let statusShownFor = 0;
   let frameAverage = 16;
   let sinceQualityCheck = -WARM_UP_SECONDS;
@@ -253,6 +257,21 @@
     isAutopilot = on;
     showToggle("autopilot", on, "P");
     showStatus();
+  }
+
+  /** Show the boat's speed in whole knots. */
+  function refreshSpeed() {
+    const knots = Math.round(dynamics.knots());
+    if (knots === shownKnots) return;
+    shownKnots = knots;
+    element("speed").textContent = knots;
+  }
+
+  /** Draw the minimap, if it is time to. */
+  function refreshChart(now) {
+    if (now - chartDrawnAt < CHART_INTERVAL) return;
+    chartDrawnAt = now;
+    chart.draw(boat, traffic.craft);
   }
 
   /** Find what to say about the driving: what the autopilot is doing, or how a launch is going. */
@@ -568,10 +587,10 @@
     hideHazyScenery();
     renderer.render(scene, camera);
     audio.update(boat, camera, isPaused, launch);
-    chart.draw(boat, traffic.craft);
+    refreshChart(now);
     refreshView();
     refreshStatus(dt);
-    element("speed").textContent = Math.round(dynamics.knots());
+    refreshSpeed();
   }
 
   /** Describe the trip as it stands in the terms of the page address, with autopilot added if that is driving. */
