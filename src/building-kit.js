@@ -539,6 +539,32 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
       out,
     );
 
+  /**
+   * Fix a framed window with glazing bars to a wall.
+   * @param {object} wall From createWall.
+   * @param {number[]} place Its left edge, foot, width and height in metres.
+   * @param {number[]} panes How many across and up.
+   * @param {{frame: number, glass: number, edge: number}} [look] Colours, and the width of the frame about the glass.
+   */
+  function addBarredWindow(
+    wall,
+    [from, foot, width, height],
+    [across, up],
+    { frame = 0xf3f2ec, glass = 0x4b5a63, edge = 0.1 } = {},
+  ) {
+    const { plain } = surfaces;
+    const surround = [from - edge, foot - edge, width + edge * 2, height + edge * 2];
+    addPatch(wall, surround, plain, frame, 0.06);
+    addPatch(wall, [from, foot, width, height], plain, glass, 0.11);
+    const bar = 0.07;
+    for (let i = 1; i < across; i++) {
+      const s = from + (width * i) / across - bar / 2;
+      addPatch(wall, [s, foot, bar, height], plain, frame, 0.16);
+    }
+    for (let i = 1; i < up; i++)
+      addPatch(wall, [from, foot + (height * i) / up - bar / 2, width, bar], plain, frame, 0.16);
+  }
+
   /** Raise a brick chimney with a cap, and so many pots standing in a row on it. */
   function addChimney(
     frame,
@@ -971,6 +997,7 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
     addVault,
     addTallPanes,
     addPatch,
+    addBarredWindow,
     addChimney,
     addParasol,
     addPicnicTable,

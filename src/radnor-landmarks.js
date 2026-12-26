@@ -290,7 +290,10 @@ WeirPool.radnorLandmarks = (() => {
     }
 
     WeirPool.addRadnorSchool(kit, { archOf, addTaper, wallsRound, cladStrip, addPointedRoof });
+    WeirPool.radnorSchoolGrounds.addTo(kit);
+    WeirPool.radnorVilla.addTo(kit);
     WeirPool.radnorCrossDeep.addTo(kit);
+    WeirPool.radnorCrossDeepWaterside.addTo(kit);
     addSummerhouse();
     addBathHouse();
     addBoatShed();

@@ -226,31 +226,71 @@ WeirPool.radnorMoorings = (() => {
       .reverse(),
   ];
 
+  /** The school's front: its upstream corner and the direction it runs downstream. */
+  const SCHOOL = { origin: [-795.9, -1323.9], along: [0.5986, -0.801] };
+
+  /** Find the map position some metres along the school's front and back from it, which is less than zero towards the river. */
+  const bySchool = (u, v) => [
+    SCHOOL.origin[0] + SCHOOL.along[0] * u + SCHOOL.along[1] * v,
+    SCHOOL.origin[1] + SCHOOL.along[1] * u - SCHOOL.along[0] * v,
+  ];
+
   /**
-   * The school's front: its upstream corner and the direction it runs downstream, and the ends of its landing stage in the river, in
-   * metres along the front from there and back from it, which are less than zero towards the river.
+   * The school's landing stage, which lies against its river wall: a corner of the wall and the direction it runs downstream from there,
+   * then the stage in metres along the wall and back from it. After the slideshow photograph on radnor-twickenham.org, by where its
+   * piles stand before the chapel. The steps down to it are hidden there, so their place and size (steps) are judged from the gap in the
+   * bushes above.
    */
-  const SCHOOL = {
-    origin: [-795.9, -1323.9],
-    along: [0.5986, -0.801],
-    RIVER_STAGE: [-3.5, 4.5, -26.8, -25.1],
+  const SCHOOL_STAGE = {
+    origin: [-781.4, -1301.2],
+    along: [0.4676, -0.8839],
+    span: [0.4, 7.2],
+    reach: [-2, -0.15],
+    steps: { span: [0.9, 2.3], depth: 1.9 },
   };
-  const schoolStage = (() => {
-    const { origin, along, RIVER_STAGE } = SCHOOL;
-    const [from, to, far, near] = RIVER_STAGE;
-    return [
-      [from, far],
-      [to, far],
-      [to, near],
-      [from, near],
-    ].map(([u, v]) => [
-      origin[0] + along[0] * u + along[1] * v,
-      origin[1] + along[1] * u - along[0] * v,
-    ]);
+
+  /** Find the map position some metres along the school's river wall from its corner and back from it. */
+  const byStageWall = (s, back) => [
+    SCHOOL_STAGE.origin[0] + SCHOOL_STAGE.along[0] * s + SCHOOL_STAGE.along[1] * back,
+    SCHOOL_STAGE.origin[1] + SCHOOL_STAGE.along[1] * s - SCHOOL_STAGE.along[0] * back,
+  ];
+
+  /** List the corners of a rectangle beside that wall. */
+  const outlineByStageWall = ([from, to], [far, near]) => [
+    byStageWall(from, far),
+    byStageWall(to, far),
+    byStageWall(to, near),
+    byStageWall(from, near),
+  ];
+  const schoolStage = outlineByStageWall(SCHOOL_STAGE.span, SCHOOL_STAGE.reach);
+
+  /**
+   * The moorings along the garden wall next door to the school, after the same photograph: the wall from its upstream end, the float at
+   * the foot of the gangway by metres along the wall, metres out to its middle and half its width, and a small yacht past it.
+   */
+  const NEXT_DOOR = (() => {
+    const wall = [
+      [-744.6, -1369.5],
+      [-731.6, -1395.5],
+    ];
+    const float = { along: 7, out: 1.7, length: 4.6, half: 0.85 };
+    return {
+      wall,
+      float: { ...besideLine(wall, float.along, float.out, float.length), half: float.half },
+      yacht: { ...besideLine(wall, 12.2, 1.6, 6.2), color: 0xf0efe9 },
+      dinghy: { ...besideLine(wall, 20, 1.2, 3.6), color: 0xe6e6e0, cover: 0x2aa7bd },
+    };
   })();
+  cruisers.push({ ...besideLine(NEXT_DOOR.wall, 24, 1.3, 4.6), style: 0 });
 
   /** The water that each boat takes up, as [x, z] corners. */
-  const outlines = outlinesOf(cruisers, houseboats);
+  const outlines = [
+    ...outlinesOf(cruisers, houseboats),
+    outlineOf(NEXT_DOOR.float, NEXT_DOOR.float.half),
+    ...[NEXT_DOOR.yacht, NEXT_DOOR.dinghy].map((boat) =>
+      outlineOf(boat, boat.length * WeirPool.sailingDinghies.HALF_BEAM),
+    ),
+  ];
 
   /** Draw the boats, piles, the end of the slip and the school's landing stage as obstacles on a sheet from src/clearance-field.js. */
   function draw({ context, trace }) {
@@ -262,5 +302,18 @@ WeirPool.radnorMoorings = (() => {
     }
   }
 
-  return { PILES, SLIP, SCHOOL, cruisers, houseboats, outlines, draw };
+  return {
+    PILES,
+    SLIP,
+    SCHOOL,
+    SCHOOL_STAGE,
+    NEXT_DOOR,
+    CROSS_DEEP_STAGES,
+    bySchool,
+    outlineByStageWall,
+    cruisers,
+    houseboats,
+    outlines,
+    draw,
+  };
 })();

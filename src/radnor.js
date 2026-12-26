@@ -11,7 +11,10 @@ WeirPool.reachDesigns.radnor = (() => {
     planting,
     marinersEntrance,
     radnorCrossDeep,
+    radnorCrossDeepWaterside,
     radnorGardensBank,
+    radnorSchoolGrounds,
+    radnorVilla,
     strawberryValeBank,
   } = WeirPool;
   const { LEVELS } = world;
@@ -199,6 +202,7 @@ WeirPool.reachDesigns.radnor = (() => {
     area(CAR_SHOWROOM, "#85827b"),
     area(SHIPYARD, "#969187"),
     area(SWAN_ISLAND, "#969187"),
+    area(radnorSchoolGrounds.PLAYING_TERRACE, "#56694a"),
   ];
 
   /**
@@ -251,7 +255,9 @@ WeirPool.reachDesigns.radnor = (() => {
   /** Build the school's river wall. */
   const buildSchoolWall = () =>
     marinersEntrance.buildWalls(
-      SCHOOL_WALL.slice(1).map((point, i) => [SCHOOL_WALL[i], point, GROUND]),
+      radnorSchoolGrounds.openWallForSteps(
+        SCHOOL_WALL.slice(1).map((point, i) => [SCHOOL_WALL[i], point, GROUND]),
+      ),
       0x8f8a7b,
     );
 
@@ -362,9 +368,11 @@ WeirPool.reachDesigns.radnor = (() => {
 
   /** List the growth that spills over the school's river wall, Radnor Gardens' bank, and the south wall of the Young Mariners' entrance. */
   const listOvergrowth = () => [
-    ...schoolWallPlants(util.seededRandom(1735)),
+    ...schoolWallPlants(util.seededRandom(1735)).filter(
+      (plant) => !radnorSchoolGrounds.isKeptOpen(plant),
+    ),
     ...marinersEntrance.listOvergrowth(),
-    ...radnorGardensBank.listPlants(),
+    ...radnorGardensBank.listPlants().filter((plant) => !radnorVilla.isKeptOpen(plant)),
   ];
 
   /** Tell whether a point is well out on the Young Mariners' lake. */
@@ -496,6 +504,7 @@ WeirPool.reachDesigns.radnor = (() => {
       ...marinersEntrance.groundCuts,
       ...strawberryValeBank.radnorGroundCuts,
       ...radnorGardensBank.groundCuts,
+      radnorSchoolGrounds.STEPS_CUT,
       WeirPool.swanIslandYard.slip,
     ],
     keepClear: [
@@ -513,6 +522,7 @@ WeirPool.reachDesigns.radnor = (() => {
     describeCover,
     describeBuildings,
     listPlants,
+    isInTheWay: radnorSchoolGrounds.isKeptOpen,
     listOvergrowth,
     moorBoats: () => [
       ...WeirPool.cruisers.moor([
@@ -529,13 +539,14 @@ WeirPool.reachDesigns.radnor = (() => {
       marinersEntrance.build(),
       WeirPool.swanIslandYard.build(),
     ],
-    listAddedPlants: radnorCrossDeep.listPlants,
+    listAddedPlants: () => [...radnorCrossDeep.listPlants(), ...radnorVilla.listPlants()],
     listParts: () => [
       ...pierParts(),
       ...swanBridgeParts(),
       ...memorialParts(),
       ...benchParts(),
       ...radnorCrossDeep.listParts(),
+      ...radnorCrossDeepWaterside.listParts(),
     ],
   };
 })();

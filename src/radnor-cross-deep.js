@@ -38,6 +38,9 @@ WeirPool.radnorCrossDeep = (() => {
     { foot: [-694, -1521], top: [-700, -1531.5], back: [-711, -1537.5], rise: 0 },
   ];
 
+  /** Which stretches between those places are mown lawn, from an aerial photograph; the others are rough grass. */
+  const MOWN = [2, 3, 8, 9, 10, 11];
+
   /** The ground of the frontage within this reach, where nothing that is not planted by hand grows. */
   const BUILT_OVER = [
     [-770, -1369],
@@ -96,7 +99,7 @@ WeirPool.radnorCrossDeep = (() => {
     glass: 0x4b5a63,
     darkGlass: 0x333d44,
     paleGlass: 0x93aaaf,
-    conservatory: 0xa9c4c0,
+    conservatory: 0x86aeb4,
     blind: 0xb9bdb8,
     brownBrick: 0x7f5d4e,
     redBrick: 0x8f6150,
@@ -105,7 +108,7 @@ WeirPool.radnorCrossDeep = (() => {
     redTile: 0xc4694a,
     brownTile: 0x855c4c,
     darkTile: 0x6b5149,
-    greyTile: 0x8a928b,
+    greyTile: 0x7f8b7c,
     lead: 0x5c6163,
     lawn: 0xb6cf6c,
     rough: 0xa6b266,
@@ -122,6 +125,7 @@ WeirPool.radnorCrossDeep = (() => {
   function addTo(kit) {
     const { surfaces, createFrame, createWall, wallsOf, addPanel, addMass, addBar } = kit;
     const { addPatch, addSlopedRoof, addChimney, archOf, clad, cladStrip } = kit;
+    const { addBarredWindow: addWindow } = kit;
     const { brick, render, roof, plain, foliage } = surfaces;
 
     /** Frame a house that stands at the top of its garden by the two ends of its front, upstream first. */
@@ -133,40 +137,6 @@ WeirPool.radnorCrossDeep = (() => {
     /** Raise walls from under the garden to their eaves, with a flat top. */
     const addWalls = (frame, rect, eaves, surface, color, top = color) =>
       addMass(frame, rect, [-TERRACE - 0.2, eaves], surface, color, top);
-
-    /**
-     * Fix a framed window to a wall.
-     * @param {object} wall From createWall.
-     * @param {number[]} place Its left edge, foot, width and height in metres.
-     * @param {number[]} panes How many across and up.
-     * @param {{frame: number, glass: number, edge: number}} [look] Colours, and the width of the frame about the glass.
-     */
-    function addWindow(
-      wall,
-      [from, foot, width, height],
-      [across, up],
-      { frame = PAINT.white, glass = PAINT.glass, edge = 0.1 } = {},
-    ) {
-      addPatch(
-        wall,
-        [from - edge, foot - edge, width + edge * 2, height + edge * 2],
-        plain,
-        frame,
-        0.06,
-      );
-      addPatch(wall, [from, foot, width, height], plain, glass, 0.11);
-      const bar = 0.07;
-      for (let i = 1; i < across; i++)
-        addPatch(
-          wall,
-          [from + (width * i) / across - bar / 2, foot, bar, height],
-          plain,
-          frame,
-          0.16,
-        );
-      for (let i = 1; i < up; i++)
-        addPatch(wall, [from, foot + (height * i) / up - bar / 2, width, bar], plain, frame, 0.16);
-    }
 
     /** Fix a window or doorway with a round head to a wall, by its middle, foot, width and height. */
     function addArch(wall, [middle, foot, width, height], frame, glass) {
@@ -456,6 +426,12 @@ WeirPool.radnorCrossDeep = (() => {
         top: 0xc6d6d2,
       });
       addWindow(front, [9.6, 0.2, 3.4, 2.1], [4, 1]);
+      addChimney(frame, [8.2, 9.3, 6, 7.1], [6, 10.4], {
+        pots: 2,
+        color: PAINT.white,
+        potColor: PAINT.redTile,
+        surface: render,
+      });
       const wall = createWall(frame, [-1, -9], [7, -9]);
       addBar(wall, [0, wall.length], [-TERRACE, 0], [-0.25, 0], PAINT.concrete, render);
     }
@@ -817,7 +793,7 @@ WeirPool.radnorCrossDeep = (() => {
         [back[0], GROUND - 0.1, back[1]],
       ]);
       rows.slice(1).forEach((row, i) => {
-        const color = i > 7 ? PAINT.lawn : PAINT.rough;
+        const color = MOWN.includes(i) ? PAINT.lawn : PAINT.rough;
         row.slice(1).forEach((corner, j) => {
           const quad = [rows[i][j], row[j], corner, rows[i][j + 1]].map((point) => point.slice());
           for (const [a, b, c] of [
@@ -945,6 +921,8 @@ WeirPool.radnorCrossDeep = (() => {
       sallow: [0.165, 0.6, 0.45],
       leaf: [0.24, 0.4, 0.31],
       olive: [0.2, 0.32, 0.29],
+      copper: [0.985, 0.24, 0.15],
+      russet: [0.13, 0.36, 0.25],
     };
     return [
       ["poplar", -741.5, -1418.6, 12.2, 11, HOUSE_LEVEL - 0.5, TINT.cypress],
@@ -952,7 +930,9 @@ WeirPool.radnorCrossDeep = (() => {
       ["poplar", -735.6, -1447.3, 9.4, 7.5, HOUSE_LEVEL - 0.5, TINT.cypress],
       ["ash", -743, -1447, 12, 6.5, HOUSE_LEVEL, TINT.leaf],
       ["pine", -753.5, -1431, 13.5, 7, GROUND, TINT.evergreen],
-      ["oak", -727.4, -1491.8, 22, 25, HOUSE_LEVEL, TINT.leaf],
+      ["oak", -727.4, -1491.8, 22, 25, HOUSE_LEVEL, TINT.copper],
+      ["oak", -738.5, -1424.6, 6, 8, HOUSE_LEVEL - 0.7, TINT.russet],
+      ["ash", -748.5, -1384.5, 5.5, 5, GROUND + 0.8, TINT.leaf],
       ["willow", -720.8, -1423.4, 5.4, 6, GROUND - 0.6, TINT.sallow],
       ["ash", -723, -1450.5, 4.8, 4.2, GROUND + 0.6, TINT.olive],
       ["ash", -711.5, -1472.5, 4.4, 3.4, GROUND + 0.6, TINT.evergreen],

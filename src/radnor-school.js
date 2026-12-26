@@ -1,7 +1,7 @@
 /*
  * Radnor House School at Pope's Villa, the landmark of the reach: a brick chapel with an apse, a half-timbered house with a veranda, a
  * brick block by the river with a taller range behind it, and the timbered clock tower that stands over them all. What shows from the
- * river is after two photographs from there. Its footprint is from OpenStreetMap, the heights are scaled from the photographs, and
+ * river is after two photographs from there, and what shows from above is after the slideshow photograph on radnor-twickenham.org. Its footprint is from OpenStreetMap, the heights are scaled from the photographs, and
  * the sides away from the river are made up.
  */
 
@@ -42,11 +42,9 @@ WeirPool.addRadnorSchool = (kit, { archOf, addTaper, wallsRound, cladStrip, addP
     screen: 0xa5c6cb,
     gold: 0xd0a83c,
     greyRoof: 0x7f878d,
-    pile: 0xcdc3a4,
-    plank: 0x7d7262,
   };
   /** Metres across run downstream along the front of the house from its upstream corner, and metres back run away from the river. */
-  const { origin, along, RIVER_STAGE } = WeirPool.radnorMoorings.SCHOOL;
+  const { origin, along } = WeirPool.radnorMoorings.SCHOOL;
   const frame = createFrame(origin, along);
 
   /** Find the number some share of the way between two others. */
@@ -340,7 +338,8 @@ WeirPool.addRadnorSchool = (kit, { archOf, addTaper, wallsRound, cladStrip, addP
     wallsRound(frame, corners)
       .slice(0, -1)
       .forEach((wall, i) => {
-        cladStrip(wall, [-1, 3.3], surfaces.render, COLOR.stone);
+        cladStrip(wall, [-1, 0.75], surfaces.brick, COLOR.chapelBrick);
+        cladStrip(wall, [0.75, 3.3], surfaces.render, COLOR.stone);
         cladStrip(wall, [3.3, top], surfaces.brick, COLOR.chapelBrick);
         for (const [low, high] of [
           [7.15, 7.5],
@@ -413,28 +412,52 @@ WeirPool.addRadnorSchool = (kit, { archOf, addTaper, wallsRound, cladStrip, addP
     }
   }
 
+  /**
+   * Build the brick block at the upstream end, after an aerial photograph: three floors of paired windows under a steep roof with a
+   * dormer, and a slim turret that stands forward of it, which is on the map.
+   */
+  function addTurretBlock() {
+    const rect = [-15.8, -7.8, 6.4, 14.6];
+    const [eaves, turretTop] = [10.6, 14.6];
+    addMass(frame, rect, [0, eaves], surfaces.brick, COLOR.brick);
+    addSlopedRoof(frame, rect, { eaves, crown: 13.6, inset: 1.9, color: COLOR.tile });
+    const { front, left } = wallsOf(frame, rect);
+    for (const wall of [front, left])
+      for (const y of [4, 7.2, eaves - 0.2])
+        addBar(wall, [0, wall.length], [y - 0.1, y + 0.1], [0, 0.1], COLOR.stone);
+    for (const y of [1.7, 4.8, 8]) {
+      for (const s of [0.7, 2.4]) addWindow(front, [s, y, 1.1, 1.8], [2, 3]);
+      for (const s of [1, 3.6, 6.2]) addWindow(left, [s, y, 1.1, 1.8], [2, 3]);
+    }
+    const dormer = [-14.6, -12.8, 6.7, 9.5];
+    addMass(frame, dormer, [eaves, 12.7], surfaces.plain, COLOR.white, COLOR.tile);
+    addWindow(wallsOf(frame, dormer).front, [0.25, eaves + 0.4, 1.3, 1.5], [2, 2]);
+    const turret = [-11.8, -9.3, 5.5, 8];
+    addMass(frame, turret, [0, turretTop], surfaces.brick, COLOR.brick);
+    const { front: face, ...sides } = wallsOf(frame, turret);
+    for (const wall of [face, sides.left, sides.right]) {
+      addBar(wall, [-0.1, wall.length + 0.1], [13.1, 13.3], [0, 0.12], COLOR.stone);
+      addBar(
+        wall,
+        [-0.1, wall.length + 0.1],
+        [turretTop, turretTop + 0.2],
+        [-0.3, 0.12],
+        COLOR.stone,
+      );
+    }
+    addWindow(face, [0.7, 10.6, 1.1, 1.5], [2, 2]);
+    addWindow(face, [0.7, 6.4, 1.1, 2.6], [2, 4]);
+    addWindow(face, [0.65, 1.15, 1.2, 2.7], [2, 4]);
+  }
+
   /** Build the brick ranges behind the chapel, which hardly show from the river, with their big chimneys. */
   function addSouthRanges() {
     const range = [-7.8, 0.2, 6.4, 14.7];
     addMass(frame, range, [0, 8.8], surfaces.brick, COLOR.chapelBrick);
     addSlopedRoof(frame, range, { eaves: 8.8, crown: 11.6, inset: 3, color: COLOR.tile });
-    addGabledRange(frame, {
-      from: -15.8,
-      width: 8,
-      front: 6.4,
-      depth: 14.6,
-      eaves: 6.4,
-      ridge: 10,
-      surface: surfaces.brick,
-      color: COLOR.chapelBrick,
-      roof: COLOR.tile,
-    });
-    const { front, left } = wallsOf(frame, [-15.8, -7.8, 6.4, 14.6]);
-    for (const wall of [front, left])
-      for (const share of [0.28, 0.72])
-        for (const y of [1, 4]) addWindow(wall, [wall.length * share - 0.8, y, 1.6, 1.7], [2, 2]);
+    addTurretBlock();
     addChimney([-5.4, 11], [3.6, 1], [9, 15], 5);
-    addChimney([-12, 11.5], [1.4, 0.9], [7, 12.4], 3);
+    addChimney([-14.9, 12.5], [0.9, 1.6], [9.5, 14.6], 3);
   }
 
   /** Raise a dormer with a black-edged tiled gable from the roof of the house. */
@@ -814,19 +837,15 @@ WeirPool.addRadnorSchool = (kit, { archOf, addTaper, wallsRound, cladStrip, addP
     );
   }
 
-  /** Stand two pale piles at the river wall with a small landing stage between them. */
-  function addLandingStage() {
-    const [from, to, far, near] = RIVER_STAGE;
-    const water = -WeirPool.world.LEVELS.ground;
-    addMass(frame, [from, to, far, near], [water + 0.2, water + 0.42], surfaces.plain, COLOR.plank);
-    for (const u of [from, to])
-      addMass(
-        frame,
-        [u - 0.17, u + 0.17, far - 0.34, far],
-        [water - 1.5, 2.2],
-        surfaces.plain,
-        COLOR.pile,
-      );
+  /** Build the low flat-topped brick range that joins the summerhouse to the school, and the cream wall behind it. */
+  function addGardenRoom() {
+    const rect = [44.4, 51.4, -8.2, -2.4];
+    addMass(frame, rect, [-0.3, 2.9], surfaces.brick, COLOR.chapelBrick, COLOR.greyRoof);
+    const { front } = wallsOf(frame, rect);
+    addBar(front, [0, front.length], [2.75, 2.95], [-0.1, 0.12], COLOR.stone);
+    addWindow(front, [1.2, 0.9, 1.5, 1.4], [3, 2]);
+    addWindow(front, [3.7, 0.05, 1, 2.1], [2, 3]);
+    addMass(frame, [43.6, 57, 0.6, 1], [-0.3, 3.1], surfaces.render, 0xe0d3a6);
   }
 
   /** Pave the ground before the school. */
@@ -852,6 +871,6 @@ WeirPool.addRadnorSchool = (kit, { archOf, addTaper, wallsRound, cladStrip, addP
   addTower([9.6, 9.2]);
   addRiverBlock();
   addForecourt();
+  addGardenRoom();
   addSummerhouse([52.5, -8.6]);
-  addLandingStage();
 };
