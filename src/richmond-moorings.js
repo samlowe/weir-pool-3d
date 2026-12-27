@@ -1,11 +1,11 @@
 /*
  * What floats along the Surrey bank from the Richmond Canoe Club to Richmond Bridge: the pontoons, the cruisers moored off the towpath,
- * the passenger boat and barge at the landing stage and the hire skiffs from there towards the bridge. The pontoons are after OpenStreetMap, but for the
+ * the boats on buoys across from them, the passenger boat and barge at the landing stage and the hire skiffs from there towards the bridge. The pontoons are after OpenStreetMap, but for the
  * canoe club's own, the skiffs and the line of the cruisers, which are after photographs. src/richmond-boathouses.js draws all but the cruisers.
  * This is loaded before the world is built, so that they can stand in the way of others.
  */
 WeirPool.richmondMoorings = (() => {
-  const { besideLine, outlineOf, CRUISER_HALF_BEAM } = WeirPool.moorings;
+  const { walk, besideLine, outlineOf, outlinesOf } = WeirPool.moorings;
 
   /**
    * Floating pontoons, each by the line along its middle and half its width. The landing stage is drawn 4.2 m out from where
@@ -62,25 +62,54 @@ WeirPool.richmondMoorings = (() => {
     ...besideLine(edge, along, -out, length),
     style,
   });
-  /** Cruisers as close as they lie in a line: metres along an edge to each stern, its length and its style, a blue canopy for most. */
+  /** The line of buoys off the Middlesex bank, going downstream. */
+  const buoyLine = [
+    [1096, -2696],
+    [1076, -2748],
+    [1056, -2797],
+    [1034, -2840],
+  ];
+  /**
+   * Cruisers in a loose line off the Surrey bank, no two neighbours alike: metres along an edge to each stern, its length and its style.
+   * Those on the buoys follow, by metres along their line.
+   */
   const boats = [
     ...[
-      [19, 7.6, 1],
-      [28, 7, 2],
-      [36.5, 8.2, 1],
-      [46, 6.8, 2],
-      [54.5, 7.8, 1],
-      [64, 8.4, 2],
-      [74, 7.2, 1],
-      [83, 8, 0],
-      [95, 9.2, 2],
-      [112, 8.6, 1],
+      [17, 6.2, 0],
+      [27, 8.8, 2],
+      [41, 5.4, 4],
+      [50, 10.5, 1],
+      [66, 6.6, 3],
+      [83, 7.4, 4],
+      [95, 9.4, 2],
+      [113, 5.8, 0],
     ].map((boat) => offBank(towpathEdge, boat, 3.8)),
     ...[
-      [8, 8, 1],
-      [30, 9.6, 2],
+      [8, 8.2, 1],
+      [31, 6, 0],
     ].map((boat) => offBank(gardensEdge, boat, 4.2)),
+    ...[
+      [30, 7.2, 1],
+      [50, 8.6, 2],
+      [86, 6.4, 3],
+      [122, 9, 0],
+    ].map(([along, length, style]) => ({ ...besideLine(buoyLine, along, 0, length), style })),
   ];
+
+  /** The narrowboat, workboat and big motor cruiser among those on the buoys, as src/houseboats.js builds them. */
+  const houseboats = [
+    [2, 11, "narrowboat", 0x23262a, 0xcdbf94],
+    [68, 7.5, "workboat", 0x2a4f9c, 0xe8e6df],
+    [100, 12, "flybridge", 0xf0efe9, 0x2c3e66],
+  ].map(([along, length, kind, color, roof]) => ({
+    ...besideLine(buoyLine, along, 0, length),
+    kind,
+    color,
+    roof,
+  }));
+
+  /** The buoy that each boat of that line lies to, a little upstream of it. */
+  const buoys = [0, 27.5, 47, 66, 83.5, 98, 119.5].map((along) => walk(buoyLine, along));
 
   /** Lay a craft alongside a pontoon, by metres along it to its middle, and out from its line, which is negative into the river. */
   function alongside({ line }, along, out, length) {
@@ -93,6 +122,8 @@ WeirPool.richmondMoorings = (() => {
    */
   const platform = { from: 12, to: 22, river: -1.6, bank: 4.6 };
   const lowerGangway = 68;
+  /** Metres along the landing stage from which it is a timber pier on piles. */
+  const pierFrom = 54;
 
   /** The barge with a wheelhouse and a canvas tent that lies below the passenger boat. */
   const barges = [{ ...alongside(stages.landing, 64.5, -4.4, 15), half: 2.2 }];
@@ -125,6 +156,15 @@ WeirPool.richmondMoorings = (() => {
       3.2,
       [0, 7.5, 16],
     ),
+    /* Lying two deep against the quay by the bridge. */
+    ...string(
+      [
+        [973, -3030],
+        [950, -3060],
+      ],
+      1.1,
+      [1, 6.5, 12, 22],
+    ),
   ];
 
   /** A pontoon's outline, given its two ends and half its width. */
@@ -142,7 +182,7 @@ WeirPool.richmondMoorings = (() => {
   function draw({ context, trace }) {
     context.fillStyle = "#000";
     for (const outline of [
-      ...boats.map((boat) => outlineOf(boat, boat.length * CRUISER_HALF_BEAM)),
+      ...outlinesOf(boats, houseboats),
       ...[...launches, ...barges, ...skiffs].map((craft) => outlineOf(craft, craft.half)),
       ...Object.values(stages).map(stageOutline),
     ]) {
@@ -151,5 +191,17 @@ WeirPool.richmondMoorings = (() => {
     }
   }
 
-  return { boats, launches, barges, skiffs, stages, platform, lowerGangway, draw };
+  return {
+    boats,
+    houseboats,
+    buoys,
+    launches,
+    barges,
+    skiffs,
+    stages,
+    platform,
+    lowerGangway,
+    pierFrom,
+    draw,
+  };
 })();

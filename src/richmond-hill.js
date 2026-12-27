@@ -226,6 +226,7 @@ WeirPool.richmondHill = (() => {
     477916340: STYLES.modern,
     477916343: { ...STYLES.mansions, wall: 0xb59678 },
     223966959: STYLES.mansions,
+    91030845: { ...STYLES.modern, levels: 4, wall: 0xaaa59a, banded: true },
   };
   const PETERSHAM_HOTEL_ID = "477667804";
   const ROSE_OF_YORK_ID = "477667803";

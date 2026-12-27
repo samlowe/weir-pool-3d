@@ -80,6 +80,9 @@ WeirPool.richmondBoathouses = (() => {
     pileTimber: 0x6e604c,
     pileBlack: 0x26282a,
     pileWhite: 0xe8e6df,
+    pierBoards: 0x8a7a62,
+    pierTimber: 0x4a4034,
+    buoy: 0xe8641e,
   };
 
   /** Faces waiting to be made into parts, by colour. */
@@ -1420,21 +1423,74 @@ WeirPool.richmondBoathouses = (() => {
     );
   }
 
+  /** Height of the timber pier's deck above the river. */
+  const PIER_DECK = 1.3;
+
+  /** Build the timber pier: a boarded deck on dark piles, railed with white-capped posts, its taller ones along the river. */
+  function addTimberPier(line, halfWidth, from) {
+    const front = frontBetween(line[0], line[1], TIDAL);
+    const to = front.length;
+    addBlock(
+      front,
+      [from, to],
+      [PIER_DECK - 0.25, PIER_DECK],
+      [-halfWidth, halfWidth],
+      PAINT.pierTimber,
+      PAINT.pierBoards,
+    );
+    for (const v of [-halfWidth + 0.15, halfWidth - 0.15])
+      addBlock(front, [from, to], [0.35, 0.55], [v - 0.08, v + 0.08], PAINT.pierTimber);
+    const bays = Math.round((to - from) / 2.6);
+    for (let i = 0; i <= bays; i++) {
+      const u = from + 0.15 + ((to - from - 0.3) * i) / bays;
+      for (const side of [-1, 1]) {
+        const v = side * (halfWidth - 0.1);
+        const height = side > 0 && i % 2 === 0 ? PIER_DECK + 2 : PIER_DECK + 1.1;
+        addBlock(front, [u - 0.11, u + 0.11], [-2, height], [v - 0.11, v + 0.11], PAINT.pierTimber);
+        addBlock(
+          front,
+          [u - 0.13, u + 0.13],
+          [height, height + 0.2],
+          [v - 0.13, v + 0.13],
+          PAINT.pileWhite,
+        );
+      }
+    }
+    for (const v of [-halfWidth + 0.1, halfWidth - 0.1])
+      addRailing(front, [from, to], PIER_DECK, v, PAINT.pierTimber, 2.6);
+  }
+
+  /** Sling a gangway from the pier to the bank, and another down to the pontoon beside it. */
+  function addPierGangways(line, from, landing) {
+    const front = frontBetween(line[0], line[1], TIDAL);
+    for (const [start, end] of [
+      [front.at(landing, PIER_DECK + 0.05, -1.7), front.at(landing, GROUND + 0.08, -5.5)],
+      [front.at(from, PIER_DECK + 0.05, 0), front.at(from - 3, DECK + 0.08, 0)],
+    ])
+      parts.push(...util.gangwayParts(start, end, { width: 1.2, railColor: 0x8d9290 }));
+  }
+
+  /** Float an orange mooring buoy at a map point. */
+  function addBuoy([x, z]) {
+    parts.push({
+      geometry: new THREE.SphereGeometry(0.42, 10, 8).translate(x, TIDAL + 0.22, z),
+      color: PAINT.buoy,
+    });
+  }
+
   /** Build the landing stage with its rails, ticket office, gangways and mooring piles, and the boat pier with its own. */
   function addPublicStages() {
     const { landing, hire } = moorings.stages;
-    addStage(landing);
+    const { pierFrom, lowerGangway } = moorings;
+    const whole = util.frameBetween(...landing.line);
+    const [endX, , endZ] = whole.at(0, 0, pierFrom);
+    const pontoon = { line: [landing.line[0], [endX, endZ]], halfWidth: landing.halfWidth };
+    addStage(pontoon);
     addStage(hire);
-    const front = frontBetween(landing.line[1], landing.line[0], TIDAL);
-    const lower = front.length - moorings.lowerGangway;
-    parts.push(
-      ...pontoons.gangwayToBank(flat(front.at(lower, 0, 1.7)), flat(front.at(lower, 0, 5.5))),
-    );
-    for (const span of [
-      [1, lower - 1],
-      [lower + 1, front.length - 1],
-    ])
-      addRailing(front, span, DECK, 1.75, PAINT.iron, 2.4);
+    const front = frontBetween(pontoon.line[1], pontoon.line[0], TIDAL);
+    addRailing(front, [0.5, front.length - 1], DECK, 1.75, PAINT.iron, 2.4);
+    addTimberPier(landing.line, landing.halfWidth, pierFrom);
+    addPierGangways(landing.line, pierFrom, lowerGangway);
     addTicketOffice(landing.line);
     addPlatformGangway(landing.line);
     const downstream = frontBetween(landing.line[0], landing.line[1], TIDAL);
@@ -1443,8 +1499,6 @@ WeirPool.richmondBoathouses = (() => {
       [26, true],
       [30, false],
       [50, false],
-      [55, true],
-      [74, true],
     ]) {
       const [x, , z] = downstream.at(along, 0, landing.halfWidth + 0.2);
       addMooringPile(x, z, isBanded ? 5 : 4, isBanded);
@@ -1522,6 +1576,7 @@ WeirPool.richmondBoathouses = (() => {
     moorings.launches.forEach(addLaunch);
     moorings.barges.forEach(addBarge);
     moorings.skiffs.forEach(addSkiff);
+    moorings.buoys.forEach(addBuoy);
     return [...takeFaces(), ...parts];
   }
 

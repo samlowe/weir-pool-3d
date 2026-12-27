@@ -445,6 +445,24 @@ WeirPool.reachDesigns.richmond = (() => {
     });
   }
 
+  /** Face the quay below the walk by the bridge with a timber waling, upright fenders and iron mooring rings. */
+  function quayParts() {
+    const [timber, iron] = [0x4f4436, 0x2a2c2e];
+    const line = between(-0.15, -2975, -3044);
+    return line.slice(1).flatMap((end, i) => {
+      const frame = util.frameBetween(line[i], end);
+      const box = (width, height, depth, y, along, color) => ({
+        geometry: util.framedBox(frame, width, height, depth, 0, y, along),
+        color,
+      });
+      return [
+        box(0.2, 0.22, frame.length, 1.25, frame.length / 2, timber),
+        box(0.3, 2.3, 0.26, 0.9, 0, timber),
+        box(0.34, 0.3, 0.08, 1.75, frame.length / 2, iron),
+      ];
+    });
+  }
+
   /** Build the low pale wall behind the towpath, with its coping. */
   function gardenWallParts() {
     const courses = [
@@ -462,7 +480,7 @@ WeirPool.reachDesigns.richmond = (() => {
 
   /**
    * The town near the bridge, whose buildings are of brick under slate: where it lies along z, the Surrey line that its storeys
-   * step up from going inland, and the roof tint that turns the red tiles grey.
+   * step up from going inland, and tints that turn the red tiles to greys and browns.
    */
   const BRICK_TOWN = {
     from: -2760,
@@ -472,7 +490,15 @@ WeirPool.reachDesigns.richmond = (() => {
       [1062, -2925],
     ],
     slate: [0.42, 0.55, 0.66],
+    roofs: [
+      [0.42, 0.55, 0.66],
+      [0.3, 0.4, 0.5],
+      [0.55, 0.66, 0.74],
+      [0.8, 0.72, 0.68],
+    ],
   };
+  /** The Surrey buildings dressed in brick, for their chimneys and gables. */
+  let hillside = [];
 
   /** Give a building near the bridge its brick walls and slate roof, taller the further it stands up the Surrey hillside. */
   function dressInBrick(building) {
@@ -481,9 +507,11 @@ WeirPool.reachDesigns.richmond = (() => {
     const walls = { ...building, isOld: true, isRendered: false, hasBalconies: false };
     if (!isSurrey(x, z)) return { ...walls, builtLevels: 3, roofTint: BRICK_TOWN.slate };
     const inland = util.distanceToPolyline(x, z, BRICK_TOWN.foot);
-    const builtLevels = inland < 60 ? 2 : 3;
-    const isRendered = Number(building.id) % 4 === 0;
-    return { ...walls, isRendered, builtLevels, roofTint: BRICK_TOWN.slate };
+    const number = Number(building.id);
+    const builtLevels = 2 + (number % 3 === 0 ? 0 : 1) + (inland > 60 && number % 2 === 0 ? 1 : 0);
+    const isRendered = number % 5 === 0;
+    const roofTint = BRICK_TOWN.roofs[number % BRICK_TOWN.roofs.length];
+    return { ...walls, isRendered, builtLevels, roofTint };
   }
 
   /**
@@ -522,10 +550,59 @@ WeirPool.reachDesigns.richmond = (() => {
       .filter(({ upstreamBy }) => upstreamBy < -BEYOND_BRIDGE.from)
       .sort((a, b) => a.away - b.away)
       .slice(0, BEYOND_BRIDGE.most);
-    return [
+    const dressed = [
       ...standing.filter(({ upstreamBy }) => upstreamBy >= -BEYOND_BRIDGE.from),
       ...beyond,
     ].map(({ building }) => dressInBrick(building));
+    hillside = dressed.filter((building) => {
+      const [x, z] = util.toPoints(building.points)[0];
+      return building.isOld && isSurrey(x, z);
+    });
+    return dressed;
+  }
+
+  /** Build a gable standing on a wall's top: a brick triangle, its ridge running back into the roof. */
+  function gableGeometry(frame, width, rise, y, along) {
+    const shape = new THREE.Shape(
+      [
+        [-width / 2, 0],
+        [width / 2, 0],
+        [0, rise],
+      ].map(([u, v]) => new THREE.Vector2(u, v)),
+    );
+    const [x, , z] = frame.at(0, 0, along);
+    return new THREE.ExtrudeGeometry(shape, { depth: 2.6, bevelEnabled: false })
+      .translate(0, 0, -1.3)
+      .rotateY(frame.angle + Math.PI / 2)
+      .translate(x, y, z);
+  }
+
+  /** Break up the long roof lines up the hillside with tall chimney stacks and, on every other building, gables. */
+  function skylineParts() {
+    const [brick, stack, pot] = [0x8d5a43, 0x7d5646, 0xb8704c];
+    return hillside.flatMap((building) => {
+      const points = util.toPoints(building.points);
+      const walls = points.map((from, i) =>
+        util.frameBetween(from, points[(i + 1) % points.length]),
+      );
+      const frame = walls.reduce((longest, wall) =>
+        wall.length > longest.length ? wall : longest,
+      );
+      if (frame.length < 5) return [];
+      const eaves = ground + building.builtLevels * 2.9;
+      const parts = [0.8, frame.length - 0.8].flatMap((along) => [
+        { geometry: util.framedBox(frame, 0.7, 2.4, 1.3, 0, eaves + 0.9, along), color: stack },
+        { geometry: util.framedBox(frame, 0.3, 0.4, 0.9, 0, eaves + 2.3, along), color: pot },
+      ]);
+      if (Number(building.id) % 2) return parts;
+      const count = Math.max(1, Math.floor(frame.length / 9));
+      for (let i = 0; i < count; i++) {
+        const along = ((i + 0.5) * frame.length) / count;
+        const geometry = gableGeometry(frame, 4.5, 2.4, eaves - 0.1, along);
+        parts.push({ geometry: geometry.toNonIndexed(), color: brick });
+      }
+      return parts;
+    });
   }
 
   const moorings = WeirPool.richmondMoorings;
@@ -569,7 +646,12 @@ WeirPool.reachDesigns.richmond = (() => {
       ...clear([...matureTrees(), ...embankmentWeeds(), ...towpathBushes(), ...wallGreenery()]),
       ...(WeirPool.richmondHill?.listPlants() ?? []),
     ],
-    moorBoats: moorings && (() => WeirPool.cruisers.moor(moorings.boats)),
+    moorBoats:
+      moorings &&
+      (() => [
+        ...WeirPool.cruisers.moor(moorings.boats),
+        WeirPool.houseboats.moor(moorings.houseboats),
+      ]),
     *buildLandmarks() {
       for (const module of [
         WeirPool.richmondHill,
@@ -585,6 +667,8 @@ WeirPool.reachDesigns.richmond = (() => {
       ...gardenWallParts(),
       ...brickWallParts(),
       ...towpathRailingParts(),
+      ...skylineParts(),
+      ...quayParts(),
     ],
   };
 })();
