@@ -221,7 +221,16 @@ WeirPool.riversideMoorings = (() => {
   const gardens = [[679, -3143], [646, -3164], [607, -3198], [598, -3204], [505, -3250]];
   for (const [along, length, style] of [[7, 11, 1], [39, 8, 3], [63, 10, 0], [118, 12, 2], [149, 9, 4]])
     boats.push({ ...besideLine(gardens, along, 6, length), style });
-  const [rail, road] = WeirPool.richmondCrossings.all;
+  const [rail, road, lock] = WeirPool.richmondCrossings.all;
+  // Covered cruisers off Ranelagh Drive and the launches alongside the lock island.
+  const alongside = WeirPool.richmondCrossings.landing.s - 3.1;
+  for (const [s, t, length, style] of [
+    [-35, 193, 6, 0],
+    [-27, 161, 8, 1],
+    [alongside, 12, 9, 2],
+    [alongside, 25, 6.4, 1],
+  ])
+    boats.push({ ...besideLine([lock.point(s, t), lock.point(s, t + length)], 0, 0, length), style });
   const houseboats = [
     { ...besideLine([rail.point(-32, 28), rail.point(-32, 8)], 1, 0, 14),
       kind: "workboat", color: 0x242b39, roof: 0xe7dfcc },

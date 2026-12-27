@@ -590,6 +590,10 @@ WeirPool.createWater = (renderer, sky) => {
   Object.assign(uniforms, sky.uniforms, streamUniforms, field.uniforms, {
     ripples: { value: rippleTexture },
     froth: { value: foamTexture },
+    richmondLockCentre: {
+      value: new THREE.Vector2(...(WeirPool.reaches.find("richmond-riverside")
+        ? WeirPool.richmondCrossings.lock.centre : [10000, 10000])),
+    },
     turbulenceMap: { value: turbulenceTexture },
     wakeMap: { value: null },
     reflectionMap: { value: reflection.target.texture },
@@ -641,6 +645,7 @@ WeirPool.createWater = (renderer, sky) => {
         uniform vec3 sunGlint, waterLight;
         uniform sampler2D ripples, froth, turbulenceMap, wakeMap, reflectionMap;
         uniform vec4 weirArea, wakeArea, boat;
+        uniform vec2 richmondLockCentre;
         uniform mat4 reflectionMatrix;
         varying vec3 vWorld;
         #include <common>
@@ -708,6 +713,22 @@ WeirPool.createWater = (renderer, sky) => {
             whiteWater = min(rough.r * 1.12 * weirVigour, 1.0);
             chop = 1.0 + (rough.g - 1.0) * weirVigour + length(stream) * ${riverFlow.CHOP_PER_SPEED.toFixed(2)};
             flow = rough.ba * weirVigour + stream;
+            // The raised Richmond sluices leave three flowing spans. Disturb only their downstream surface.
+            vec2 deltaLock = p - richmondLockCentre;
+            if (dot(deltaLock, deltaLock) < 3600.0 && streamScale > 0.0) {
+              vec2 axis = vec2(0.707107, -0.707107);
+              float across = dot(deltaLock, axis);
+              float below = -dot(deltaLock, vec2(0.707107));
+              float span = abs(mod(across + 11.5, 23.0) - 11.5);
+              float boil = smoothstep(2.0, 6.0, below) * (1.0 - smoothstep(8.0, 40.0, below))
+                * (1.0 - smoothstep(32.0, 35.0, abs(across)));
+              float curl = noise(vec2(across * 0.32, below * 0.23 - time * 0.35));
+              float churn = boil * min(1.0, sqrt(streamScale)) * (0.35 + curl)
+                * (0.55 + 0.45 * smoothstep(4.0, 10.0, span));
+              whiteWater = max(whiteWater, min(0.78, churn));
+              chop += churn * 1.6;
+              flow += churn * (axis * (curl - 0.5) - vec2(0.62));
+            }
             #ifdef BANKS
               if (mapUv.x < 1.0 && mapUv.y < 1.0) {
                 shallows = place.g;

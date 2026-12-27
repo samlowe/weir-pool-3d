@@ -19,6 +19,15 @@ WeirPool.richmondCrossings = (() => {
   const lock = crossing("lock", [197, -3582], 6, [-52, -34.5, -11.5, 11.5, 34.5, 54], 1);
   const all = [rail, road, lock];
   const walls = [39, 50.9];
+  /** Both leaves share one closed mitre upstream of the hinge line. */
+  function gatePair(t) {
+    const mitre = lock.point((walls[0] + walls[1]) / 2, t + 1.05);
+    return [walls[0] + 2, walls[1] - 2].map(s => ({ hinge: lock.point(s, t), mitre }));
+  }
+  const gates = [...gatePair(-38.1), ...gatePair(38.1)];
+  // Footprints along the footbridge (s) and upstream of it (from, to).
+  const landing = { s: 35.9, width: 2.2, from: 8, to: 44 };
+  const slip = { s: -43.25, width: 17.5, from: -6, to: 19 };
   const piles = [46, 54, 62, 70, 78, 86, 94];
 
   /** Trace solid parts at water level, leaving the raised central sluices open to passing traffic. */
@@ -35,10 +44,14 @@ WeirPool.richmondCrossings = (() => {
       for (const s of [supports[0], supports.at(-1)])
         bar(point(s - Math.sign(s)), point(Math.sign(s) * 72), width);
     }
+    for (const { s, width, from, to } of [landing, slip])
+      bar(lock.point(s, from), lock.point(s, to), width);
+    bar(lock.point(-53.2, 14.5), lock.point(-67, 14.5), 2.2);
     for (const s of walls) bar(lock.point(s, -44), lock.point(s, 44), 4);
-    for (const t of [-38.1, 38.1]) bar(lock.point(walls[0], t), lock.point(walls[1], t), 1);
+    // Allow for metre-wide clearance cells at the join between leaves.
+    for (const { hinge, mitre } of gates) bar(hinge, mitre, 1.6);
     for (const t of piles) bar(lock.point(51, t), lock.point(56, t), 0.9);
   }
 
-  return { all, lock, walls, piles, draw };
+  return { all, lock, walls, gates, piles, landing, slip, draw };
 })();
