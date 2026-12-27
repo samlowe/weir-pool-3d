@@ -19,6 +19,7 @@
  *   groundCuts        Outlines to cut out of the painted ground, where something lower is built.
  *   extraGround       Rectangles whose ground is painted although far from water, if any.
  *   describeCover     Lists shapes to paint over the grass, from src/ground.js, such as lawns and courts.
+ *   describePaving    If given, lists shapes to paint over the mapped paths too, such as a stretch surfaced differently.
  *   describeBuildings Turns the map's list of buildings into the one to build.
  *   listPlants        Lists plants placed by hand.
  *   listOvergrowth    Lists more of them, whose looks are drawn apart so that they leave those of all else as they are.
@@ -146,9 +147,12 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
     return {
       patches: ground.grassPatches(bounds, Math.round(size / PATCH_AREA), random),
       cover: [...woods.map((wood) => area(wood, "#56603a")), ...design.describeCover(ground)],
-      paths: pathsOnlyHere().map(({ points, road }) =>
-        line(toPoints(points), road ? "#74736f" : "#b9ac90", road ? 5.5 : 2.4),
-      ),
+      paths: [
+        ...pathsOnlyHere().map(({ points, road }) =>
+          line(toPoints(points), road ? "#74736f" : "#b9ac90", road ? 5.5 : 2.4),
+        ),
+        ...(design.describePaving?.(ground) ?? []),
+      ],
       cuts: [
         eraseArea(map.water, map.islands),
         ...design.groundCuts.map((outline) => eraseArea(outline)),

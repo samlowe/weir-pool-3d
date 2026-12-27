@@ -1,6 +1,6 @@
 /*
  * What floats along the Surrey bank from the Richmond Canoe Club to Richmond Bridge: the pontoons, the cruisers moored off the towpath,
- * the passenger boat at the landing stage and the hire skiffs from there towards the bridge. The pontoons are after OpenStreetMap, but for the
+ * the passenger boat and barge at the landing stage and the hire skiffs from there towards the bridge. The pontoons are after OpenStreetMap, but for the
  * canoe club's own, the skiffs and the line of the cruisers, which are after photographs. src/richmond-boathouses.js draws all but the cruisers.
  * This is loaded before the world is built, so that they can stand in the way of others.
  */
@@ -87,6 +87,16 @@ WeirPool.richmondMoorings = (() => {
     return besideLine(line, along - length / 2, out, length);
   }
 
+  /**
+   * The raised platform that the ticket office stands on, by metres along the landing stage from its upstream end and out from its line
+   * towards the bank, and the metres along at which the gangway further down lands.
+   */
+  const platform = { from: 12, to: 22, river: -1.6, bank: 4.6 };
+  const lowerGangway = 68;
+
+  /** The barge with a wheelhouse and a canvas tent that lies below the passenger boat. */
+  const barges = [{ ...alongside(stages.landing, 64.5, -4.4, 15), half: 2.2 }];
+
   /** The one large passenger boat, which lies at the landing stage. */
   const launches = [{ ...alongside(stages.landing, 40, -5.2, 26), half: 2.9, trim: 0x1f3f70 }];
 
@@ -133,7 +143,7 @@ WeirPool.richmondMoorings = (() => {
     context.fillStyle = "#000";
     for (const outline of [
       ...boats.map((boat) => outlineOf(boat, boat.length * CRUISER_HALF_BEAM)),
-      ...[...launches, ...skiffs].map((craft) => outlineOf(craft, craft.half)),
+      ...[...launches, ...barges, ...skiffs].map((craft) => outlineOf(craft, craft.half)),
       ...Object.values(stages).map(stageOutline),
     ]) {
       trace(outline);
@@ -141,5 +151,5 @@ WeirPool.richmondMoorings = (() => {
     }
   }
 
-  return { boats, launches, skiffs, stages, draw };
+  return { boats, launches, barges, skiffs, stages, platform, lowerGangway, draw };
 })();

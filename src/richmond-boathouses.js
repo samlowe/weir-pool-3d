@@ -7,7 +7,7 @@
  */
 WeirPool.richmondBoathouses = (() => {
   const { pontoons, world, richmondMoorings: moorings, util } = WeirPool;
-  const { boxAt, canvasTexture, pointInPolygon, seededRandom, toPoints } = util;
+  const { boxAt, canvasTexture, pointInPolygon, rodBetween, seededRandom, toPoints } = util;
   const { ground: GROUND, tidal: TIDAL } = world.LEVELS;
   const DECK = pontoons.DECK_HEIGHT;
   /** Height of the canoe club's low pontoons above the river. */
@@ -29,6 +29,7 @@ WeirPool.richmondBoathouses = (() => {
     "91030835",
     "91044459",
     "91044524",
+    "986766426",
   ]);
 
   const PAINT = {
@@ -68,6 +69,17 @@ WeirPool.richmondBoathouses = (() => {
     yellow: 0xe8b81f,
     float: 0xc9ccc8,
     hedge: 0x3f5a2a,
+    hutGreen: 0x2e4136,
+    rust: 0x8e2f22,
+    benchBlue: 0x2f6fb5,
+    deckRed: 0x8a3b2c,
+    raft: 0xe0581f,
+    roofGrey: 0x8f9496,
+    khaki: 0x8a8462,
+    varnish: 0x7a4a24,
+    pileTimber: 0x6e604c,
+    pileBlack: 0x26282a,
+    pileWhite: 0xe8e6df,
   };
 
   /** Faces waiting to be made into parts, by colour. */
@@ -760,6 +772,21 @@ WeirPool.richmondBoathouses = (() => {
     addPlainHouse("91030828", { storeys: 3, wall: PAINT.render });
   }
 
+  /** Build the tall red brick house across the river, with three gables to its river front. */
+  function addGabledBrickHouse() {
+    addPlainHouse("986766426", { storeys: 3, wall: PAINT.brick });
+    const front = frontBetween([931.6, -2845.5], [910.2, -2873]);
+    const [eaves, apex] = [9.4, 13.4];
+    for (const share of [0.04, 0.37, 0.7]) {
+      const [u0, u1] = [share * front.length, (share + 0.26) * front.length];
+      addBlock(front, [u0, u1], [0, eaves], [-1, 0.5], PAINT.brick);
+      addGable(front, [u0, u1], [eaves, apex], [-1, 4], { wall: PAINT.brick });
+      const middle = (u0 + u1) / 2;
+      for (const foot of [1, 4, 7])
+        addWindow(front, [middle - 1, middle + 1], [foot, foot + 1.7], -1.01);
+    }
+  }
+
   /** Add an eight-sided parasol on its pole, its panels in two colours, reaching so many metres out from the pole. */
   function addParasol(front, [u, v], [first, second], reach = 1.5) {
     const rim = (i) => {
@@ -993,9 +1020,9 @@ WeirPool.richmondBoathouses = (() => {
     return front;
   }
 
-  /** Build the passenger boat: a long white hull, a cream saloon full of windows and a covered deck above it. */
+  /** Build the passenger boat: a long white hull with a red deck, and a saloon of big windows with life rafts on its flat roof. */
   function addLaunch(launch) {
-    const front = addHull(launch, { hull: PAINT.white, deck: PAINT.wood, free: 1.1 });
+    const front = addHull(launch, { hull: PAINT.white, deck: PAINT.deckRed, free: 1.1 });
     const { length, half, trim } = launch;
     for (const side of [-1, 1]) {
       const [near, far] = side < 0 ? [0, length * 0.55] : [length * 0.55, 0];
@@ -1006,27 +1033,73 @@ WeirPool.richmondBoathouses = (() => {
       );
       addRect(outer, [0.3, outer.length], [0.5, 0.75], 0, trim);
     }
-    const saloon = [length * 0.14, length * 0.72];
-    addBlock(front, saloon, [1.05, 1.6], [-half * 0.8, half * 0.8], PAINT.cream);
-    addBlock(front, saloon, [1.6, 2.35], [-half * 0.77, half * 0.77], PAINT.glass);
-    addBlock(front, saloon, [2.35, 2.55], [-half * 0.84, half * 0.84], PAINT.white);
-    for (let u = saloon[0]; u <= saloon[1] + 0.1; u += (saloon[1] - saloon[0]) / 6)
-      for (const side of [-1, 1]) {
-        const v = side * half * 0.78;
-        addBlock(front, [u - 0.06, u + 0.06], [1.6, 2.35], [v - 0.06, v + 0.06], PAINT.cream);
-        addBlock(front, [u - 0.04, u + 0.04], [2.55, 4.3], [v - 0.04, v + 0.04], PAINT.white);
-      }
-    addRailing(front, saloon, 2.55, -half * 0.8, PAINT.white, 1.8);
+    const saloon = [length * 0.2, length * 0.82];
+    const wide = half * 0.8;
+    addBlock(front, saloon, [1.05, 1.7], [-wide, wide], PAINT.white);
+    addBlock(front, saloon, [1.7, 2.65], [-wide + 0.08, wide - 0.08], PAINT.glass);
+    addBlock(front, saloon, [2.65, 2.95], [-wide, wide], PAINT.white);
+    const bays = 9;
+    for (let i = 0; i <= bays; i++) {
+      const u = saloon[0] + ((saloon[1] - saloon[0]) * i) / bays;
+      for (const v of [-wide + 0.05, wide - 0.05])
+        addBlock(front, [u - 0.12, u + 0.12], [1.7, 2.65], [v - 0.06, v + 0.06], PAINT.white);
+    }
     addBlock(
       front,
-      [saloon[0] - 0.4, saloon[1] + 0.4],
-      [4.3, 4.45],
-      [-half * 0.84, half * 0.84],
-      PAINT.cream,
+      [saloon[0] - 0.5, saloon[1] + 0.3],
+      [2.95, 3.07],
+      [-wide - 0.15, wide + 0.15],
       PAINT.white,
+      PAINT.roofGrey,
     );
-    addRailing(front, [length * 0.74, length * 0.9], 1.05, -half * 0.55, PAINT.white, 1.2);
-    addBlock(front, [length * 0.74, length * 0.8], [1.05, 3], [-0.4, 0.4], trim);
+    for (let u = saloon[0] + 1; u + 1.6 < saloon[1]; u += 2.1)
+      for (const v of [-wide * 0.55, wide * 0.55])
+        addBlock(front, [u, u + 1.7], [3.07, 3.33], [v - 0.45, v + 0.45], PAINT.raft);
+    const cabin = [length * 0.12, length * 0.2];
+    addBlock(front, cabin, [1.05, 3.1], [-half * 0.45, half * 0.45], PAINT.white, PAINT.roofGrey);
+    addBlock(front, [cabin[0] - 0.04, cabin[0]], [1.1, 2.6], [-0.35, 0.35], PAINT.varnish);
+    for (const v of [-half * 0.66, half * 0.66]) {
+      addRailing(front, [0.2, cabin[0]], 1.05, v, PAINT.white, 1);
+      addRailing(front, [saloon[1], length * 0.9], 1.05, v * 0.7, PAINT.white, 1);
+    }
+  }
+
+  /** Build the old barge: a dark hull, a khaki tent amidships and a varnished wheelhouse towards its bow. */
+  function addBarge(barge) {
+    const front = addHull(barge, { hull: PAINT.charcoal, deck: PAINT.wood, free: 0.95 });
+    const { length, half } = barge;
+    const [u0, u1] = [length * 0.14, length * 0.56];
+    const wide = half * 0.8;
+    const at = (u, y, v) => front.at(u, y, v);
+    for (const side of [-1, 1]) {
+      const slope = [
+        at(u0, 1.5, side * wide),
+        at(u1, 1.5, side * wide),
+        at(u1, 2.5, 0),
+        at(u0, 2.5, 0),
+      ];
+      addFace(side < 0 ? slope : slope.slice().reverse(), PAINT.khaki);
+    }
+    addBlock(front, [u0, u1], [0.9, 1.5], [-wide, wide], PAINT.khaki);
+    for (const u of [u0, u1]) {
+      const end = [at(u, 1.5, -wide), at(u, 1.5, wide), at(u, 2.5, 0)];
+      addTriangle(...(u === u0 ? end.slice().reverse() : end), PAINT.khaki);
+    }
+    const house = [length * 0.6, length * 0.82];
+    addBlock(front, house, [0.9, 1.9], [-half * 0.6, half * 0.6], PAINT.varnish);
+    addBlock(front, house, [1.9, 2.6], [-half * 0.58, half * 0.58], PAINT.glass);
+    for (let i = 0; i <= 3; i++) {
+      const u = house[0] + ((house[1] - house[0]) * i) / 3;
+      for (const v of [-half * 0.58, half * 0.58])
+        addBlock(front, [u - 0.07, u + 0.07], [1.9, 2.6], [v - 0.07, v + 0.07], PAINT.varnish);
+    }
+    addBlock(
+      front,
+      [house[0] - 0.25, house[1] + 0.25],
+      [2.6, 2.75],
+      [-half * 0.68, half * 0.68],
+      PAINT.cream,
+    );
   }
 
   /** Build a varnished hire skiff with its seats. */
@@ -1258,32 +1331,124 @@ WeirPool.richmondBoathouses = (() => {
     );
   }
 
-  /** Build the landing stage with its rails, ticket office and two gangways to the towpath, and the boat pier with its own. */
+  /** Stand a tall mooring pile in the river: banded black and white at its head if marked, else weathered timber. */
+  function addMooringPile(x, z, height, isBanded) {
+    const rod = (from, to, color, radius = 0.16) =>
+      parts.push({ geometry: rodBetween([x, from, z], [x, to, z], radius, 8), color });
+    if (!isBanded) {
+      rod(-2, height, PAINT.pileTimber, 0.19);
+      return;
+    }
+    const band = 0.35;
+    const bands = 5;
+    rod(-2, height - bands * band, PAINT.pileBlack);
+    for (let i = 0; i < bands; i++) {
+      const top = height - i * band;
+      rod(top - band, top, i % 2 ? PAINT.pileWhite : PAINT.pileBlack);
+    }
+  }
+
+  /** Add a slatted metal bench on the platform, its back towards the river. */
+  function addBench(front, u, v) {
+    addBlock(front, [u, u + 1.8], [0.42, 0.5], [v - 0.25, v + 0.25], PAINT.benchBlue);
+    addBlock(front, [u, u + 1.8], [0.55, 0.95], [v + 0.2, v + 0.27], PAINT.benchBlue);
+    for (const leg of [u + 0.1, u + 1.64])
+      addBlock(front, [leg, leg + 0.06], [0, 0.42], [v - 0.2, v + 0.2], PAINT.benchBlue);
+  }
+
+  /**
+   * Build the platform at the height of the towpath, with its rails and benches, and on it the Boat Trips ticket hut with its
+   * overhanging roof, the red post beside it and a board out by the path.
+   */
+  function addTicketOffice(line) {
+    const { from, to, river, bank } = moorings.platform;
+    const front = frontBetween(line[0], line[1]);
+    const [riverside, pathside] = [-river, -bank];
+    addBlock(front, [from, to], [-0.3, 0.05], [pathside, riverside], PAINT.concrete);
+    for (const u of [from + 0.3, to - 0.3])
+      addBlock(
+        front,
+        [u - 0.15, u + 0.15],
+        [-4, -0.3],
+        [riverside - 0.45, riverside - 0.15],
+        PAINT.pileBlack,
+      );
+    addRailing(front, [from, to], 0.05, riverside - 0.08, PAINT.iron, 1.25);
+    for (const u of [from + 0.05, to - 0.05]) {
+      const side = frontBetween(
+        flat(front.at(u, 0, riverside)),
+        flat(front.at(u, 0, pathside + 0.6)),
+      );
+      if (u > (from + to) / 2) addRailing(side, [0, side.length], 0.05, 0, PAINT.iron, 1.25);
+    }
+    addBench(front, from + 0.6, riverside - 0.55);
+    addBench(front, from + 2.8, riverside - 0.55);
+
+    const hut = [from + 5.2, from + 8.4];
+    const [face, back] = [-2.2, -0.2];
+    addBlock(front, hut, [0.05, 2.55], [face, back], PAINT.hutGreen);
+    addBlock(
+      front,
+      [hut[0] - 0.35, hut[1] + 0.35],
+      [2.55, 2.72],
+      [face - 0.4, back + 0.3],
+      PAINT.charcoal,
+    );
+    addRect(front, [hut[0] + 2.2, hut[0] + 3], [0.05, 2], face - 0.01, PAINT.pileBlack);
+    addRect(front, [hut[0] + 0.2, hut[0] + 1.95], [0.85, 1.75], face - 0.01, PAINT.white);
+    addRect(front, [hut[0] + 0.3, hut[0] + 1.85], [0.95, 1.35], face - 0.02, PAINT.benchBlue);
+    addBlock(front, [hut[0] - 0.75, hut[0] - 0.55], [0, 3.4], [face, face + 0.2], PAINT.rust);
+    addBlock(front, [hut[0] - 0.75, hut[0]], [3.15, 3.35], [face, face + 0.2], PAINT.rust);
+    addBlock(
+      front,
+      [from + 3.6, from + 4.4],
+      [0.05, 1.1],
+      [pathside + 0.3, pathside + 0.4],
+      PAINT.white,
+    );
+  }
+
+  /** Sling a steel gangway from the upstream end of the platform down to the pontoon. */
+  function addPlatformGangway(line) {
+    const front = frontBetween(line[0], line[1], TIDAL);
+    const { from } = moorings.platform;
+    parts.push(
+      ...util.gangwayParts(front.at(from, GROUND + 0.05, 0), front.at(from - 7, DECK + 0.08, 0), {
+        width: 1.3,
+        railColor: 0x8d9290,
+      }),
+    );
+  }
+
+  /** Build the landing stage with its rails, ticket office, gangways and mooring piles, and the boat pier with its own. */
   function addPublicStages() {
     const { landing, hire } = moorings.stages;
     addStage(landing);
     addStage(hire);
     const front = frontBetween(landing.line[1], landing.line[0], TIDAL);
-    for (const share of [0.2, 0.74]) {
-      const u = front.length * share;
-      parts.push(...pontoons.gangwayToBank(flat(front.at(u, 0, 1.7)), flat(front.at(u, 0, 5.5))));
-    }
-    for (const span of [
-      [1, front.length * 0.2 - 1],
-      [front.length * 0.2 + 1, front.length * 0.74 - 1],
-      [front.length * 0.74 + 1, front.length - 1],
-    ])
-      addRailing(front, span, DECK, 1.75, PAINT.white, 2.4);
-    const office = [front.length * 0.2 + 1.6, front.length * 0.2 + 4];
-    addBlock(front, office, [DECK, DECK + 2.3], [0.1, 1.6], PAINT.blue, PAINT.white);
-    addRect(front, [office[0] + 0.3, office[1] - 0.3], [DECK + 1, DECK + 1.9], 0.08, PAINT.glass);
-    addBlock(
-      front,
-      [office[0] - 0.2, office[1] + 0.2],
-      [DECK + 2.3, DECK + 2.45],
-      [-0.1, 1.8],
-      PAINT.white,
+    const lower = front.length - moorings.lowerGangway;
+    parts.push(
+      ...pontoons.gangwayToBank(flat(front.at(lower, 0, 1.7)), flat(front.at(lower, 0, 5.5))),
     );
+    for (const span of [
+      [1, lower - 1],
+      [lower + 1, front.length - 1],
+    ])
+      addRailing(front, span, DECK, 1.75, PAINT.iron, 2.4);
+    addTicketOffice(landing.line);
+    addPlatformGangway(landing.line);
+    const downstream = frontBetween(landing.line[0], landing.line[1], TIDAL);
+    for (const [along, isBanded] of [
+      [2, true],
+      [26, true],
+      [30, false],
+      [50, false],
+      [55, true],
+      [74, true],
+    ]) {
+      const [x, , z] = downstream.at(along, 0, landing.halfWidth + 0.2);
+      addMooringPile(x, z, isBanded ? 5 : 4, isBanded);
+    }
     parts.push(...pontoons.gangwayToBank([995.3, -2992.8], [1001, -2988]));
     const pier = outlineFromPiers(1163.4);
     if (pier) addMappedPier(pier);
@@ -1345,6 +1510,7 @@ WeirPool.richmondBoathouses = (() => {
     addBoathouseRow();
     addUpstreamHouses();
     addRoadHouses();
+    addGabledBrickHouse();
     addGardensBlock();
     addSteins();
     addGaucho();
@@ -1354,6 +1520,7 @@ WeirPool.richmondBoathouses = (() => {
     addPublicStages();
     addLampPosts();
     moorings.launches.forEach(addLaunch);
+    moorings.barges.forEach(addBarge);
     moorings.skiffs.forEach(addSkiff);
     return [...takeFaces(), ...parts];
   }
@@ -1363,9 +1530,10 @@ WeirPool.richmondBoathouses = (() => {
     { words: "STEIN'S", board: "#d8d4c8", ink: "#3f4a55" },
     { words: "GAUCHO", board: "#2f3032", ink: "#e8e6df" },
     { words: "RICHMOND CANOE CLUB", board: "#eeeee6", ink: "#8c1f1f" },
+    { words: "BOAT TRIPS", board: "#1d4f9e", ink: "#f4f4ee" },
   ];
 
-  /** Rows on the signs' canvas, one to spare, as its height has to divide a layer of src/layered-scenery.js. */
+  /** Rows on the signs' canvas, whose height has to divide a layer of src/layered-scenery.js. */
   const SIGN_ROWS = 4;
 
   /** Paint the three names on one canvas and hang each where it belongs. */
@@ -1392,6 +1560,17 @@ WeirPool.richmondBoathouses = (() => {
       { from: [1058.7, -2926.8], to: [1063.2, -2920], spot: [0.5, 2.82, -0.12], size: [3.2, 0.48] },
       { from: ROW_LINE[0], to: ROW_LINE[1], spot: [32.5 / 55.98, 3.15, -1.36], size: [4.2, 0.42] },
     ];
+    const landing = util.frameBetween(...moorings.stages.landing.line);
+    const hutFace = (along) => {
+      const [x, , z] = landing.at(2.2, 0, moorings.platform.from + along);
+      return [x, z];
+    };
+    places.push({
+      from: hutFace(5.2),
+      to: hutFace(8.4),
+      spot: [0.5, 2.22, -0.03],
+      size: [2.9, 0.48],
+    });
     const geometries = places.map(({ from, to, spot: [share, y, v], size: [wide, high] }, i) => {
       const front = frontBetween(from, to);
       const geometry = new THREE.PlaneGeometry(wide, high);

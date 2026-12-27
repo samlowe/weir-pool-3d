@@ -46,6 +46,10 @@ WeirPool.reachDesigns.richmond = (() => {
    */
   const HIGH_WALL = { inland: 9, from: -2787, to: -2826.5, height: 2.1, gate: -2820 };
   const LOW_WALL = { inland: 9, from: -2860, to: -2890, height: 0.75 };
+  /**
+   * The black iron rail along the water side of the path by the landing stage, as metres inland of the water and where it runs along z.
+   */
+  const RAILING = { inland: 1.3, from: -2876, to: -3040 };
   /** The canoe club's ramp from its pontoon up to the towpath, and how far to each side of its middle is kept clear. */
   const CANOE_RAMP = {
     line: [
@@ -160,6 +164,9 @@ WeirPool.reachDesigns.richmond = (() => {
   /** Tell whether a place is on the Surrey bank, which is the nearer of the two to it. */
   const isSurrey = (x, z) =>
     util.distanceToPolyline(x, z, rightBank) < util.distanceToPolyline(x, z, leftBank);
+  /** Where the Middlesex bank across from the landing stage is overgrown with tall weeds, along z. */
+  const WEEDY_BANK = { from: -2720, to: -3000 };
+  const isOnWeedyBank = (x, z) => z <= WEEDY_BANK.from && z >= WEEDY_BANK.to && !isSurrey(x, z);
   /** Tell whether the river's edge is walled: by the landing stages, at the bridge and on past it. */
   const isWalledAt = (i, x, z) => z < EMBANKMENT_Z && isSurrey(x, z);
 
@@ -184,7 +191,9 @@ WeirPool.reachDesigns.richmond = (() => {
       .flatMap((row) => planting.plantRow(towpathEdge, random, row))
       .filter(
         ({ x, z }) =>
-          z > EMBANKMENT_Z && util.distanceToPolyline(x, z, CANOE_RAMP.line) > CANOE_RAMP.halfWidth,
+          z > EMBANKMENT_Z &&
+          util.distanceToPolyline(x, z, CANOE_RAMP.line) > CANOE_RAMP.halfWidth &&
+          (z > RAILING.from || util.distanceToPolyline(x, z, towpathEdge) < RAILING.inland),
       )
       .map((plant) => {
         const isShrub = plant.species === "shrub";
@@ -194,16 +203,37 @@ WeirPool.reachDesigns.richmond = (() => {
       });
   }
 
-  /** Grow round bushes on the water side of the walk by the landing stages. */
-  function embankmentBushes() {
-    const random = util.seededRandom(1933);
-    return between(1.6, EMBANKMENT_Z, -2990)
-      .filter((_, i) => i % 3 === 0)
-      .map(([x, z]) => {
-        const height = 1.4 + random() * 1.1;
-        const tint = [0.25, 0.38, 0.3];
-        return { species: "shrub", x, z, y: ground - 0.1, height, breadth: height * 1.4, tint };
+  /** Grow the tall weeds of the Middlesex bank, going over to russet and straw as in late summer. */
+  function weedyBank() {
+    const tints = [
+      [0.04, 0.45, 0.3],
+      [0.07, 0.48, 0.34],
+      [0.12, 0.45, 0.38],
+      [0.17, 0.4, 0.33],
+      [0.23, 0.4, 0.3],
+    ];
+    const random = util.seededRandom(1914);
+    const rows = [
+      { species: "shrub", every: 0.8, aside: [0.2, 1.1], foot: [0.3, 1], height: [0.7, 1.4] },
+      { species: "shrub", every: 1.1, aside: [1.1, 2.6], foot: [1.4, 2.4], height: [0.8, 1.5] },
+    ];
+    return rows
+      .flatMap((row) => planting.plantRow(leftBank.toReversed(), random, row))
+      .filter(({ x, z }) => isOnWeedyBank(x, z))
+      .map((plant) => {
+        const tint = tints[Math.floor(random() * tints.length)];
+        return { ...plant, breadth: plant.height * 0.9, tint, staysGreen: true };
       });
+  }
+
+  /** Grow the low weeds that fringe the walled bank below the railing by the landing stages. */
+  function embankmentWeeds() {
+    const random = util.seededRandom(1933);
+    return between(0.5, EMBANKMENT_Z, -2990).map(([x, z]) => {
+      const height = 0.4 + random() * 0.6;
+      const tint = [0.14 + random() * 0.14, 0.38, 0.32];
+      return { species: "shrub", x, z, y: ground - 0.1, height, breadth: height * 1.5, tint };
+    });
   }
 
   /** Stand the mature trees: dark ones behind the garden wall, great crowns towards the bridge, and those of Cambridge Gardens. */
@@ -212,7 +242,8 @@ WeirPool.reachDesigns.richmond = (() => {
       plane = [0.23, 0.36, 0.33],
       olive = [0.2, 0.34, 0.28],
       willow = [0.22, 0.36, 0.4],
-      russet = [0.12, 0.34, 0.34];
+      russet = [0.12, 0.34, 0.34],
+      copper = [0.99, 0.3, 0.17];
     return [
       ["cedar", 1198, -2627, 17, 13, dark],
       ["oak", 1196, -2640, 16, 15, dark],
@@ -220,12 +251,26 @@ WeirPool.reachDesigns.richmond = (() => {
       ["ash", 1208, -2634, 18, 12, dark],
       /* Along the Surrey bank from Gothic Gardens to the landing stages. */
       ["oak", 1086, GOTHIC_GARDENS_Z - 4, 12, 13, plane],
-      ["ash", 1080, -2884, 11, 10, olive],
-      ["oak", 1072, -2894, 12, 13, plane],
-      ["willow", 1062, -2906, 10, 11, willow],
-      ["oak", 1056, -2918, 13, 14, plane],
-      ["ash", 1043, -2933, 10, 9, olive],
-      ["oak", 1036, -2945, 11, 12, plane],
+      ["ash", 1089, -2891, 11, 10, olive],
+      ["oak", 1081, -2901, 12, 13, plane],
+      /* The copper beech beside the passenger boat, and the great plane behind the landing stage. */
+      ["oak", 1071, -2912, 17, 15, copper],
+      ["oak", 1056, -2962, 23, 19, dark],
+      /* The dense trees of the gardens, which hide most of the town from across the river. */
+      ["oak", 1058, -2940, 14, 14, plane],
+      ["ash", 1068, -2956, 15, 13, olive],
+      ["oak", 1036, -2975, 13, 13, dark],
+      ["oak", 1062, -2980, 16, 15, plane],
+      ["ash", 1049, -2996, 14, 12, olive],
+      ["oak", 1033, -3004, 13, 13, plane],
+      ["oak", 1085, -2942, 16, 15, olive],
+      ["ash", 1078, -2975, 17, 14, plane],
+      ["oak", 1064, -3000, 15, 15, dark],
+      ["oak", 1096, -2925, 14, 13, plane],
+      ["ash", 1045, -3022, 13, 12, olive],
+      ["oak", 1066, -2925, 13, 14, plane],
+      ["ash", 1053, -2940, 10, 9, olive],
+      ["oak", 1046, -2952, 11, 12, plane],
       /* Landward of the towpath below the boathouses, hiding most of the houses but not Stein's or the boathouses. */
       ["oak", 1151, -2750, 14, 13, plane],
       ["ash", 1140, -2767, 18, 14, olive],
@@ -247,9 +292,9 @@ WeirPool.reachDesigns.richmond = (() => {
       /* The tree at the downstream corner of its terrace. */
       ["ash", 1102.5, -2857.5, 14, 12, plane],
       /* Behind the walk by the landing stages. */
-      ["oak", 1027, -2968, 11, 11, plane],
-      ["oak", 1015, -2985, 12, 12, plane],
-      ["oak", 1002, -3001, 10, 11, olive],
+      ["oak", 1037, -2975, 11, 11, plane],
+      ["oak", 1025, -2992, 12, 12, plane],
+      ["oak", 1012, -3008, 10, 11, olive],
       /* The great round crowns that stand together at the Surrey end of the bridge, back from the walk. */
       ...[
         [139, 17, 19, plane],
@@ -359,6 +404,47 @@ WeirPool.reachDesigns.richmond = (() => {
     return parts;
   }
 
+  /** Tell whether the rail by the landing stage is left open here, for the ticket office's platform or a gangway. */
+  function isRailingOpen(x, z) {
+    const moorings = WeirPool.richmondMoorings;
+    if (!moorings) return false;
+    const [from, to] = moorings.stages.landing.line;
+    const frame = util.frameBetween(from, to);
+    const along = (x - from[0]) * frame.dirX + (z - from[1]) * frame.dirZ;
+    const { platform, lowerGangway } = moorings;
+    const isAtPlatform = along > platform.from + 0.5 && along < platform.to - 0.5;
+    const hireGangway = [
+      [995.3, -2992.8],
+      [1001, -2988],
+    ];
+    return (
+      isAtPlatform ||
+      Math.abs(along - lowerGangway) < 1.2 ||
+      util.distanceToPolyline(x, z, hireGangway) < 1.2
+    );
+  }
+
+  /** Build the two-barred iron rail by the landing stage, a bay at a time. */
+  function towpathRailingParts() {
+    const iron = 0x1e2022;
+    const line = between(RAILING.inland, RAILING.from, RAILING.to);
+    return line.slice(1).flatMap((end, i) => {
+      const frame = util.frameBetween(line[i], end);
+      const [x, , z] = frame.at(0, 0, frame.length / 2);
+      if (isRailingOpen(x, z)) return [];
+      const bar = (width, height, depth, y, along) => ({
+        geometry: util.framedBox(frame, width, height, depth, 0, ground + y, along),
+        color: iron,
+      });
+      return [
+        bar(0.08, 1.15, 0.08, 0.55, 0),
+        bar(0.08, 1.15, 0.08, 0.55, frame.length / 2),
+        bar(0.06, 0.06, frame.length, 1.1, frame.length / 2),
+        bar(0.05, 0.05, frame.length, 0.6, frame.length / 2),
+      ];
+    });
+  }
+
   /** Build the low pale wall behind the towpath, with its coping. */
   function gardenWallParts() {
     const courses = [
@@ -372,6 +458,32 @@ WeirPool.reachDesigns.richmond = (() => {
         color,
       }));
     });
+  }
+
+  /**
+   * The town near the bridge, whose buildings are of brick under slate: where it lies along z, the Surrey line that its storeys
+   * step up from going inland, and the roof tint that turns the red tiles grey.
+   */
+  const BRICK_TOWN = {
+    from: -2760,
+    to: -3120,
+    foot: [
+      [1020, -3010],
+      [1062, -2925],
+    ],
+    slate: [0.42, 0.55, 0.66],
+  };
+
+  /** Give a building near the bridge its brick walls and slate roof, taller the further it stands up the Surrey hillside. */
+  function dressInBrick(building) {
+    const [x, z] = util.toPoints(building.points)[0];
+    if (z > BRICK_TOWN.from || z < BRICK_TOWN.to) return building;
+    const walls = { ...building, isOld: true, isRendered: false, hasBalconies: false };
+    if (!isSurrey(x, z)) return { ...walls, builtLevels: 3, roofTint: BRICK_TOWN.slate };
+    const inland = util.distanceToPolyline(x, z, BRICK_TOWN.foot);
+    const builtLevels = inland < 60 ? 2 : 3;
+    const isRendered = Number(building.id) % 4 === 0;
+    return { ...walls, isRendered, builtLevels, roofTint: BRICK_TOWN.slate };
   }
 
   /**
@@ -413,7 +525,7 @@ WeirPool.reachDesigns.richmond = (() => {
     return [
       ...standing.filter(({ upstreamBy }) => upstreamBy >= -BEYOND_BRIDGE.from),
       ...beyond,
-    ].map(({ building }) => building);
+    ].map(({ building }) => dressInBrick(building));
   }
 
   const moorings = WeirPool.richmondMoorings;
@@ -434,7 +546,9 @@ WeirPool.reachDesigns.richmond = (() => {
     groundCuts: [],
     keepClear: [towpathStrip, ...tennisCourts, ...bridgeGround],
     isInTheWay: (plant) =>
-      Boolean(WeirPool.richmondHill?.isRaised(plant.x, plant.z)) || isInTheWay(plant),
+      Boolean(WeirPool.richmondHill?.isRaised(plant.x, plant.z)) ||
+      (plant.species === "reeds" && isOnWeedyBank(plant.x, plant.z)) ||
+      isInTheWay(plant),
     describeCover: ({ area, line }) => [
       area(cambridgeGardens, "#5f8a3e"),
       area(lawnByBoathouses, "#638740"),
@@ -445,11 +559,14 @@ WeirPool.reachDesigns.richmond = (() => {
       line(towpath, "#bdb6a6", 4.6, "butt"),
       line(towpathUnderArch, "#bdb6a6", ARCH_PATH.width, "butt"),
     ],
+    describePaving: ({ area }) => [
+      area(strip([RAILING.inland - 0.2, 10.5], RAILING.from, RAILING.to), "#66676a"),
+    ],
     describeBuildings,
     listPlants: () => [],
-    listOvergrowth: () => clear(roughBank()),
+    listOvergrowth: () => clear([...roughBank(), ...weedyBank()]),
     listAddedPlants: () => [
-      ...clear([...matureTrees(), ...embankmentBushes(), ...towpathBushes(), ...wallGreenery()]),
+      ...clear([...matureTrees(), ...embankmentWeeds(), ...towpathBushes(), ...wallGreenery()]),
       ...(WeirPool.richmondHill?.listPlants() ?? []),
     ],
     moorBoats: moorings && (() => WeirPool.cruisers.moor(moorings.boats)),
@@ -467,6 +584,7 @@ WeirPool.reachDesigns.richmond = (() => {
       ...(WeirPool.richmondBoathouses?.listParts() ?? []),
       ...gardenWallParts(),
       ...brickWallParts(),
+      ...towpathRailingParts(),
     ],
   };
 })();
