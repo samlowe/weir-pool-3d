@@ -8,6 +8,7 @@ WeirPool.reachDesigns.richmond = (() => {
   const reach = WeirPool.reaches.find("richmond");
   if (!reach) return undefined;
   const { water, cuts } = reach.map;
+  const riverside = WeirPool.reachDesigns["richmond-riverside"];
   const ground = WeirPool.world.LEVELS.ground;
   /* The banks, each running downstream: the water's outline goes down the left one and back up the right one. */
   const lastOfLeft = cuts.find(({ direction }) => direction === "downstream").edge;
@@ -544,7 +545,8 @@ WeirPool.reachDesigns.richmond = (() => {
       .filter(({ id }) => !builders.some((builder) => builder?.builtIds.has(id)))
       .map(measure)
       .filter(
-        ({ points }) => !points.some(([x, z]) => hill?.isRaised(x, z)) && !isAcrossBridge(points),
+        ({ points }) => !points.some(([x, z]) => hill?.isRaised(x, z)) && !isAcrossBridge(points) &&
+          !points.some(([x, z]) => riverside && util.pointInPolygon(x, z, riverside.promenade)),
       );
     const beyond = standing
       .filter(({ upstreamBy }) => upstreamBy < -BEYOND_BRIDGE.from)
@@ -621,7 +623,12 @@ WeirPool.reachDesigns.richmond = (() => {
     isStubWalledAt: isWalledAt,
     isBuiltUp: () => true,
     groundCuts: [],
-    keepClear: [towpathStrip, ...tennisCourts, ...bridgeGround],
+    keepClear: [
+      towpathStrip,
+      ...tennisCourts,
+      ...bridgeGround,
+      ...(riverside ? [riverside.promenade] : []),
+    ],
     isInTheWay: (plant) =>
       Boolean(WeirPool.richmondHill?.isRaised(plant.x, plant.z)) ||
       (plant.species === "reeds" && isOnWeedyBank(plant.x, plant.z)) ||

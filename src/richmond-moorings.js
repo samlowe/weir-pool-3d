@@ -205,3 +205,60 @@ WeirPool.richmondMoorings = (() => {
     draw,
   };
 })();
+
+/** Cruisers against Corporation Island and the hire boats below the bridge. */
+WeirPool.riversideMoorings = (() => {
+  const { besideLine, outlinesOf, outlineOf } = WeirPool.moorings;
+  const island = [
+    [807.8, -3106.4],
+    [771.5, -3139.6],
+    [717.4, -3171.5],
+  ];
+  const boats = [6, 19, 30, 43, 56, 68, 82, 94].map((along, i) => ({
+    ...besideLine(island, along, 4.5, [8, 7, 9.5, 8.6][i % 4]),
+    style: i % 5,
+  }));
+  const gardens = [[679, -3143], [646, -3164], [607, -3198], [598, -3204], [505, -3250]];
+  for (const [along, length, style] of [[7, 11, 1], [39, 8, 3], [63, 10, 0], [118, 12, 2], [149, 9, 4]])
+    boats.push({ ...besideLine(gardens, along, 6, length), style });
+  const [rail, road] = WeirPool.richmondCrossings.all;
+  const houseboats = [
+    { ...besideLine([rail.point(-32, 28), rail.point(-32, 8)], 1, 0, 14),
+      kind: "workboat", color: 0x242b39, roof: 0xe7dfcc },
+    { ...besideLine([road.point(31, 47), road.point(31, 17)], 2, 0, 18),
+      kind: "narrowboat", color: 0x773937, roof: 0x444148 },
+  ];
+  const bank = [
+    [924, -3088],
+    [887, -3132],
+    [841, -3179],
+    [805, -3198],
+  ];
+  const skiffs = [9, 16, 24, 36, 43, 51, 67, 76, 89, 96, 111, 124].map((along, i) => ({
+    ...besideLine(bank, along, -5 - (i % 3), 5.3),
+    half: 0.73,
+    paint: [0x266966, 0xb54131, 0x254473, 0xb67936, 0xe1d7b9][i % 5],
+  }));
+  const pier = [
+    { line: [[765, -3224], [758, -3211]], half: 1.35 },
+    { line: [[746, -3216], [768, -3202]], half: 1.8 },
+  ];
+  const buoys = [[817, -3109], [775, -3146], [732, -3171], [880, -3124], [843, -3164]];
+  /** Mark the same hulls on the clearance field as on the water. */
+  function draw({ context, trace }) {
+    context.fillStyle = "#000";
+    for (const { line, half } of pier) {
+      context.lineWidth = half * 2;
+      trace(line);
+      context.stroke();
+    }
+    for (const points of [
+      ...outlinesOf(boats, houseboats),
+      ...skiffs.map((boat) => outlineOf(boat, boat.half)),
+    ]) {
+      trace(points);
+      context.fill();
+    }
+  }
+  return { boats, houseboats, skiffs, buoys, pier, draw };
+})();

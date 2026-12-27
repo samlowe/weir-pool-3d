@@ -422,3 +422,39 @@ WeirPool.defineReach({
     WeirPool.richmondMoorings?.draw(sheet);
   },
 });
+
+WeirPool.defineReach({
+  id: "richmond-riverside",
+  /* The lifeboat may approach the footbridge but stays upstream of its piers. */
+  limit: [-70, 70].map((s) => WeirPool.richmondCrossings.lock.point(s, 10)),
+  /* Pick up the previous reach's run through the arch, then keep to the town side of the islands. */
+  course: [
+    ...(WeirPool.reaches.find("richmond")?.onward.slice(0, -1) ?? []),
+    [830, -3121],
+    [797, -3151],
+    [751, -3185],
+    [700, -3215],
+    [650, -3244],
+    [610, -3271],
+    [566, -3297],
+    [525, -3311],
+    [487, -3319],
+    [453, -3338],
+    [399, -3382],
+    [340, -3429],
+    [270, -3509],
+    [197, -3582],
+    [120, -3659],
+    [40, -3753],
+  ],
+  onward: [
+    [0, -3810],
+    [-33, -3880],
+    [-51, -3960],
+  ],
+  narrows: WeirPool.richmondCrossings.all.map(({ centre }) => centre),
+  drawObstacles(sheet) {
+    WeirPool.riversideMoorings.draw(sheet);
+    WeirPool.richmondCrossings.draw(sheet);
+  },
+});

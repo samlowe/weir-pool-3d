@@ -1107,7 +1107,7 @@ WeirPool.richmondBoathouses = (() => {
 
   /** Build a varnished hire skiff with its seats. */
   function addSkiff(skiff) {
-    const front = addHull(skiff, { hull: 0x8a5a2e, deck: 0x5f4a34, free: 0.45 });
+    const front = addHull(skiff, { hull: skiff.paint ?? 0x8a5a2e, deck: 0x5f4a34, free: 0.45 });
     for (const share of [0.18, 0.45, 0.68])
       addBlock(
         front,
@@ -1671,5 +1671,14 @@ WeirPool.richmondBoathouses = (() => {
   /** Build what has a material of its own: the painted signs and the paddlers. */
   const build = () => [...buildSigns(), buildPaddlers()];
 
-  return { builtIds, isInTheWay, listParts, build };
+  /** Gather the hire boats and buoys below the bridge separately for the next reach. */
+  function riversideParts() {
+    batches = new Map();
+    parts = [];
+    WeirPool.riversideMoorings.skiffs.forEach(addSkiff);
+    WeirPool.riversideMoorings.buoys.forEach(addBuoy);
+    return [...takeFaces(), ...parts];
+  }
+
+  return { builtIds, isInTheWay, listParts, riversideParts, build };
 })();

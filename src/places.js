@@ -55,6 +55,12 @@ WeirPool.createPlaces = (start) => {
       createPlace("buccleuch-gardens", "Buccleuch Gardens", 51.452842, -0.303431, 345),
       createPlace("richmond-boathouses", "Richmond boathouses", 51.454254, -0.303892, 105),
       createPlace("richmond-bridge", "Richmond Bridge", 51.456808, -0.306141, 317),
+      createPlace("richmond-riverside", "Richmond Riverside", 51.458192, -0.308401, 48),
+      createPlace("corporation-island", "Corporation Island", 51.45857, -0.309338, 301),
+      createPlace("flowerpots", "Flowerpot Islands", 51.459523, -0.311557, 292),
+      createPlace("richmond-railway", "Richmond Railway Bridge", 51.459901, -0.312897, 299),
+      createPlace("twickenham-bridge", "Twickenham Bridge", 51.460791, -0.314957, 130),
+      createPlace("richmond-lock", "Richmond Lock", 51.461727, -0.316384, 315),
     ].filter(({ x, z }) => world.isOnMap(x, z)),
   ];
 
