@@ -1,6 +1,6 @@
 /*
- * The back channel behind Corporation Island, after photographs from the water: the line of timber piles to slalom round, the
- * stone revetment and trees of the island, and on the Middlesex bank the pontoons, the landing platform, the railed retaining wall and
+ * The back channel behind Corporation Island, after photographs from the water: the line of square timber posts to slalom round, the
+ * natural bank and trees of the island, and on the Middlesex bank the pontoons, the landing platform, the railed retaining wall and
  * the dark brick houses set back behind it. Places along that bank are in metres downstream (u) and inland (v) of it,
  * negative v being out on the water. This is loaded before the world is built, so that the pontoons can stand in the way of boats.
  */
@@ -26,10 +26,10 @@ WeirPool.richmondBackChannel = (() => {
   const REPLACED_BUILDINGS = new Set([336, 337, 338, 339, 340, 341].map((end) => `478058${end}`));
 
   /**
-   * The piles to slalom round, evenly spaced, a third of the way across the channel from the Middlesex bank. Their spacing is tight for
-   * the lifeboat, 4.9 m long and 2.06 m across, which only gets round them all at its slowest and with every turn well judged.
+   * The square posts to slalom round, evenly spaced, a third of the way across the channel from the Middlesex bank. radius is half
+   * the width of a face.
    */
-  const SLALOM = { from: 2, spacing: 6.5, count: 9, out: 10, radius: 0.22, top: 4.4 };
+  const SLALOM = { from: 2, spacing: 8, count: 8, out: 10, radius: 0.2, top: 4.4 };
   /** The floating pontoons along the bank, by where each starts and ends downstream. */
   const PONTOONS = [
     [10, 24],
@@ -60,7 +60,6 @@ WeirPool.richmondBackChannel = (() => {
     chain: 0x2c2a27,
     deck: 0x5a5044,
     leg: 0x34302a,
-    stones: [0x7a7364, 0x6d675a, 0x857d6b, 0x716353, 0x66604f],
     wetStone: 0x46473a,
     mud: 0x4f4738,
     concrete: 0x8f8a7b,
@@ -109,7 +108,7 @@ WeirPool.richmondBackChannel = (() => {
     }
   }
 
-  /** Tell whether a plant that chance has placed would hide what is built here or stand in the island's stonework. */
+  /** Tell whether a plant that chance has placed would hide what is built here or stand on the island's shore. */
   function isInTheWay({ x, z }) {
     const deepest = Math.max(...HOUSES.map(({ depth }) => depth));
     const built = outline([WALL.from, WALL.to + 2], [-4, deepest + 1]);
@@ -122,28 +121,23 @@ WeirPool.richmondBackChannel = (() => {
     color,
   });
 
-  /** Stand the slalom's piles: old weathered timbers, weedy below the tide line, each a little taller or shorter than the next. */
+  /** Stand the slalom's posts: old square timbers, weedy below the tide line, each a little taller or shorter than the next. */
   function pileParts() {
     const random = seededRandom(417);
     return piles.flatMap(({ x, z, radius }) => {
       const top = SLALOM.top + random() * 0.5 - 0.25;
-      const splits = Array.from({ length: 7 }, (_, i) => {
-        const turn = (i / 7) * Math.PI * 2 + random() * 0.5;
-        const [px, pz] = [
-          x + Math.sin(turn) * (radius - 0.026),
-          z + Math.cos(turn) * (radius - 0.026),
-        ];
-        const foot = 0.9 + random() * 1.6;
-        const head = Math.min(top - 0.05, foot + 0.7 + random() * 2);
-        return bar([px, foot, pz], [px, head, pz], i % 3 ? COLOR.pileBand : COLOR.pileGrain, 0.017);
+      const post = ([low, high], color, half = radius) => ({
+        geometry: new THREE.BoxGeometry(half * 2, high - low, half * 2)
+          .rotateY(line.angle)
+          .translate(x, (low + high) / 2, z),
+        color,
       });
       return [
-        ...splits,
-        bar([x, top - 0.45, z], [x, top - 0.33, z], COLOR.pileTop, radius + 0.012),
-        bar([x, -3, z], [x, 0.8, z], COLOR.wetPile, radius),
-        bar([x, 0.8, z], [x, 1.35, z], COLOR.pileBand, radius - 0.008),
-        bar([x, 1.35, z], [x, top, z], COLOR.pile, radius - 0.015),
-        bar([x, top, z], [x, top + 0.14, z], COLOR.pileTop, radius + 0.005),
+        post([-3, 0.8], COLOR.wetPile),
+        post([0.8, 1.35], COLOR.pileBand, radius - 0.006),
+        post([1.35, top], COLOR.pile, radius - 0.012),
+        post([top - 0.45, top - 0.33], COLOR.pileTop, radius + 0.012),
+        post([top, top + 0.14], COLOR.pileTop, radius + 0.005),
       ];
     });
   }
@@ -300,44 +294,32 @@ WeirPool.richmondBackChannel = (() => {
     return [...floating, ...ramp, ...sides, ...gate, ...leaf];
   }
 
-  /** Face the island's edge with low courses of weathered stone, leaning back up the bank over a ledge of mud, weedy at the foot. */
-  function revetmentParts() {
+  /** Make a rough half-sunk stone or clod of mud at a world position. */
+  function stonePart(position, random, color) {
+    const geometry = new THREE.DodecahedronGeometry(0.07 + random() * random() * 0.26, 0)
+      .scale(1, 0.55, 1)
+      .rotateY(random() * Math.PI)
+      .translate(...position);
+    return { geometry, color };
+  }
+
+  /** Strew the foot of the island's natural bank with stones and clods of mud, unevenly and with gaps. */
+  function islandShoreParts() {
     const random = seededRandom(1203);
-    const parts = [];
-    ISLAND_EDGE.slice(1).forEach((end, i) => {
+    return ISLAND_EDGE.slice(1).flatMap((end, i) => {
       const run = frameBetween(ISLAND_EDGE[i], end);
       const [probeX, , probeZ] = run.at(1, 0, run.length / 2);
       const inward = pointInPolygon(probeX, probeZ, ISLAND) ? 1 : -1;
-      const block = ([wide, high, long], [across, height, along], color, skew = 0) => {
-        const geometry = new THREE.BoxGeometry(wide, high, long)
-          .rotateY(run.angle + skew)
-          .translate(...run.at(inward * across, height, along));
-        parts.push({ geometry, color });
-      };
-      for (let course = 0; course < 9; course++) {
-        const height = -0.1 + course * 0.19;
-        for (let along = -random() * 0.5; along < run.length;) {
-          const long = 0.35 + random() * 0.6;
-          const stone = COLOR.stones[Math.floor(random() * COLOR.stones.length)];
-          if (course < 8 || random() < 0.55)
-            block(
-              [0.4, 0.17 + random() * 0.02, long - 0.03],
-              [height * 0.45 - 0.35 + random() * 0.07, height, along + long / 2],
-              course < 2 ? COLOR.wetStone : stone,
-              (random() - 0.5) * 0.08,
-            );
-          along += long;
-        }
-      }
-      for (let along = 0.6; along < run.length; along += 1.3)
-        block(
-          [0.8 + random() * 0.5, 0.2, 1.5],
-          [-0.75, -0.05 + random() * 0.08, along],
-          COLOR.mud,
-          (random() - 0.5) * 0.35,
+      return Array.from({ length: Math.round(run.length * 1.5) }, () => {
+        const across = random() * 1.1 - 0.5;
+        const position = run.at(
+          inward * across,
+          Math.max(0, across + 0.2) * 0.7,
+          random() * run.length,
         );
+        return stonePart(position, random, random() < 0.7 ? COLOR.mud : COLOR.wetStone);
+      });
     });
-    return parts;
   }
 
   /** Lay the island's leaning bare trunks out over the water, and the logs that have fallen at its foot. */
@@ -367,12 +349,10 @@ WeirPool.richmondBackChannel = (() => {
   /** Line the foot of the Middlesex bank with mud and stones, and run rough stone steps up it. */
   function foreshoreParts() {
     const random = seededRandom(309);
-    const stones = Array.from({ length: 260 }, () => {
+    const stones = Array.from({ length: 120 }, () => {
       const [u, v] = [WALL.from + random() * (WALL.to - WALL.from), -0.7 + random() * 1.1];
-      const geometry = new THREE.DodecahedronGeometry(0.07 + random() * random() * 0.26, 0)
-        .scale(1, 0.55, 1)
-        .translate(...at(u, v, 0.02 + Math.max(0, v + 0.4) * 0.9));
-      return { geometry, color: random() < 0.5 ? COLOR.mud : COLOR.wetStone };
+      const position = at(u, v, 0.02 + Math.max(0, v + 0.4) * 0.9);
+      return stonePart(position, random, random() < 0.5 ? COLOR.mud : COLOR.wetStone);
     });
     const { ground } = WeirPool.world.LEVELS;
     const steps = Array.from({ length: 11 }, (_, i) =>
@@ -386,14 +366,14 @@ WeirPool.richmondBackChannel = (() => {
     return [...stones, ...steps];
   }
 
-  /** List the parts of the piles, the pontoons, the platform and the island's revetment, ready to merge. */
+  /** List the parts of the piles, the pontoons, the platform and the island's shore, ready to merge. */
   function listParts() {
     return [
       ...pileParts(),
       ...terraceRailParts(),
       ...platformParts(),
       ...pontoonParts(),
-      ...revetmentParts(),
+      ...islandShoreParts(),
       ...deadwoodParts(),
       ...foreshoreParts(),
     ];
