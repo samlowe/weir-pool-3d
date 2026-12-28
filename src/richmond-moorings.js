@@ -212,14 +212,49 @@ WeirPool.richmondMoorings = (() => {
 /** Cruisers against Corporation Island and the hire boats below the bridge. */
 WeirPool.riversideMoorings = (() => {
   const { besideLine, outlinesOf, outlineOf } = WeirPool.moorings;
+  /** The foot of the quay below the White Cross, going upstream, which the river leaves shingle along when low. */
+  const shingle = {
+    quay: [
+      [806, -3199],
+      [792, -3204],
+      [733, -3241],
+      [704, -3256],
+    ],
+    /** How far out from the quay it shows above the water at each of those points, in metres. */
+    widths: [0.6, 5, 4.5, 0.6],
+  };
+
+  /** List the points at the water's edge of the shingle, one out from each of the quay's. */
+  function shingleEdge() {
+    return shingle.quay.map(([x, z], i) => {
+      const [from, to] = [
+        shingle.quay[Math.max(0, i - 1)],
+        shingle.quay[Math.min(shingle.quay.length - 1, i + 1)],
+      ];
+      const { dirX, dirZ } = WeirPool.util.frameBetween(from, to);
+      return [x + dirZ * shingle.widths[i], z - dirX * shingle.widths[i]];
+    });
+  }
   /** How each mapped houseboat off Ducks Walk looks, by its OpenStreetMap id, as seen in photographs from the river. */
   const HOMES = {
     893135327: { kind: "barge", color: 0x8a332c, roof: 0x3c3432 },
-    893135328: { kind: "cabin", color: 0x27466b, roof: 0xd9d6cc },
+    893135328: { kind: "cabin", color: 0x27466b, roof: 0xd9d6cc, isPlanted: true },
     893135329: { kind: "cabin", color: 0xe8e6de, roof: 0x55565a },
-    893135330: { kind: "cabin", color: 0xd8d2c0, roof: 0x6a5548, hasTerrace: true },
+    893135330: {
+      kind: "cabin",
+      color: 0xd8d2c0,
+      roof: 0x6a5548,
+      hasTerrace: true,
+      isPlanted: true,
+    },
     893135331: { kind: "cabin", color: 0x3f5a50, roof: 0xd9d6cc },
-    893135332: { kind: "cabin", color: 0xecebe4, roof: 0x55565a, hasTerrace: true },
+    893135332: {
+      kind: "cabin",
+      color: 0xecebe4,
+      roof: 0x55565a,
+      hasTerrace: true,
+      isPlanted: true,
+    },
     893135333: { kind: "cabin", color: 0xecebe4, roof: 0x7a7e80 },
     893135334: {
       kind: "cabin",
@@ -228,20 +263,30 @@ WeirPool.riversideMoorings = (() => {
       upper: [0.15, 0.85],
       upperColor: 0x70503c,
     },
-    893135335: { kind: "cabin", color: 0xe9e7df, roof: 0xb8b4aa, hasTerrace: true },
-    893135336: { kind: "cabin", color: 0xdcd9d0, roof: 0x4a4d52 },
+    893135335: {
+      kind: "cabin",
+      color: 0xe9e7df,
+      roof: 0xb8b4aa,
+      hasTerrace: true,
+      isPlanted: true,
+    },
+    893135336: { kind: "cabin", color: 0xdcd9d0, roof: 0x4a4d52, barnRoof: [0.08, 0.92] },
     893135337: {
       kind: "tall",
       color: 0xecebe4,
       lowerColor: 0x2b4a75,
-      roof: 0x2150a8,
+      roof: 0xd9d6cc,
       hasTerrace: true,
+      tarpaulin: [0.5, 0.95],
     },
     893135338: { kind: "cabin", color: 0xe4e2da, roof: 0x6d7076 },
     893135339: { kind: "barge", color: 0x26292c, roof: 0x8b3a30 },
   };
 
-  /** Moor each home where OpenStreetMap has it, as long as its footprint there and, if it has a cabin, as broad. */
+  /**
+   * Moor each home where OpenStreetMap has it, as long as its footprint there and, if it has a cabin, as broad. Its bow points
+   * downstream, and it is marked as one that wants a gangway.
+   */
   function mooredHomes() {
     return (WeirPool.RICHMOND_TOWN?.floating ?? [])
       .filter(({ id }) => id in HOMES)
@@ -250,9 +295,9 @@ WeirPool.riversideMoorings = (() => {
         const sides = corners.map((from, i) =>
           WeirPool.util.frameBetween(from, corners[(i + 1) % corners.length]),
         );
-        const { dirX, dirZ } = sides.reduce((longest, side) =>
-          side.length > longest.length ? side : longest,
-        );
+        const longest = sides.reduce((best, side) => (side.length > best.length ? side : best));
+        const downstream = Math.sign(longest.dirX) || 1;
+        const [dirX, dirZ] = [longest.dirX * downstream, longest.dirZ * downstream];
         /** Find the least and most of the corners along a direction. */
         const spanAlong = (x, z) => {
           const places = corners.map(([px, pz]) => px * x + pz * z);
@@ -264,6 +309,7 @@ WeirPool.riversideMoorings = (() => {
         const isCabin = look.kind === "cabin" || look.kind === "tall";
         return {
           ...look,
+          isHome: true,
           x: dirX * mid - dirZ * side,
           z: dirZ * mid + dirX * side,
           angle: Math.atan2(dirX, dirZ),
@@ -365,6 +411,17 @@ WeirPool.riversideMoorings = (() => {
       trace(points);
       context.fill();
     }
+    trace([...shingle.quay, ...shingleEdge().reverse()]);
+    context.fill();
   }
-  return { boats, houseboats, skiffs, buoys, pier, draw };
+  return {
+    shingle,
+    shingleEdge,
+    boats,
+    houseboats,
+    skiffs,
+    buoys,
+    pier,
+    draw,
+  };
 })();

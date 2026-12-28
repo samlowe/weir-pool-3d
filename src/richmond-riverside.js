@@ -1011,6 +1011,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       ["oak", 865, -3173, 15, 15],
       ["ash", 785, -3221, 9, 8],
       ["oak", 797, -3262, 19, 16],
+      ["cedar", 760, -3285, 22, 17],
       ["willow", 438, -3281, 12, 13],
       ["ash", 455, -3268, 17, 13],
       ["willow", 476, -3256, 13, 15],
@@ -1074,6 +1075,95 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       plants.push(WeirPool.eelPieGreenery.grow(["ash", x, z, 12 + random() * 5, 12]));
     }
     return plants;
+  }
+
+  /** Lay the shingle below the White Cross, sloping from the foot of the quay down into the water, with larger stones on it. */
+  function shingleParts() {
+    const { shingle, shingleEdge } = WeirPool.riversideMoorings;
+    const edge = shingleEdge();
+    const random = util.seededRandom(1780);
+    const parts = [];
+    for (let i = 1; i < shingle.quay.length; i++) {
+      const [a, b, c, d] = [
+        [shingle.quay[i - 1], 0.75],
+        [shingle.quay[i], 0.75],
+        [edge[i], -0.25],
+        [edge[i - 1], -0.25],
+      ].map(([[x, z], y]) => [x, y, z]);
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute([a, b, c, a, c, d].flat(), 3),
+      );
+      geometry.computeVertexNormals();
+      parts.push({ geometry, color: 0x7d705c });
+      for (let n = 0; n < 70; n++) {
+        const [along, out] = [random(), random() * 0.8];
+        const mix = (k) => {
+          const near = a[k] + (b[k] - a[k]) * along;
+          return near + (d[k] + (c[k] - d[k]) * along - near) * out;
+        };
+        parts.push({
+          geometry: new THREE.IcosahedronGeometry(0.08 + random() * 0.14, 0).translate(
+            mix(0),
+            mix(1),
+            mix(2),
+          ),
+          color: [0x93866f, 0x655a49, 0xa79b84][n % 3],
+        });
+      }
+    }
+    return parts;
+  }
+
+  /** Run a railed gangway from the side of each houseboat that lies near enough to the bank up to the top of it. */
+  function gangwayParts() {
+    const { water } = reach.map;
+    const bank = water.slice(1).map((to, i) => [water[i], to]);
+    return WeirPool.riversideMoorings.houseboats
+      .filter((boat) => boat.isHome)
+      .flatMap((boat) => {
+        let nearest = { distance: Infinity };
+        for (const [from, to] of bank) {
+          const span = util.frameBetween(from, to);
+          const reached = (boat.x - from[0]) * span.dirX + (boat.z - from[1]) * span.dirZ;
+          const [x, , z] = span.at(0, 0, util.clamp(reached, 0, span.length));
+          const distance = Math.hypot(x - boat.x, z - boat.z);
+          if (distance < nearest.distance) nearest = { distance, x, z };
+        }
+        const half = (boat.beam ?? WeirPool.houseboats.BEAMS[boat.kind]) / 2;
+        if (nearest.distance > half + 7) return [];
+        const towards = [
+          (nearest.x - boat.x) / nearest.distance,
+          (nearest.z - boat.z) / nearest.distance,
+        ];
+        const at = (distance, y) => [
+          boat.x + towards[0] * distance,
+          y,
+          boat.z + towards[1] * distance,
+        ];
+        const [foot, top] = [at(half - 0.2, 0.7), at(nearest.distance + 0.8, ground + 0.05)];
+        const across = [-towards[1] * 0.45, towards[0] * 0.45];
+        const beside = ([x, y, z], side, up) => [
+          x + across[0] * side,
+          y + up,
+          z + across[1] * side,
+        ];
+        const rod = (from, to, radius, color) => ({
+          geometry: util.rodBetween(from, to, radius),
+          color,
+        });
+        return [
+          ...[-0.6, 0, 0.6].map((side) =>
+            rod(beside(foot, side, 0), beside(top, side, 0), 0.17, 0x8a765c),
+          ),
+          ...[-1, 1].flatMap((side) => [
+            rod(beside(foot, side, 0.95), beside(top, side, 0.95), 0.04, 0xd8d8d0),
+            rod(beside(foot, side, 0), beside(foot, side, 0.95), 0.04, 0xd8d8d0),
+            rod(beside(top, side, 0), beside(top, side, 0.95), 0.04, 0xd8d8d0),
+          ]),
+        ];
+      });
   }
 
   /** Iron lamp standards along the lower walk. */
@@ -1165,6 +1255,8 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       ...lamps(quay, [9, 29, 49, 69, 89, 109, 141, 165, 190, 215, 241], 3),
       ...lamps(cholmondeley.walk, [30, 75, 120, 165, 210], 2.4),
       ...pierParts(),
+      ...shingleParts(),
+      ...gangwayParts(),
       ...listParts(),
     ],
     promenade: clear,

@@ -275,6 +275,21 @@ WeirPool.richmondCholmondeley = (() => {
     }
   }
 
+  /** Set slatted benches beside the walk, facing the river. */
+  function benches(kit) {
+    const { besideLine } = WeirPool.moorings;
+    for (const along of [48, 98, 146, 188]) {
+      const { x, z, angle } = besideLine(walk, along, 2.6, 0.2);
+      const frame = kit.createFrame([x, z], [Math.sin(angle), Math.cos(angle)]);
+      const timber = (rect, heights) =>
+        kit.addMass(frame, rect, heights, kit.surfaces.timber, 0x9a7a52);
+      timber([-0.9, 0.9, -0.2, 0.26], [0.42, 0.49]);
+      timber([-0.9, 0.9, -0.28, -0.22], [0.58, 0.92]);
+      for (const u of [-0.82, 0.76])
+        kit.addMass(frame, [u, u + 0.06, -0.26, 0.2], [0, 0.62], kit.surfaces.plain, 0x26282a);
+    }
+  }
+
   /** Add all that is built to the riverside's material batches. */
   function build(kit) {
     asgillHouse(kit);
@@ -282,6 +297,7 @@ WeirPool.richmondCholmondeley = (() => {
     gardenWalls(kit);
     campShedding(kit);
     waterSteps(kit);
+    benches(kit);
   }
 
   /** Plant the three clipped conical trees between the walk and the garden wall, each of ever smaller bushes. */

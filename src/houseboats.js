@@ -133,12 +133,68 @@ WeirPool.houseboats = (() => {
     ];
   }
 
+  /** Curve a barn roof over part of a cabin's flat one. */
+  function barnRoofParts({ from, to, half, height }) {
+    const vault = (radius, long, rise) =>
+      new THREE.CylinderGeometry(radius, radius, long, 16)
+        .rotateX(Math.PI / 2)
+        .scale(1, rise / radius, 1)
+        .translate(0, height, (from + to) / 2);
+    return [
+      { geometry: vault(half, to - from, 1.25), color: 0x8d8a80 },
+      { geometry: vault(half - 0.15, to - from + 0.06, 1.1), color: 0x7a5a42 },
+    ];
+  }
+
+  /** Lash a tarpaulin in humps over what is stowed on part of a roof. */
+  function tarpaulinParts({ from, to, half, height }) {
+    const count = Math.max(1, Math.round((to - from) / 1.8));
+    const long = (to - from) / count;
+    return Array.from({ length: count }, (_, i) => {
+      const tall = 0.45 + (i % 3) * 0.14;
+      return {
+        geometry: boxAt(
+          half * 1.8,
+          tall,
+          long - 0.08,
+          0,
+          height + tall / 2,
+          from + (i + 0.5) * long,
+        ),
+        color: i % 2 ? 0x1f55c8 : 0x2a66d8,
+      };
+    });
+  }
+
+  /** Crowd a roof's edges with shrubs, trailing greenery and flowers. */
+  function roofGardenParts({ from, to, half, height }) {
+    const greens = [0x4f7a34, 0x6f9444, 0x3d5c2a, 0x82a150];
+    const parts = [];
+    for (let z = from + 0.3, i = 0; z < to - 0.2; z += 0.62, i++) {
+      for (const side of [-1, 1]) {
+        const size = 0.24 + ((i * 3 + side + 4) % 4) * 0.08;
+        const isFlower = (i + (side > 0 ? 4 : 0)) % 11 === 0;
+        parts.push({
+          geometry: new THREE.IcosahedronGeometry(size, 0).translate(
+            side * (half - 0.25),
+            height + size * 0.8,
+            z,
+          ),
+          color: isFlower ? 0xc2486a : greens[(i + side + 4) % greens.length],
+        });
+      }
+    }
+    return parts;
+  }
+
   /**
    * Build a flat hull with a boarded cabin, and a stove pipe.
    * @param {object} boat Its length, kind and colours, as for moor. A tall one has two floors. Others may have a smaller cabin on the
    *   roof, by the share of the length that it starts and ends at (upper) and its own colour (upperColor), a railed terrace there
    *   (hasTerrace), awnings over that (hasAwning), a colour for the rails and for posts down its sides (trim), its own beam in
-   *   metres (beam) and another colour for its lower floor (lowerColor).
+   *   metres (beam) and another colour for its lower floor (lowerColor). Over part of the roof, by the shares of the cabin where it
+   *   starts and ends, it may have a curved barn roof (barnRoof) or a tarpaulin (tarpaulin), and it may be crowded with plants
+   *   (isPlanted).
    * @returns {{geometry: THREE.BufferGeometry, color: number}[]} The parts.
    */
   function cabinParts({
@@ -153,6 +209,9 @@ WeirPool.houseboats = (() => {
     trim,
     beam: ownBeam,
     lowerColor,
+    barnRoof,
+    tarpaulin,
+    isPlanted,
   }) {
     const beam = ownBeam ?? BEAMS[kind];
     const [deck, storey] = [0.62, 2.25];
@@ -211,6 +270,15 @@ WeirPool.houseboats = (() => {
     if (trim) parts.push(...balustradeParts({ ...terrace, foot: deck }));
     if (hasTerrace) parts.push(...terraceParts(terrace));
     if (hasAwning) parts.push(...awningParts(terrace));
+    const overTop = ([start, end], half) => ({
+      from: from + long * start,
+      to: from + long * end,
+      half,
+      height: top,
+    });
+    if (barnRoof) parts.push(...barnRoofParts(overTop(barnRoof, beam / 2 - 0.2)));
+    if (tarpaulin) parts.push(...tarpaulinParts(overTop(tarpaulin, beam / 2 - 0.3)));
+    if (isPlanted) parts.push(...roofGardenParts(terrace));
     return parts;
   }
 
