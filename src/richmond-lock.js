@@ -13,12 +13,104 @@ WeirPool.richmondLock = (() => {
   /** Height of the lower edge of a footbridge rib, from spring to crown and back. */
   const lockSoffit = (u) => 3.6 + 3.9 * (1 - u * u);
 
+  const roadDeck = 9.6;
+  const roadSoffit = (u) => roadDeck - 2 - 4.5 * u * u;
+
+  /** Add Twickenham's concrete finishes to the riverside material batches, in bridge metres. */
+  function twickenhamDetails(kit) {
+    const { frame, supports, width } = crossings.all.find(({ kind }) => kind === "road");
+    const half = width / 2;
+    const { addPanel, surfaces, clad, addBar } = kit;
+    const random = util.seededRandom(1933);
+    const concrete = 0xc6b496;
+    const patina = 0x60847a;
+    const at = (s, t, y) => frame.at(t, y, s);
+    const local = { at: (s, y, v) => at(s, -v, y) };
+
+    /** Follow the same 24 chords as the structural arch, with darker concrete inside. */
+    function lining(start, end) {
+      const section = (i) => [util.lerp(start, end, i / 24), roadSoffit(i / 12 - 1)];
+      const tones = [concrete, 0x908471, 0x736a5d, 0x908471, concrete];
+      const bands = [-half, -half + 0.55, -half + 2.6, half - 2.6, half - 0.55, half];
+      for (let i = 0; i < 24; i++) {
+        const [a, low] = section(i);
+        const [b, high] = section(i + 1);
+        for (let j = 1; j < bands.length; j++) {
+          const t = bands[j - 1];
+          const u = bands[j];
+          addPanel(surfaces.render, [
+            at(a, t, low - 0.025), at(b, t, high - 0.025),
+            at(b, u, high - 0.025), at(a, u, low - 0.025),
+          ], [[a, t], [b, t], [b, u], [a, u]], tones[j - 1]);
+        }
+        for (const side of [-1, 1]) {
+          const wall = kit.createWall(local, [a, -side * half], [b, -side * half]);
+          const span = b - a;
+          const shade = random() > 0.8 ? 0xbca989 : concrete;
+          clad(wall, [[0, low], [span, high], [span, roadDeck - 0.49], [0, roadDeck - 0.49]],
+            surfaces.render, shade, side * 0.025);
+          clad(wall, [[0, low - 0.025], [span, high - 0.025], [span, high + 0.37], [0, low + 0.37]],
+            surfaces.render, 0xb29d80, side * 0.06);
+        }
+      }
+    }
+
+    /** Ribbed waterline and sloping cutwater nose, inside the existing pier footprint. */
+    function cutwater(s, side) {
+      const end = half + 1.94;
+      const face = (x, t, y) => at(s + x, side * t, y);
+      for (const sign of [-1, 1]) {
+        const x = sign * 1.8;
+        for (let i = 0; i < 24; i++) {
+          const point = (k, y) => {
+            const u = k / 24;
+            const out = x * (1 - u) + sign * (k % 2 ? 0.055 : 0);
+            return face(out, half + 1.94 * u, y);
+          };
+          const top = (k) => 2.96 - 1.68 * k / 24;
+          addPanel(surfaces.render, [point(i, -0.6), point(i + 1, -0.6),
+            point(i + 1, top(i + 1)), point(i, top(i))],
+          [[i / 9, 0], [(i + 1) / 9, 0], [(i + 1) / 9, top(i + 1)], [i / 9, top(i)]],
+          i % 2 ? 0x524d40 : 0x393831);
+        }
+        addPanel(surfaces.render, [face(x, half, 2.96), face(0, end, 1.28), face(0, half, 4.08)],
+          [[0, 0], [1.8, 2.8], [1.8, 0]], 0xa89578);
+        addPanel(surfaces.plain, [face(x, half + 0.04, 2.96), face(0, half + 0.04, 4.08), face(x, half + 0.04, 4.08)],
+          [[0, 0], [1.8, 1.12], [0, 1.12]], 0x84755e);
+      }
+      const wall = kit.createWall(local, [s - side * 2, -side * half], [s + side * 2, -side * half]);
+      const outline = [[1.3, 4.04], [2.7, 4.04], [2.54, 7.3], [2, 8.06], [1.46, 7.3]];
+      clad(wall, outline, surfaces.plain, bronze, 0.09);
+      clad(wall, [[1.42, 4.16], [2.58, 4.16], [2.43, 7.26], [2, 7.89], [1.57, 7.26]],
+        surfaces.plain, 0x302d28, 0.12);
+      addBar(wall, [1.96, 2.04], [8, 9.03], [0.03, 0.14], bronze);
+    }
+
+    for (let i = 1; i < supports.length; i++) lining(supports[i - 1], supports[i]);
+    for (const side of [-1, 1]) {
+      const wall = kit.createWall(local, [-side * 46, -side * half], [side * 46, -side * half]);
+      addBar(wall, [0, 92], [8.92, 9.18], [0, 0.27], 0x978369);
+      addBar(wall, [0, 92], [9.15, 9.27], [0, 0.35], 0xcab998);
+      for (const s of supports.slice(1, -1)) {
+        cutwater(s, side);
+        const centre = 46 + side * s - Math.sign(side * s) * 5.2;
+        kit.addSign(wall, [centre - 3.12, 8.13, 6.24, 0.64], "TWICKENHAM BRIDGE", {
+          board: "#c6b496", ink: "#564123", font: "bold SIZEpx Georgia",
+        });
+      }
+      for (let i = 0; i < wall.length * 4; i++) {
+        const x = i / 4;
+        addBar(wall, [x, x + 0.04], [roadDeck, roadDeck + 1.08], [0, 0.06], patina);
+      }
+    }
+  }
+
   /** Build each bridge in the same axes as its collision outlines. */
   function crossingParts({ frame, width, supports, kind }) {
     const rail = kind === "rail";
     const lock = kind === "lock";
     const road = kind === "road";
-    const deck = lock ? 9 : rail ? 9.1 : 9.6;
+    const deck = lock ? 9 : rail ? 9.1 : roadDeck;
     const half = width / 2;
     const parts = [];
     const at = (s, t, y) => frame.at(t, y, s);
@@ -27,11 +119,118 @@ WeirPool.richmondLock = (() => {
     const rod = (a, b, radius, color, sides = 8, tip = radius) =>
       parts.push({ geometry: util.rodBetween(a, b, radius, sides, tip), color });
 
-    /** Solid spandrels on the road bridge, open ribs on the railway and twin footways. */
+    /** Extrude a profile drawn along the bridge, centred on the specified offset upstream. */
+    function profile(shape, mid, t, breadth, color) {
+      const geometry = new THREE.ExtrudeGeometry(shape, { depth: breadth, bevelEnabled: false })
+        .translate(0, 0, -breadth / 2)
+        .rotateY(frame.angle - Math.PI / 2)
+        .translate(...at(mid, t, 0));
+      parts.push({ geometry, color });
+    }
+
+    /** Four flanged arch ribs tied together beneath each railway span. */
+    function railwaySpan(mid, length) {
+      const paint = 0xb3b069;
+      const flange = 0xd0c882;
+      const shadow = 0x666940;
+      const spacing = length / 24;
+      const ribs = [-3.9, -1, 1, 3.9];
+      const beamFoot = deck - 1.16;
+      const foot = (i) => beamFoot - 0.84 - 4 * (i / 12) ** 2;
+
+      /** Sweep a web or flange along the same chords so their edges coincide. */
+      function strip(bottom, top, breadth, color) {
+        const shape = new THREE.Shape();
+        shape.moveTo(-length / 2, foot(-12) + bottom);
+        for (let i = -11; i <= 12; i++) shape.lineTo(i * spacing, foot(i) + bottom);
+        for (let i = 12; i >= -12; i--) shape.lineTo(i * spacing, foot(i) + top);
+        for (const t of ribs) profile(shape, mid, t, breadth, color);
+      }
+      strip(0.05, 0.79, 0.28, paint);
+      strip(0, 0.065, 0.55, flange);
+      strip(0.78, 0.84, 0.55, flange);
+
+      // The small cream arches have open centres through to the next rib.
+      const cap = new THREE.Shape();
+      const radius = (spacing - 0.16) / 2;
+      cap.moveTo(-radius, beamFoot + 0.01);
+      cap.lineTo(-radius, beamFoot - 0.63);
+      for (let i = 1; i <= 10; i++) {
+        const angle = i * Math.PI / 10;
+        cap.lineTo(-radius * Math.cos(angle), beamFoot - 0.63 + 0.51 * Math.sin(angle));
+      }
+      cap.lineTo(radius, beamFoot + 0.01);
+      for (const t of ribs) {
+        block(mid, t, beamFoot + 0.25, length, 0.42, 0.5, paint);
+        for (let i = -11; i <= 11; i++) {
+          const s = mid + i * spacing;
+          const base = foot(i) + 0.78;
+          block(s, t, (base + beamFoot) / 2, 0.16, 0.28, beamFoot - base, cream);
+          block(s, t, foot(i) + 0.42, 0.075, 0.51, 0.76, shadow);
+          block(s, t, beamFoot + 0.23, 0.085, 0.55, 0.46, shadow);
+          if (i < 11 && Math.abs(i + 0.5) > 4)
+            profile(cap, s + spacing / 2, t, 0.28, cream);
+        }
+      }
+
+      for (let i = -10; i <= 10; i += 2) {
+        const s = mid + i * spacing;
+        block(s, 0, beamFoot + 0.2, 0.24, width, 0.42, iron);
+        block(s, 0, foot(i) + 0.32, 0.17, 7.8, 0.2, shadow);
+        if (i === 10) continue;
+        for (const t of [-3.9, 3.9]) {
+          rod(at(s, t, foot(i) + 0.34), at(s + 2 * spacing, -t, foot(i + 2) + 0.34), 0.082, shadow, 4);
+          if (Math.abs(i + 1) >= 5)
+            rod(at(s, t, foot(i) + 0.38), at(s, -t, beamFoot + 0.2), 0.074, iron, 4);
+        }
+      }
+
+      // Batch the small heads in a single mesh per span.
+      const heads = [];
+      for (const side of [-1, 1]) {
+        const t = side * 4.05;
+        for (let i = -11; i < 11; i++) {
+          for (let j = 0; j < 6; j++) {
+            const u = (j + 0.5) / 6;
+            const s = mid + (i + u) * spacing;
+            for (const h of [0.14, 0.7]) {
+              const y = util.lerp(foot(i), foot(i + 1), u) + h;
+              const corners = [[0, 0.032], [-0.032, 0], [0, -0.032], [0.032, 0]];
+              for (const k of [0, 1, 2, 0, 2, 3]) {
+                const [x, dy] = corners[k];
+                heads.push(...at(s + x * side, t, y + dy));
+              }
+            }
+          }
+        }
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(heads, 3));
+      geometry.computeVertexNormals();
+      parts.push({ geometry, color: shadow });
+    }
+
+    /** Rounded masonry pier courses, darkened below the high-water mark. */
+    function railwayPier(s) {
+      for (const [low, high, radius, color] of [
+        [-1, 0.61, 1.8, 0x36392d], [0.61, 1.45, 1.8, 0x46443b],
+        [1.45, 1.86, 1.8, 0x6a6153], [1.86, 2.28, 1.8, 0x796a5c],
+        [2.28, 2.72, 1.8, 0x857967], [2.72, 2.89, 1.9, 0x524c41],
+        [2.89, 3.08, 1.96, stone], [3.08, 3.84, 1.68, 0x998f7a],
+      ]) {
+        block(s, 0, (low + high) / 2, radius * 2, width, high - low, color);
+        for (const t of [-half, half]) rod(at(s, t, low), at(s, t, high), radius, color, 16);
+      }
+      for (const t of [-half, half]) {
+        rod(at(s, t, 3.84), at(s, t, 4.14), 1.68, stone, 16, 1.45);
+        block(s, t, 6.6, 1.82, 0.94, 5.12, 0x8c735b);
+        block(s, t, deck + 0.2, 2.05, 1.16, 0.42, stone);
+      }
+    }
+
+    /** Solid spandrels on the road bridge and open ribs on the lock footways. */
     function arch(mid, length, t, breadth) {
-      const spring = 3.1;
-      const rise = deck - spring - 2;
-      const soffit = lock ? lockSoffit : (u) => spring + rise * (1 - u * u);
+      const soffit = lock ? lockSoffit : roadSoffit;
       const shape = new THREE.Shape();
       shape.moveTo(-length / 2, soffit(-1));
       for (let i = 1; i <= 24; i++) {
@@ -40,20 +239,16 @@ WeirPool.richmondLock = (() => {
       }
       for (let i = 24; i >= 0; i--) {
         const u = i / 12 - 1;
-        shape.lineTo(u * length / 2, road ? deck - 0.5 : soffit(u) + (lock ? 0.5 : 0.84));
+        shape.lineTo(u * length / 2, road ? deck - 0.5 : soffit(u) + 0.5);
       }
-      const geometry = new THREE.ExtrudeGeometry(shape, { depth: breadth, bevelEnabled: false })
-        .translate(0, 0, -breadth / 2)
-        .rotateY(frame.angle - Math.PI / 2)
-        .translate(...at(mid, t, 0));
-      parts.push({ geometry, color: road ? stone : lock ? cream : green });
+      profile(shape, mid, t, breadth, road ? stone : cream);
       if (road) return;
       for (let i = -11; i <= 11; i++) {
-        const foot = soffit(i / 12) + (lock ? 0.39 : 0.76);
+        const foot = soffit(i / 12) + 0.39;
         const s = mid + i * length / 24;
-        block(s, t, (foot + deck) / 2, 0.19, breadth, deck - foot, lock ? cream : 0x9da69d);
+        block(s, t, (foot + deck) / 2, 0.19, breadth, deck - foot, cream);
         if (Math.abs(i) > 5)
-          block(s, t, deck - 0.68, 0.44, breadth, 0.35, lock ? cream : 0x9da69d);
+          block(s, t, deck - 0.68, 0.44, breadth, 0.35, cream);
       }
     }
 
@@ -76,11 +271,7 @@ WeirPool.richmondLock = (() => {
       const length = supports[i] - supports[i - 1];
       const mid = supports[i] - length / 2;
       if (road) arch(mid, length, 0, width);
-      if (rail) {
-        for (const t of [-3.9, -1, 1, 3.9]) arch(mid, length, t, 0.48);
-        for (let j = -4; j <= 4; j++)
-          block(mid + j * 3, 0, deck - 0.9, 0.28, width, 0.38, iron);
-      }
+      if (rail) railwaySpan(mid, length);
       if (lock) {
         for (const t of [-2.2, 2.2]) arch(mid, length, t, 1.5);
         if (i > 1 && i < supports.length - 1)
@@ -98,20 +289,24 @@ WeirPool.richmondLock = (() => {
       for (const t of [-3.05, -1.61, 1.61, 3.05]) block(0, t, deck + 0.1, 146, 0.14, 0.2, iron);
     }
     for (const s of supports.slice(1, -1)) {
-      const base = rail ? 0x736557 : lock ? 0x675347 : stone;
+      if (road) {
+        block(s, 0, 1, 3.6, width, 4.1, 0x49463c);
+        block(s, 0, 3.51, 3.6, width, 1.1, 0x857964);
+        continue;
+      }
+      if (rail) {
+        railwayPier(s);
+        continue;
+      }
+      const base = 0x675347;
       block(s, 0, 1.35, 3.6, width, 5, base);
       for (const t of [-half, half]) {
         rod(at(s, t, -1), at(s, t, 3.7), 1.8, base, 14);
         rod(at(s, t, 3.7), at(s, t, 4), 1.92, stone, 14);
-        if (road) {
-          for (const sign of [-1, 1])
-            rod(at(s + sign * 1.48, t, 3.9), at(s, t, 8.3), 0.17, bronze);
-        } else {
-          block(s, t, 6.65, 1.75, 0.85, 5.55, lock ? 0x98a697 : iron);
-          block(s, t, deck + 0.3, 2, 1.2, 0.35, cream);
-        }
+        block(s, t, 6.65, 1.75, 0.85, 5.55, 0x98a697);
+        block(s, t, deck + 0.3, 2, 1.2, 0.35, cream);
       }
-      if (lock) block(s, 0, 6.4, 2.2, width, 5.3, 0x859684);
+      block(s, 0, 6.4, 2.2, width, 5.3, 0x859684);
     }
     for (const s of [supports[0], supports.at(-1)]) {
       const from = Math.abs(s) - 1;
@@ -119,11 +314,23 @@ WeirPool.richmondLock = (() => {
     }
     for (const t of [-half, half]) {
       if (lock) block(0, t * 0.72, deck - 0.25, 130, 2, 0.5, 0xb3b9a2);
-      block(0, t, deck - 0.23, extent * 2, 0.4, 0.6, rail ? green : lock ? 0xe2bb7b : stone);
-      for (const h of [0.45, 1.08]) block(0, t, deck + h, extent * 2, 0.1, 0.1, lock ? cream : green);
+      block(0, t, deck - 0.23, extent * 2, 0.4, 0.6, rail ? 0xaea58e : lock ? 0xe2bb7b : stone);
+      if (rail) {
+        block(0, t, deck - 0.49, extent * 2, 0.58, 0.12, cream);
+        for (const h of [0.38, 0.76, 1.13]) block(0, t, deck + h, extent * 2, 0.054, 0.054, stone);
+      } else {
+        for (const h of [0.45, 1.08]) block(0, t, deck + h, extent * 2, 0.1, 0.1, lock ? cream : green);
+      }
       for (let s = -extent; s <= extent; s += lock ? 0.85 : 1.8)
         block(s, t, deck + 0.54, 0.085, 0.1, 1.1, lock ? cream : iron);
-      if (road) for (const s of supports) light(s, t);
+      if (road) {
+        for (const s of supports) light(s, t * 0.81);
+        for (let s = -45; s <= 45; s += 15) {
+          rod(at(s, t, deck), at(s, t, deck + 2.8), 0.115, 0x527568, 8, 0.07);
+          rod(at(s, t, deck + 2.8), at(s, t, deck + 3.22), 0.105, 0xd7d4bd, 8, 0.17);
+          rod(at(s, t, deck + 3.22), at(s, t, deck + 3.29), 0.19, iron);
+        }
+      }
       if (lock) for (let i = 1; i < supports.length; i++) light((supports[i - 1] + supports[i]) / 2, t);
     }
     if (!lock) return parts;
@@ -478,5 +685,5 @@ WeirPool.richmondLock = (() => {
     return parts;
   }
 
-  return { walk, listParts: () => [...crossings.all.flatMap(crossingParts), ...railings()] };
+  return { walk, twickenhamDetails, listParts: () => [...crossings.all.flatMap(crossingParts), ...railings()] };
 })();

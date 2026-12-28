@@ -1,5 +1,5 @@
 /*
- * Richmond Bridge (James Paine and Kenton Couse, 1774 to 1777, widened upstream in 1937), which closes the world. It is built along
+ * Richmond Bridge (James Paine and Kenton Couse, 1774 to 1777, widened upstream in 1937). It is built along
  * its own axes: s metres from the Middlesex end towards Surrey, y up, and o metres upstream of the middle of the road.
  */
 WeirPool.richmondBridge = (() => {
@@ -388,15 +388,12 @@ WeirPool.richmondBridge = (() => {
     }
   }
 
-  /**
-   * Set a plain moulded ring round the upstream face of each arch, with a thin lip round its outside. The downstream face is never
-   * seen, so it is left bare.
-   */
-  function addArchRings(faces, arches) {
+  /** Set a plain moulded ring round each opening on the specified bridge face. */
+  function addArchRings(faces, arches, side) {
     for (const { centre, half, radius, middle, sweep } of arches) {
       const depth = RING.depth * (half < 3 ? 0.65 : 1);
       const wedge = ([from, to], [inner, outer], proud) =>
-        [HALF_WIDTH, HALF_WIDTH + proud].map((o) =>
+        [side * HALF_WIDTH, side * (HALF_WIDTH + proud)].map((o) =>
           [
             [from, inner],
             [to, inner],
@@ -466,12 +463,11 @@ WeirPool.richmondBridge = (() => {
 
   /**
    * Build each pier's broad, blunt base and the courses that step in from it, the half-round column that rises from them, and the
-   * drum that caps it at the parapet. Those downstream are never seen, so are left out.
+   * drum that caps it at the parapet.
    */
-  function addCutwaters(faces) {
+  function addCutwaters(faces, side) {
     const { radius, drum } = COLUMN;
-    const side = 1;
-    const color = STONE.widened;
+    const color = side > 0 ? STONE.widened : STONE.old;
     for (const { s } of PIER_DIES) {
       const pier = PIER_CENTRES.indexOf(s);
       const size = pier < 0 ? 0.8 : 1;
@@ -513,7 +509,7 @@ WeirPool.richmondBridge = (() => {
       const at = side * HALF_WIDTH;
       faces.band(stations, roadAt, [-0.12, 0.08], [at, at + side * 0.42], STONE.dressed);
       faces.band(stations, roadAt, [-0.3, -0.12], [at, at + side * 0.24], STONE.shade);
-      for (let s = 4; side > 0 && s < 150; s += 0.72) {
+      for (let s = 4; s < 150; s += 0.72) {
         if (PIER_DIES.some((die) => Math.abs(s - die.s) < die.half + 0.1)) continue;
         const [o0, o1] = [at, at + side * 0.34];
         const y = roadAt(s) - 0.12;
@@ -763,6 +759,63 @@ WeirPool.richmondBridge = (() => {
     );
   }
 
+  /** Build the Surrey walkway once, independently of the repeated river and land arches. */
+  function addSurreyWalkway({ halfWidth, path }, paint, furnishings) {
+    const positions = [];
+    const uvs = [];
+    const rail = halfWidth - 0.09;
+    const bar = (a, b, radius) =>
+      furnishings.push({ geometry: rodBetween(a, b, radius, 8), color: PAINT.iron });
+
+    /** Sweep the slab and both upstands between consecutive deck sections. */
+    function slab(a, b, left, right, low, high, color) {
+      const section = ([s, o, y]) => [
+        [s + left, y + low, o], [s + right, y + low, o],
+        [s + right, y + high, o], [s + left, y + high, o],
+      ];
+      paint.block(section(a), section(b), color);
+    }
+
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1];
+      const b = path[i];
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const panels = Math.ceil(length / 1.85);
+      slab(a, b, -halfWidth, halfWidth, -0.32, 0, PAINT.paving);
+      for (const side of [-1, 1]) {
+        const edge = side * rail;
+        const at = (u, h) => [lerp(a[0], b[0], u) + edge, lerp(a[2], b[2], u) + h, lerp(a[1], b[1], u)];
+        slab(a, b, edge - 0.09, edge + 0.09, 0, 0.18, STONE.shade);
+        for (const h of [0.21, 1.12]) bar(at(0, h), at(1, h), 0.039);
+        for (let j = i === 1 ? 0 : 1; j <= panels; j++)
+          bar(at(j / panels, 0.16), at(j / panels, 1.12), 0.037);
+        for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
+          positions.push(...at(u, 0.21 + v * 0.91));
+          uvs.push(u * length / 0.09, v * 10);
+        }
+      }
+    }
+    for (const [s, o, y] of path.slice(1, -1)) {
+      for (const dx of [-0.75, 0.75]) bar([s + dx, -1, o], [s + dx, y - 0.28, o], 0.15);
+    }
+
+    // One repeating wire cell keeps the handrails transparent without hundreds of individual bars.
+    const map = canvasTexture(32, 32, (ctx) => {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, 32, 2);
+      ctx.fillRect(0, 0, 2, 32);
+    }, { repeat: true });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.computeVertexNormals();
+    const fence = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+      map, color: PAINT.iron, side: THREE.DoubleSide, transparent: true, depthWrite: false,
+    }));
+    fence.name = "richmond-bridge-surrey-mesh";
+    return fence;
+  }
+
   /** Move something built along the bridge's own axes to where the bridge stands. */
   function placementOf({ start, along, upstream }) {
     return new THREE.Matrix4()
@@ -776,7 +829,7 @@ WeirPool.richmondBridge = (() => {
 
   /**
    * Build the bridge.
-   * @returns {THREE.Object3D[]} The stonework, the road with its lamps and traffic, and the instanced balusters; nothing if the
+   * @returns {THREE.Object3D[]} The stonework, the road with its lamps and traffic, balusters and walkway mesh; nothing if the
    *   reach has not said where the bridge stands.
    */
   function build() {
@@ -789,16 +842,21 @@ WeirPool.richmondBridge = (() => {
     const paint = createFaces(false);
     addFaces(stone, arches, stations);
     addSoffits(stone, arches);
-    addArchRings(stone, arches);
-    addCutwaters(stone);
+    for (const side of [-1, 1]) {
+      addArchRings(stone, arches, side);
+      addCutwaters(stone, side);
+    }
     addCornice(stone, stations);
     addParapets(stone, stations);
     addWingWalls(stone);
     addRoad(paint, stations);
 
+    const rails = [];
+    const fence = addSurreyWalkway(site.walkway, paint, rails);
     const painted = paint.toGeometry();
     const furnishings = [
       { geometry: painted },
+      ...rails,
       ...PIER_DIES.flatMap(({ s }) =>
         [-1, 1].flatMap((side) => lampParts(s, side > 0 ? HALF_WIDTH + 0.35 : 0.15 - HALF_WIDTH)),
       ),
@@ -825,7 +883,7 @@ WeirPool.richmondBridge = (() => {
     masonry.name = "richmond-bridge-stone";
     fittings.name = "richmond-bridge-fittings";
     balusters.name = "richmond-bridge-balusters";
-    return [masonry, fittings, balusters].map((mesh) => {
+    return [masonry, fittings, balusters, fence].map((mesh) => {
       mesh.applyMatrix4(placement);
       mesh.castShadow = mesh.receiveShadow = true;
       return mesh;

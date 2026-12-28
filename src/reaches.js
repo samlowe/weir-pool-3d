@@ -369,6 +369,14 @@ WeirPool.RICHMOND_BRIDGE = {
   piers: [46.95, 65.95, 88.05, 107.05],
   pierHalfThickness: 1.9,
   cutwater: 7.3,
+  /** Surrey river arch only. Each section gives [s, upstream offset, deck height]. */
+  walkway: {
+    halfWidth: 1.18,
+    path: [
+      [125, -16, 2.72], [121.5, -12, 2.72], [118.3, -7, 2.05],
+      [118.3, 0, 2.05], [118.3, 7, 2.05], [121.5, 12, 2.72], [125, 16, 2.72],
+    ],
+  },
   /**
    * Find the map position of a point on the bridge.
    * @param {number} s Metres along it from its Middlesex end.
@@ -419,6 +427,11 @@ WeirPool.defineReach({
       trace([bridge.at(s, -reachOut), bridge.at(s, reachOut)]);
       context.stroke();
     }
+    const { path, halfWidth } = bridge.walkway;
+    const edge = (offset) => path.map(([s, o]) => bridge.at(s + offset, o));
+    context.fillStyle = "#000";
+    trace([...edge(-halfWidth), ...edge(halfWidth).reverse()]);
+    context.fill();
     WeirPool.richmondMoorings?.draw(sheet);
   },
 });
