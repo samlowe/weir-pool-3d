@@ -26,10 +26,10 @@ WeirPool.REACH_DATA["richmond-riverside"] = (() => {
     ],
     piers: [],
     woods: [],
-    paths: [],
+    paths: WeirPool.RICHMOND_TOWN?.paths ?? [],
     lakes: [],
     bridges: [],
-    buildings: [],
+    buildings: WeirPool.RICHMOND_TOWN?.buildings ?? [],
     stub: {
       water: [...left, -40, -3770, -95, -3890, -108, -4010, -5, -4010, 6, -3910, ...right],
       islands: [],

@@ -2,27 +2,59 @@
  * The models and the clearance field share the same pier and gate positions. */
 WeirPool.richmondCrossings = (() => {
   /** Lay out an ordered set of arches between support centres. */
-  function crossing(kind, centre, width, supports, direction) {
+  function crossing({ kind, centre, width, supports, direction, deck, end, spread }) {
     const [x, z] = centre;
     const frame = WeirPool.util.frameBetween(centre, [x + direction, z - 1]);
     const point = (s, t = 0) => {
       const [px, , pz] = frame.at(t, 0, s);
       return [px, pz];
     };
-    const extent = width / 2 + 4;
-    const plot = [point(-76, extent), point(76, extent), point(76, -extent), point(-76, -extent)];
-    return { kind, centre, width, supports, frame, point, plot };
+    const extent = width / 2 + spread;
+    const plot = [
+      point(-end, extent),
+      point(end, extent),
+      point(end, -extent),
+      point(-end, -extent),
+    ];
+    return { kind, centre, width, supports, deck, end, frame, point, plot };
   }
 
-  const rail = crossing("rail", [453, -3338], 9, [-45.75, -15.25, 15.25, 45.75], 0.833);
-  const road = crossing("road", [399, -3382], 21.3, [-45.6, -15.7, 15.7, 45.6], 0.833);
-  const lock = crossing("lock", [197, -3582], 6, [-52, -34.5, -11.5, 11.5, 34.5, 54], 1);
+  const rail = crossing({
+    kind: "rail",
+    centre: [453, -3338],
+    width: 9,
+    supports: [-45.75, -15.25, 15.25, 45.75],
+    direction: 0.833,
+    deck: 9.1,
+    end: 240,
+    spread: 11,
+  });
+  const road = crossing({
+    kind: "road",
+    centre: [399, -3382],
+    width: 21.3,
+    supports: [-45.6, -15.7, 15.7, 45.6],
+    direction: 0.833,
+    deck: 9.6,
+    end: 190,
+    spread: 11,
+  });
+  const lock = crossing({
+    kind: "lock",
+    centre: [197, -3582],
+    width: 6,
+    supports: [-52, -34.5, -11.5, 11.5, 34.5, 54],
+    direction: 1,
+    deck: 9,
+    end: 76,
+    spread: 4,
+  });
   const all = [rail, road, lock];
   const walls = [39, 50.9];
   /** Both leaves share one closed mitre upstream of the hinge line. */
   function gatePair(t) {
     const mitre = lock.point((walls[0] + walls[1]) / 2, t + 1.05);
-    return [walls[0] + 2, walls[1] - 2].map(s => ({ hinge: lock.point(s, t), mitre }));
+    return [walls[0] + 2, walls[1] - 2].map((s) => ({ hinge: lock.point(s, t), mitre }));
   }
   const gates = [...gatePair(-38.1), ...gatePair(38.1)];
   // Footprints along the footbridge (s) and upstream of it (from, to).

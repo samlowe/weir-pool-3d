@@ -54,7 +54,7 @@ WeirPool.moorings = (() => {
   /** List the corners of the water that each boat takes up, the cruisers' first. */
   const outlinesOf = (cruisers, houseboats) => [
     ...cruisers.map((boat) => outlineOf(boat, boat.length * CRUISER_HALF_BEAM)),
-    ...houseboats.map((boat) => outlineOf(boat, BEAMS[boat.kind] / 2)),
+    ...houseboats.map((boat) => outlineOf(boat, (boat.beam ?? BEAMS[boat.kind]) / 2)),
   ];
 
   return { CRUISER_HALF_BEAM, walk, besideLine, outlineOf, outlinesOf };

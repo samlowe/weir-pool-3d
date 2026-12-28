@@ -209,6 +209,66 @@ WeirPool.richmondMoorings = (() => {
 /** Cruisers against Corporation Island and the hire boats below the bridge. */
 WeirPool.riversideMoorings = (() => {
   const { besideLine, outlinesOf, outlineOf } = WeirPool.moorings;
+  /** How each mapped houseboat off Ducks Walk looks, by its OpenStreetMap id, as seen in photographs from the river. */
+  const HOMES = {
+    893135327: { kind: "barge", color: 0x8a332c, roof: 0x3c3432 },
+    893135328: { kind: "cabin", color: 0x27466b, roof: 0xd9d6cc },
+    893135329: { kind: "cabin", color: 0xe8e6de, roof: 0x55565a },
+    893135330: { kind: "cabin", color: 0xd8d2c0, roof: 0x6a5548, hasTerrace: true },
+    893135331: { kind: "cabin", color: 0x3f5a50, roof: 0xd9d6cc },
+    893135332: { kind: "cabin", color: 0xecebe4, roof: 0x55565a, hasTerrace: true },
+    893135333: { kind: "cabin", color: 0xecebe4, roof: 0x7a7e80 },
+    893135334: {
+      kind: "cabin",
+      color: 0x2c3134,
+      roof: 0x8a6a52,
+      upper: [0.15, 0.85],
+      upperColor: 0x70503c,
+    },
+    893135335: { kind: "cabin", color: 0xe9e7df, roof: 0xb8b4aa, hasTerrace: true },
+    893135336: { kind: "cabin", color: 0xdcd9d0, roof: 0x4a4d52 },
+    893135337: {
+      kind: "tall",
+      color: 0xecebe4,
+      lowerColor: 0x2b4a75,
+      roof: 0x2150a8,
+      hasTerrace: true,
+    },
+    893135338: { kind: "cabin", color: 0xe4e2da, roof: 0x6d7076 },
+    893135339: { kind: "barge", color: 0x26292c, roof: 0x8b3a30 },
+  };
+
+  /** Moor each home where OpenStreetMap has it, as long as its footprint there and, if it has a cabin, as broad. */
+  function mooredHomes() {
+    return (WeirPool.RICHMOND_TOWN?.floating ?? [])
+      .filter(({ id }) => id in HOMES)
+      .map(({ id, points }) => {
+        const corners = WeirPool.util.toPoints(points);
+        const sides = corners.map((from, i) =>
+          WeirPool.util.frameBetween(from, corners[(i + 1) % corners.length]),
+        );
+        const { dirX, dirZ } = sides.reduce((longest, side) =>
+          side.length > longest.length ? side : longest,
+        );
+        /** Find the least and most of the corners along a direction. */
+        const spanAlong = (x, z) => {
+          const places = corners.map(([px, pz]) => px * x + pz * z);
+          return [Math.min(...places), Math.max(...places)];
+        };
+        const [along, across] = [spanAlong(dirX, dirZ), spanAlong(-dirZ, dirX)];
+        const [mid, side] = [(along[0] + along[1]) / 2, (across[0] + across[1]) / 2];
+        const look = HOMES[id];
+        const isCabin = look.kind === "cabin" || look.kind === "tall";
+        return {
+          ...look,
+          x: dirX * mid - dirZ * side,
+          z: dirZ * mid + dirX * side,
+          angle: Math.atan2(dirX, dirZ),
+          length: along[1] - along[0],
+          ...(isCabin && { beam: Math.min(across[1] - across[0], 6) }),
+        };
+      });
+  }
   const island = [
     [807.8, -3106.4],
     [771.5, -3139.6],
@@ -218,10 +278,20 @@ WeirPool.riversideMoorings = (() => {
     ...besideLine(island, along, 4.5, [8, 7, 9.5, 8.6][i % 4]),
     style: i % 5,
   }));
-  const gardens = [[679, -3143], [646, -3164], [607, -3198], [598, -3204], [505, -3250]];
-  for (const [along, length, style] of [[7, 11, 1], [39, 8, 3], [63, 10, 0], [118, 12, 2], [149, 9, 4]])
+  const gardens = [
+    [679, -3143],
+    [646, -3164],
+    [607, -3198],
+    [598, -3204],
+    [505, -3250],
+  ];
+  for (const [along, length, style] of [
+    [7, 11, 1],
+    [39, 8, 3],
+    [63, 10, 0],
+  ])
     boats.push({ ...besideLine(gardens, along, 6, length), style });
-  const [rail, road, lock] = WeirPool.richmondCrossings.all;
+  const [, road, lock] = WeirPool.richmondCrossings.all;
   // Covered cruisers off Ranelagh Drive and the launches alongside the lock island.
   const alongside = WeirPool.richmondCrossings.landing.s - 3.1;
   for (const [s, t, length, style] of [
@@ -230,12 +300,18 @@ WeirPool.riversideMoorings = (() => {
     [alongside, 12, 9, 2],
     [alongside, 25, 6.4, 1],
   ])
-    boats.push({ ...besideLine([lock.point(s, t), lock.point(s, t + length)], 0, 0, length), style });
+    boats.push({
+      ...besideLine([lock.point(s, t), lock.point(s, t + length)], 0, 0, length),
+      style,
+    });
   const houseboats = [
-    { ...besideLine([rail.point(-32, 28), rail.point(-32, 8)], 1, 0, 14),
-      kind: "workboat", color: 0x242b39, roof: 0xe7dfcc },
-    { ...besideLine([road.point(31, 47), road.point(31, 17)], 2, 0, 18),
-      kind: "narrowboat", color: 0x773937, roof: 0x444148 },
+    ...mooredHomes(),
+    {
+      ...besideLine([road.point(31, 47), road.point(31, 17)], 2, 0, 18),
+      kind: "narrowboat",
+      color: 0x773937,
+      roof: 0x444148,
+    },
   ];
   const bank = [
     [924, -3088],
@@ -249,10 +325,28 @@ WeirPool.riversideMoorings = (() => {
     paint: [0x266966, 0xb54131, 0x254473, 0xb67936, 0xe1d7b9][i % 5],
   }));
   const pier = [
-    { line: [[765, -3224], [758, -3211]], half: 1.35 },
-    { line: [[746, -3216], [768, -3202]], half: 1.8 },
+    {
+      line: [
+        [765, -3224],
+        [758, -3211],
+      ],
+      half: 1.35,
+    },
+    {
+      line: [
+        [746, -3216],
+        [768, -3202],
+      ],
+      half: 1.8,
+    },
   ];
-  const buoys = [[817, -3109], [775, -3146], [732, -3171], [880, -3124], [843, -3164]];
+  const buoys = [
+    [817, -3109],
+    [775, -3146],
+    [732, -3171],
+    [880, -3124],
+    [843, -3164],
+  ];
   /** Mark the same hulls on the clearance field as on the water. */
   function draw({ context, trace }) {
     context.fillStyle = "#000";

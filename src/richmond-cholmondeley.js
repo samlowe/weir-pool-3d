@@ -1,0 +1,316 @@
+/*
+ * The Surrey bank from Friars Lane to the railway bridge: Asgill House, the white gazebo, the garden walls and hedges behind
+ * Cholmondeley Walk, and the planted bank in front of it. Places are from OpenStreetMap; the looks and heights are judged from
+ * photographs taken from the river and from above.
+ */
+WeirPool.richmondCholmondeley = (() => {
+  const { util, world } = WeirPool;
+  const { ground } = world.LEVELS;
+  const data = WeirPool.RICHMOND_TOWN;
+  const ASGILL_ID = "43632975";
+  const GAZEBO_ID = "327813089";
+  /** Cholmondeley Walk as mapped, from Friars Lane to the railway bridge. */
+  const walk = [
+    [749.5, -3244.6],
+    [735.9, -3253.8],
+    [584.6, -3331.1],
+    [538.6, -3350.9],
+    [515.4, -3365],
+    [506, -3370.8],
+  ];
+  /** The water's edge along it, running upstream. */
+  const edge = [
+    [489.4, -3366.2],
+    [540, -3335.7],
+    [733.2, -3241.3],
+  ];
+  /** The stretch of x over which the Surrey bank is planted rather than walled. */
+  const BANK = { from: 485, to: 745 };
+  /** Which way is downstream along the river front of the house and the gazebo, seen from the water. */
+  const DOWNSTREAM = [0.877, 0.481];
+  const STONE = 0xc7b48d;
+  const DRESSING = 0xd9cba8;
+  const RUSTICATION = 0xa9976f;
+  const GLASS = 0x2b3538;
+  const LEAD = 0x6d7176;
+  const BRICK = 0x9a624a;
+  const WHITE = 0xf0eee4;
+
+  /** Set a sash window into a wall, with a sill, and a round head over it if asked. */
+  function window(kit, wall, [middle, foot, width, height], isArched = false) {
+    const { surfaces } = kit;
+    if (isArched) {
+      kit.clad(
+        wall,
+        kit.archOf(middle, foot, width + 0.36, height + 0.2),
+        surfaces.render,
+        DRESSING,
+        0.03,
+      );
+      kit.clad(wall, kit.archOf(middle, foot, width, height), surfaces.plain, WHITE, 0.05);
+    } else {
+      kit.addBar(
+        wall,
+        [middle - width / 2 - 0.14, middle + width / 2 + 0.14],
+        [foot - 0.05, foot + height + 0.14],
+        [0, 0.06],
+        DRESSING,
+      );
+    }
+    const glazed = isArched ? height - width / 2 : height;
+    kit.addOpening(wall, "sash", [middle - width / 2, foot, width, glazed], 0.08);
+    kit.addBar(
+      wall,
+      [middle - width / 2 - 0.2, middle + width / 2 + 0.2],
+      [foot - 0.18, foot - 0.04],
+      [0, 0.18],
+      DRESSING,
+    );
+  }
+
+  /** Dress a wall: grooved stone for the ground floor, then a band above it and a cornice under the eaves. */
+  function dress(kit, wall, eaves) {
+    for (let y = 0.5; y < 3.8; y += 0.46)
+      kit.addBar(wall, [0, wall.length], [y, y + 0.05], [0, 0.03], RUSTICATION);
+    kit.addBar(wall, [0, wall.length], [3.95, 4.2], [0, 0.16], DRESSING);
+    kit.addBar(wall, [0, wall.length], [eaves - 0.3, eaves], [0, 0.28], DRESSING);
+  }
+
+  /** Build Asgill House: a tall middle with a canted bay to the river, between lower wings, under broad shallow roofs. */
+  function asgillHouse(kit) {
+    const { surfaces } = kit;
+    const frame = kit.createFrame([534.7, -3377.7], DOWNSTREAM);
+    const [wingEaves, eaves] = [8.2, 11.2];
+    const wings = [
+      [0, 5.6, 0.3, 11],
+      [15.4, 21, 0.3, 11],
+    ];
+    const middle = [5.6, 15.4, 0, 12.3];
+    const bay = [
+      [5.6, 0],
+      [8.2, -2.5],
+      [12.8, -2.5],
+      [15.4, 0],
+    ];
+
+    wings.forEach((wing, i) => {
+      kit.addMass(frame, wing, [-0.2, wingEaves], surfaces.render, STONE);
+      const [u0, u1, v0, v1] = wing;
+      kit.addSlopedRoof(frame, [u0 - 0.7, u1 + 0.7, v0 - 0.7, v1 + 0.7], {
+        eaves: wingEaves,
+        crown: wingEaves + 1.9,
+        inset: 3.2,
+        color: LEAD,
+      });
+      const { front, back, left, right } = kit.wallsOf(frame, wing);
+      for (const wall of [front, back]) {
+        dress(kit, wall, wingEaves);
+        window(kit, wall, [2.8, 1, 1.3, 2.5], true);
+        window(kit, wall, [2.8, 4.9, 1.2, 2.3], i === 0 && wall === back);
+      }
+      const outer = i === 0 ? left : right;
+      dress(kit, outer, wingEaves);
+      for (const along of [2.8, 7.9]) {
+        window(kit, outer, [along, 1, 1.2, 2.4], true);
+        window(kit, outer, [along, 4.9, 1.15, 2.2]);
+      }
+      const peak = outer.length / 2;
+      kit.clad(
+        outer,
+        [
+          [0.3, wingEaves],
+          [outer.length - 0.3, wingEaves],
+          [peak, wingEaves + 1.7],
+        ],
+        surfaces.render,
+        STONE,
+        0.3,
+      );
+      for (const along of [0.3, outer.length - 0.3])
+        kit.addBrace(outer, [along, wingEaves], [peak, wingEaves + 1.7], DRESSING, 0.2);
+    });
+
+    kit.addMass(frame, middle, [-0.2, eaves], surfaces.render, STONE);
+    for (let i = 1; i < bay.length; i++) {
+      const wall = kit.createWall(frame, bay[i - 1], bay[i]);
+      kit.cladStrip(wall, [-0.2, eaves], surfaces.render, STONE);
+      dress(kit, wall, eaves);
+      const centre = wall.length / 2;
+      window(kit, wall, [centre, 1, 1.3, 2.5], true);
+      window(kit, wall, [centre, 4.9, 1.2, 2.4]);
+      window(kit, wall, [centre, 8.8, 1, 1.1]);
+    }
+    const peak = frame.at(10.5, eaves + 2, 2.6);
+    const lip = [
+      [4.9, -0.4],
+      [7.9, -3.2],
+      [13.1, -3.2],
+      [16.1, -0.4],
+    ].map(([u, v]) => frame.at(u, eaves, v));
+    for (let i = 1; i < lip.length; i++)
+      kit.addPanel(
+        surfaces.plain,
+        [lip[i - 1], lip[i], peak],
+        [
+          [0, 0],
+          [1, 0],
+          [0.5, 1],
+        ],
+        LEAD,
+      );
+    kit.addSlopedRoof(frame, [4.9, 16.1, -0.4, 13], {
+      eaves,
+      crown: eaves + 2.7,
+      inset: 4.6,
+      color: LEAD,
+    });
+    kit.addChimney(frame, [8.4, 12.6, 5.6, 7.2], [12.8, 15.2], {
+      pots: 6,
+      color: STONE,
+      potColor: DRESSING,
+    });
+
+    const back = kit.wallsOf(frame, middle).back;
+    dress(kit, back, eaves);
+    for (const along of [2.1, 7.7]) window(kit, back, [along, 1, 1.25, 2.5], true);
+    kit.clad(back, kit.archOf(4.9, -0.1, 1.7, 3.5), surfaces.render, DRESSING, 0.04);
+    kit.addOpening(back, "doors", [4.25, 0, 1.3, 2.6], 0.08, 0x55504a);
+    for (const along of [2.1, 4.9, 7.7]) {
+      window(kit, back, [along, 4.9, 1.2, 2.4]);
+      window(kit, back, [along, 8.8, 1, 1.1]);
+      kit.addBar(back, [along - 0.75, along + 0.75], [10.05, 10.2], [0, 0.34], LEAD);
+    }
+    kit.clad(
+      back,
+      [
+        [4, 7.55],
+        [5.8, 7.55],
+        [4.9, 8.2],
+      ],
+      surfaces.render,
+      DRESSING,
+      0.14,
+    );
+  }
+
+  /** Build the little white gazebo, with two pointed windows over the walk and battlements on top. */
+  function gazebo(kit) {
+    const { surfaces } = kit;
+    const frame = kit.createFrame([738.4, -3298.4], DOWNSTREAM);
+    const top = 7;
+    const body = [-3.2, 3.2, -3, 3];
+    kit.addMass(frame, body, [-0.2, top], surfaces.render, WHITE);
+    for (const wall of Object.values(kit.wallsOf(frame, body))) {
+      kit.addBar(wall, [0, wall.length], [top - 0.55, top - 0.35], [0, 0.14], WHITE);
+      for (let along = 0; along <= wall.length - 0.6; along += (wall.length - 0.6) / 4)
+        kit.addBar(wall, [along, along + 0.6], [top, top + 0.6], [-0.3, 0], WHITE);
+    }
+    const { front } = kit.wallsOf(frame, body);
+    const pointed = (middle, foot, half, spring, apex) => [
+      [middle - half, foot],
+      [middle + half, foot],
+      [middle + half, spring],
+      [middle, apex],
+      [middle - half, spring],
+    ];
+    for (const middle of [2, 4.4]) {
+      kit.clad(front, pointed(middle, 3.75, 0.72, 5, 6), surfaces.render, 0xd8d5c8, 0.03);
+      kit.clad(front, pointed(middle, 3.9, 0.55, 4.95, 5.75), surfaces.plain, GLASS, 0.05);
+      kit.addBar(front, [middle - 0.03, middle + 0.03], [3.9, 5.7], [0.05, 0.09], WHITE);
+      kit.addBar(front, [middle - 0.55, middle + 0.55], [4.9, 4.97], [0.05, 0.09], WHITE);
+      kit.addBar(front, [middle - 0.62, middle + 0.62], [2.55, 3.35], [0, 0.07], 0xdedbce);
+    }
+    kit.addMass(frame, [-3.6, 6.6, -3.7, -3], [-0.2, 2.2], surfaces.render, WHITE);
+  }
+
+  /** Stand the mapped brick walls behind the walk and about the gardens. */
+  function gardenWalls(kit) {
+    const map = kit.createFrame([0, 0], [1, 0]);
+    for (const { kind, points } of data.barriers) {
+      if (kind !== "wall") continue;
+      const line = util.toPoints(points);
+      for (let i = 1; i < line.length; i++) {
+        const [[ax, az], [bx, bz]] = [line[i - 1], line[i]];
+        const nearWalk = util.distanceToPolyline(ax, az, walk) < 30;
+        if (ax < BANK.from || ax > BANK.to || (az > -3230 && !nearWalk)) continue;
+        const height = nearWalk ? 1.5 : 3;
+        const wall = kit.createWall(map, [ax, -az], [bx, -bz]);
+        kit.addBar(
+          wall,
+          [0, wall.length],
+          [-0.2, height],
+          [-0.17, 0.17],
+          BRICK,
+          kit.surfaces.brick,
+        );
+        kit.addBar(wall, [0, wall.length], [height, height + 0.12], [-0.23, 0.23], DRESSING);
+      }
+    }
+  }
+
+  /** Board the foot of the bank with dark timber piles by the railway bridge. */
+  function campShedding(kit) {
+    const map = kit.createFrame([0, 0], [1, 0]);
+    const [[ax, az], [bx, bz]] = edge;
+    const wall = kit.createWall(map, [ax, -az], [bx, -bz]);
+    const [foot, top] = [-ground - 1, -ground + 0.65];
+    kit.addBar(wall, [0, wall.length], [foot, top], [-0.12, 0.12], 0x463d33);
+    for (let along = 0.5; along < wall.length; along += 1.6)
+      kit.addBar(wall, [along, along + 0.28], [foot, top + 0.18], [-0.24, 0.24], 0x35302a);
+  }
+
+  /** Add all that is built to the riverside's material batches. */
+  function build(kit) {
+    asgillHouse(kit);
+    gazebo(kit);
+    gardenWalls(kit);
+    campShedding(kit);
+  }
+
+  /** List the trees about the house, the weeds and loosestrife along the water, and the mapped hedges. */
+  function listPlants() {
+    const { besideLine } = WeirPool.moorings;
+    const random = util.seededRandom(1757);
+    const { grow } = WeirPool.eelPieGreenery;
+    const plants = [
+      ["oak", 527, -3389, 19, 17],
+      ["shrub", 533, -3384, 6, 6],
+      ["ash", 567, -3364, 9, 4, [0.31, 0.34, 0.15]],
+      ["ash", 567, -3371, 8, 4, [0.31, 0.34, 0.17]],
+      ["oak", 576, -3387, 16, 13, [0.02, 0.34, 0.2]],
+      ["ash", 529, -3394, 13, 5, [0.31, 0.34, 0.15]],
+      ["oak", 520, -3400, 14, 13],
+      ["ash", 508, -3389, 12, 10],
+    ].map(([species, x, z, height, breadth, tint]) =>
+      grow([species, x, z, height, breadth, ground - 0.1, tint]),
+    );
+    const length = 270;
+    for (let along = 1; along < length; along += 0.9) {
+      const { x, z } = besideLine(edge, along, 0.3 + random() * 2.2, 0.2);
+      const isFlowering = random() < 0.4;
+      const species = isFlowering || random() < 0.5 ? "shrub" : "reeds";
+      const tint = isFlowering ? [0.87, 0.28, 0.4] : undefined;
+      plants.push(grow([species, x, z, 0.7 + random() * 0.7, 1.4, ground - 0.9, tint]));
+    }
+    for (const { kind, points } of data.barriers) {
+      if (kind !== "hedge") continue;
+      const line = util.toPoints(points);
+      for (let i = 1; i < line.length; i++) {
+        const span = util.frameBetween(line[i - 1], line[i]);
+        for (let along = 0; along < span.length; along += 1.1) {
+          const [x, , z] = span.at(0, 0, along);
+          if (x > BANK.from && x < BANK.to) plants.push(grow(["shrub", x, z, 1.5, 1.6]));
+        }
+      }
+    }
+    return plants;
+  }
+
+  return {
+    builtIds: new Set([ASGILL_ID, GAZEBO_ID]),
+    walk,
+    isPlantedBank: (x) => x > BANK.from && x < BANK.to,
+    build,
+    listPlants,
+  };
+})();

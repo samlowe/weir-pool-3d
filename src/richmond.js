@@ -552,7 +552,9 @@ WeirPool.reachDesigns.richmond = (() => {
       .filter(({ id }) => !builders.some((builder) => builder?.builtIds.has(id)))
       .map(measure)
       .filter(
-        ({ points }) => !points.some(([x, z]) => hill?.isRaised(x, z)) && !isAcrossBridge(points) &&
+        ({ points }) =>
+          !points.some(([x, z]) => hill?.isRaised(x, z)) &&
+          !isAcrossBridge(points) &&
           !points.some(([x, z]) => riverside && util.pointInPolygon(x, z, riverside.promenade)),
       );
     const beyond = standing
@@ -617,7 +619,8 @@ WeirPool.reachDesigns.richmond = (() => {
   const parking = [bridge.at(1, 9), bridge.at(14, 9), bridge.at(14, 21), bridge.at(1, 21)];
   const cutsByBridge = WeirPool.richmondBoathouses?.groundCuts ?? [];
   /** Skip only the bank segments faced by the draw dock and the landing steps. */
-  const isReplacedBank = (x, z) => cutsByBridge.some((outline) => util.pointInPolygon(x, z, outline));
+  const isReplacedBank = (x, z) =>
+    cutsByBridge.some((outline) => util.pointInPolygon(x, z, outline));
 
   const moorings = WeirPool.richmondMoorings;
 

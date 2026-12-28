@@ -13,7 +13,7 @@ WeirPool.richmondLock = (() => {
   /** Height of the lower edge of a footbridge rib, from spring to crown and back. */
   const lockSoffit = (u) => 3.6 + 3.9 * (1 - u * u);
 
-  const roadDeck = 9.6;
+  const { deck: roadDeck } = crossings.all.find(({ kind }) => kind === "road");
   const roadSoffit = (u) => roadDeck - 2 - 4.5 * u * u;
 
   /** Add Twickenham's concrete finishes to the riverside material batches, in bridge metres. */
@@ -38,19 +38,51 @@ WeirPool.richmondLock = (() => {
         for (let j = 1; j < bands.length; j++) {
           const t = bands[j - 1];
           const u = bands[j];
-          addPanel(surfaces.render, [
-            at(a, t, low - 0.025), at(b, t, high - 0.025),
-            at(b, u, high - 0.025), at(a, u, low - 0.025),
-          ], [[a, t], [b, t], [b, u], [a, u]], tones[j - 1]);
+          addPanel(
+            surfaces.render,
+            [
+              at(a, t, low - 0.025),
+              at(b, t, high - 0.025),
+              at(b, u, high - 0.025),
+              at(a, u, low - 0.025),
+            ],
+            [
+              [a, t],
+              [b, t],
+              [b, u],
+              [a, u],
+            ],
+            tones[j - 1],
+          );
         }
         for (const side of [-1, 1]) {
           const wall = kit.createWall(local, [a, -side * half], [b, -side * half]);
           const span = b - a;
           const shade = random() > 0.8 ? 0xbca989 : concrete;
-          clad(wall, [[0, low], [span, high], [span, roadDeck - 0.49], [0, roadDeck - 0.49]],
-            surfaces.render, shade, side * 0.025);
-          clad(wall, [[0, low - 0.025], [span, high - 0.025], [span, high + 0.37], [0, low + 0.37]],
-            surfaces.render, 0xb29d80, side * 0.06);
+          clad(
+            wall,
+            [
+              [0, low],
+              [span, high],
+              [span, roadDeck - 0.49],
+              [0, roadDeck - 0.49],
+            ],
+            surfaces.render,
+            shade,
+            side * 0.025,
+          );
+          clad(
+            wall,
+            [
+              [0, low - 0.025],
+              [span, high - 0.025],
+              [span, high + 0.37],
+              [0, low + 0.37],
+            ],
+            surfaces.render,
+            0xb29d80,
+            side * 0.06,
+          );
         }
       }
     }
@@ -67,22 +99,66 @@ WeirPool.richmondLock = (() => {
             const out = x * (1 - u) + sign * (k % 2 ? 0.055 : 0);
             return face(out, half + 1.94 * u, y);
           };
-          const top = (k) => 2.96 - 1.68 * k / 24;
-          addPanel(surfaces.render, [point(i, -0.6), point(i + 1, -0.6),
-            point(i + 1, top(i + 1)), point(i, top(i))],
-          [[i / 9, 0], [(i + 1) / 9, 0], [(i + 1) / 9, top(i + 1)], [i / 9, top(i)]],
-          i % 2 ? 0x524d40 : 0x393831);
+          const top = (k) => 2.96 - (1.68 * k) / 24;
+          addPanel(
+            surfaces.render,
+            [point(i, -0.6), point(i + 1, -0.6), point(i + 1, top(i + 1)), point(i, top(i))],
+            [
+              [i / 9, 0],
+              [(i + 1) / 9, 0],
+              [(i + 1) / 9, top(i + 1)],
+              [i / 9, top(i)],
+            ],
+            i % 2 ? 0x524d40 : 0x393831,
+          );
         }
-        addPanel(surfaces.render, [face(x, half, 2.96), face(0, end, 1.28), face(0, half, 4.08)],
-          [[0, 0], [1.8, 2.8], [1.8, 0]], 0xa89578);
-        addPanel(surfaces.plain, [face(x, half + 0.04, 2.96), face(0, half + 0.04, 4.08), face(x, half + 0.04, 4.08)],
-          [[0, 0], [1.8, 1.12], [0, 1.12]], 0x84755e);
+        addPanel(
+          surfaces.render,
+          [face(x, half, 2.96), face(0, end, 1.28), face(0, half, 4.08)],
+          [
+            [0, 0],
+            [1.8, 2.8],
+            [1.8, 0],
+          ],
+          0xa89578,
+        );
+        addPanel(
+          surfaces.plain,
+          [face(x, half + 0.04, 2.96), face(0, half + 0.04, 4.08), face(x, half + 0.04, 4.08)],
+          [
+            [0, 0],
+            [1.8, 1.12],
+            [0, 1.12],
+          ],
+          0x84755e,
+        );
       }
-      const wall = kit.createWall(local, [s - side * 2, -side * half], [s + side * 2, -side * half]);
-      const outline = [[1.3, 4.04], [2.7, 4.04], [2.54, 7.3], [2, 8.06], [1.46, 7.3]];
+      const wall = kit.createWall(
+        local,
+        [s - side * 2, -side * half],
+        [s + side * 2, -side * half],
+      );
+      const outline = [
+        [1.3, 4.04],
+        [2.7, 4.04],
+        [2.54, 7.3],
+        [2, 8.06],
+        [1.46, 7.3],
+      ];
       clad(wall, outline, surfaces.plain, bronze, 0.09);
-      clad(wall, [[1.42, 4.16], [2.58, 4.16], [2.43, 7.26], [2, 7.89], [1.57, 7.26]],
-        surfaces.plain, 0x302d28, 0.12);
+      clad(
+        wall,
+        [
+          [1.42, 4.16],
+          [2.58, 4.16],
+          [2.43, 7.26],
+          [2, 7.89],
+          [1.57, 7.26],
+        ],
+        surfaces.plain,
+        0x302d28,
+        0.12,
+      );
       addBar(wall, [1.96, 2.04], [8, 9.03], [0.03, 0.14], bronze);
     }
 
@@ -95,7 +171,9 @@ WeirPool.richmondLock = (() => {
         cutwater(s, side);
         const centre = 46 + side * s - Math.sign(side * s) * 5.2;
         kit.addSign(wall, [centre - 3.12, 8.13, 6.24, 0.64], "TWICKENHAM BRIDGE", {
-          board: "#c6b496", ink: "#564123", font: "bold SIZEpx Georgia",
+          board: "#c6b496",
+          ink: "#564123",
+          font: "bold SIZEpx Georgia",
         });
       }
       for (let i = 0; i < wall.length * 4; i++) {
@@ -106,11 +184,10 @@ WeirPool.richmondLock = (() => {
   }
 
   /** Build each bridge in the same axes as its collision outlines. */
-  function crossingParts({ frame, width, supports, kind }) {
+  function crossingParts({ frame, width, supports, kind, deck }) {
     const rail = kind === "rail";
     const lock = kind === "lock";
     const road = kind === "road";
-    const deck = lock ? 9 : rail ? 9.1 : roadDeck;
     const half = width / 2;
     const parts = [];
     const at = (s, t, y) => frame.at(t, y, s);
@@ -156,7 +233,7 @@ WeirPool.richmondLock = (() => {
       cap.moveTo(-radius, beamFoot + 0.01);
       cap.lineTo(-radius, beamFoot - 0.63);
       for (let i = 1; i <= 10; i++) {
-        const angle = i * Math.PI / 10;
+        const angle = (i * Math.PI) / 10;
         cap.lineTo(-radius * Math.cos(angle), beamFoot - 0.63 + 0.51 * Math.sin(angle));
       }
       cap.lineTo(radius, beamFoot + 0.01);
@@ -168,8 +245,7 @@ WeirPool.richmondLock = (() => {
           block(s, t, (base + beamFoot) / 2, 0.16, 0.28, beamFoot - base, cream);
           block(s, t, foot(i) + 0.42, 0.075, 0.51, 0.76, shadow);
           block(s, t, beamFoot + 0.23, 0.085, 0.55, 0.46, shadow);
-          if (i < 11 && Math.abs(i + 0.5) > 4)
-            profile(cap, s + spacing / 2, t, 0.28, cream);
+          if (i < 11 && Math.abs(i + 0.5) > 4) profile(cap, s + spacing / 2, t, 0.28, cream);
         }
       }
 
@@ -179,7 +255,13 @@ WeirPool.richmondLock = (() => {
         block(s, 0, foot(i) + 0.32, 0.17, 7.8, 0.2, shadow);
         if (i === 10) continue;
         for (const t of [-3.9, 3.9]) {
-          rod(at(s, t, foot(i) + 0.34), at(s + 2 * spacing, -t, foot(i + 2) + 0.34), 0.082, shadow, 4);
+          rod(
+            at(s, t, foot(i) + 0.34),
+            at(s + 2 * spacing, -t, foot(i + 2) + 0.34),
+            0.082,
+            shadow,
+            4,
+          );
           if (Math.abs(i + 1) >= 5)
             rod(at(s, t, foot(i) + 0.38), at(s, -t, beamFoot + 0.2), 0.074, iron, 4);
         }
@@ -195,7 +277,12 @@ WeirPool.richmondLock = (() => {
             const s = mid + (i + u) * spacing;
             for (const h of [0.14, 0.7]) {
               const y = util.lerp(foot(i), foot(i + 1), u) + h;
-              const corners = [[0, 0.032], [-0.032, 0], [0, -0.032], [0.032, 0]];
+              const corners = [
+                [0, 0.032],
+                [-0.032, 0],
+                [0, -0.032],
+                [0.032, 0],
+              ];
               for (const k of [0, 1, 2, 0, 2, 3]) {
                 const [x, dy] = corners[k];
                 heads.push(...at(s + x * side, t, y + dy));
@@ -213,10 +300,14 @@ WeirPool.richmondLock = (() => {
     /** Rounded masonry pier courses, darkened below the high-water mark. */
     function railwayPier(s) {
       for (const [low, high, radius, color] of [
-        [-1, 0.61, 1.8, 0x36392d], [0.61, 1.45, 1.8, 0x46443b],
-        [1.45, 1.86, 1.8, 0x6a6153], [1.86, 2.28, 1.8, 0x796a5c],
-        [2.28, 2.72, 1.8, 0x857967], [2.72, 2.89, 1.9, 0x524c41],
-        [2.89, 3.08, 1.96, stone], [3.08, 3.84, 1.68, 0x998f7a],
+        [-1, 0.61, 1.8, 0x36392d],
+        [0.61, 1.45, 1.8, 0x46443b],
+        [1.45, 1.86, 1.8, 0x6a6153],
+        [1.86, 2.28, 1.8, 0x796a5c],
+        [2.28, 2.72, 1.8, 0x857967],
+        [2.72, 2.89, 1.9, 0x524c41],
+        [2.89, 3.08, 1.96, stone],
+        [3.08, 3.84, 1.68, 0x998f7a],
       ]) {
         block(s, 0, (low + high) / 2, radius * 2, width, high - low, color);
         for (const t of [-half, half]) rod(at(s, t, low), at(s, t, high), radius, color, 16);
@@ -235,20 +326,19 @@ WeirPool.richmondLock = (() => {
       shape.moveTo(-length / 2, soffit(-1));
       for (let i = 1; i <= 24; i++) {
         const u = i / 12 - 1;
-        shape.lineTo(u * length / 2, soffit(u));
+        shape.lineTo((u * length) / 2, soffit(u));
       }
       for (let i = 24; i >= 0; i--) {
         const u = i / 12 - 1;
-        shape.lineTo(u * length / 2, road ? deck - 0.5 : soffit(u) + 0.5);
+        shape.lineTo((u * length) / 2, road ? deck - 0.5 : soffit(u) + 0.5);
       }
       profile(shape, mid, t, breadth, road ? stone : cream);
       if (road) return;
       for (let i = -11; i <= 11; i++) {
         const foot = soffit(i / 12) + 0.39;
-        const s = mid + i * length / 24;
+        const s = mid + (i * length) / 24;
         block(s, t, (foot + deck) / 2, 0.19, breadth, deck - foot, cream);
-        if (Math.abs(i) > 5)
-          block(s, t, deck - 0.68, 0.44, breadth, 0.35, cream);
+        if (Math.abs(i) > 5) block(s, t, deck - 0.68, 0.44, breadth, 0.35, cream);
       }
     }
 
@@ -283,11 +373,8 @@ WeirPool.richmondLock = (() => {
         }
       }
     }
-    const extent = lock ? 65 : 73;
-    if (!lock) block(0, 0, deck - 0.35, extent * 2, width, 0.7, rail ? iron : 0x787670);
-    if (rail) {
-      for (const t of [-3.05, -1.61, 1.61, 3.05]) block(0, t, deck + 0.1, 146, 0.14, 0.2, iron);
-    }
+    const extent = lock ? 65 : WeirPool.richmondApproaches.riverEnd;
+    if (!lock) block(0, 0, deck - 0.39, extent * 2, width, 0.7, rail ? iron : 0x787670);
     for (const s of supports.slice(1, -1)) {
       if (road) {
         block(s, 0, 1, 3.6, width, 4.1, 0x49463c);
@@ -308,9 +395,12 @@ WeirPool.richmondLock = (() => {
       }
       block(s, 0, 6.4, 2.2, width, 5.3, 0x859684);
     }
-    for (const s of [supports[0], supports.at(-1)]) {
-      const from = Math.abs(s) - 1;
-      block(Math.sign(s) * (from + extent) / 2, 0, deck / 2 - 0.5, extent - from, width, deck + 1, stone);
+    if (lock) {
+      for (const s of [supports[0], supports.at(-1)]) {
+        const from = Math.abs(s) - 1;
+        const middle = (Math.sign(s) * (from + extent)) / 2;
+        block(middle, 0, deck / 2 - 0.5, extent - from, width, deck + 1, stone);
+      }
     }
     for (const t of [-half, half]) {
       if (lock) block(0, t * 0.72, deck - 0.25, 130, 2, 0.5, 0xb3b9a2);
@@ -319,7 +409,8 @@ WeirPool.richmondLock = (() => {
         block(0, t, deck - 0.49, extent * 2, 0.58, 0.12, cream);
         for (const h of [0.38, 0.76, 1.13]) block(0, t, deck + h, extent * 2, 0.054, 0.054, stone);
       } else {
-        for (const h of [0.45, 1.08]) block(0, t, deck + h, extent * 2, 0.1, 0.1, lock ? cream : green);
+        for (const h of [0.45, 1.08])
+          block(0, t, deck + h, extent * 2, 0.1, 0.1, lock ? cream : green);
       }
       for (let s = -extent; s <= extent; s += lock ? 0.85 : 1.8)
         block(s, t, deck + 0.54, 0.085, 0.1, 1.1, lock ? cream : iron);
@@ -331,7 +422,8 @@ WeirPool.richmondLock = (() => {
           rod(at(s, t, deck + 3.22), at(s, t, deck + 3.29), 0.19, iron);
         }
       }
-      if (lock) for (let i = 1; i < supports.length; i++) light((supports[i - 1] + supports[i]) / 2, t);
+      if (lock)
+        for (let i = 1; i < supports.length; i++) light((supports[i - 1] + supports[i]) / 2, t);
     }
     if (!lock) return parts;
 
@@ -352,14 +444,17 @@ WeirPool.richmondLock = (() => {
       rod(at(51, t, 3.25), at(56, t, 1), 0.23, timber, 4);
       block(51, t, 3.25, 0.58, 0.58, 0.24, iron);
     }
-    for (const [s, t, size] of [[39, 23, 3.5], [62, 14, 8]]) {
+    for (const [s, t, size] of [
+      [39, 23, 3.5],
+      [62, 14, 8],
+    ]) {
       const floor = s === 39 ? 2.63 : ground;
       block(s, t, floor + 1.6, size, size, 3.2, s === 39 ? green : 0x9f6850);
       for (let i = -1; i <= 1; i++)
         block(s + i * size * 0.29, t + size / 2, floor + 1.85, size * 0.2, 0.1, 1.35, 0x374e56);
       if (s === 39) {
         for (const side of [-1, 1]) {
-          const edge = s + side * size / 2;
+          const edge = s + (side * size) / 2;
           for (const offset of [-1, 0, 1]) {
             block(edge, t + offset, floor + 1.86, 0.09, 0.88, 1.48, cream);
             block(edge + side * 0.06, t + offset, floor + 1.86, 0.07, 0.74, 1.31, 0x344952);
@@ -449,7 +544,12 @@ WeirPool.richmondLock = (() => {
         const s = 52;
         rod(at(s, t, 2.63), at(s, t, 7.15), 0.072, green);
         for (let j = 0; j < 8; j++) {
-          const hook = (i) => at(s - 0.68 + 0.68 * Math.cos(i * Math.PI / 8), t, 7.15 + 0.68 * Math.sin(i * Math.PI / 8));
+          const hook = (i) =>
+            at(
+              s - 0.68 + 0.68 * Math.cos((i * Math.PI) / 8),
+              t,
+              7.15 + 0.68 * Math.sin((i * Math.PI) / 8),
+            );
           rod(hook(j), hook(j + 1), 0.047, green);
         }
         rod(at(s - 1.36, t, 6.8), at(s - 1.36, t, 7.16), 0.33, green, 10, 0.09);
@@ -467,10 +567,9 @@ WeirPool.richmondLock = (() => {
           const t = 2.98 * side;
           const edge = (j) => {
             const u = j / 12 - 1;
-            return at(mid + u * length / 2, t, lockSoffit(u) + 0.05);
+            return at(mid + (u * length) / 2, t, lockSoffit(u) + 0.05);
           };
-          for (let j = 0; j < 24; j++)
-            rod(edge(j), edge(j + 1), 0.105, green, 5);
+          for (let j = 0; j < 24; j++) rod(edge(j), edge(j + 1), 0.105, green, 5);
           for (const dx of [-0.22, 0.22]) {
             const s = mid + dx;
             block(s, side * 3.44, deck - 0.25, 0.39, 0.38, 0.53, bronze);
@@ -510,8 +609,7 @@ WeirPool.richmondLock = (() => {
           .rotateY(frame.angle - Math.PI / 2)
           .translate(...at(s, 15.42, 0));
         parts.push({ geometry, color: 0x231f1e });
-        for (const edge of [-1, 1])
-          block(s + edge * 1.98, 15.4, 0.6, 0.53, 0.4, 3.38, brickwork);
+        for (const edge of [-1, 1]) block(s + edge * 1.98, 15.4, 0.6, 0.53, 0.4, 3.38, brickwork);
       }
       for (let i = 0; i <= 12; i++) {
         const s = -66.6 + i * 1.1;
@@ -574,9 +672,11 @@ WeirPool.richmondLock = (() => {
         const leaf = util.frameBetween(hinge, mitre);
         const { length, at: local } = leaf;
         /** Place the gate timbers and rails along each leaf. */
-        const beam = (y, width, height, color) => parts.push({
-          geometry: util.framedBox(leaf, width, height, length, 0, y, length / 2), color,
-        });
+        const beam = (y, width, height, color) =>
+          parts.push({
+            geometry: util.framedBox(leaf, width, height, length, 0, y, length / 2),
+            color,
+          });
         const tarred = 0x242a29;
         const white = 0xf6f4e5;
         beam(-0.47, 0.62, 1.18, tarred);
@@ -585,9 +685,17 @@ WeirPool.richmondLock = (() => {
         beam(2.58, 1.05, 0.09, 0x948876);
         rod(local(0, -0.5, 0), local(0, 2.67, 0), 0.26, iron);
         for (let i = 0; i <= 7; i++) {
-          const along = 0.1 + i * (length - 0.2) / 7;
+          const along = 0.1 + (i * (length - 0.2)) / 7;
           parts.push({
-            geometry: util.framedBox(leaf, 0.48, 2.14, i === 0 || i === 7 ? 0.2 : 0.13, 0, 1.31, along),
+            geometry: util.framedBox(
+              leaf,
+              0.48,
+              2.14,
+              i === 0 || i === 7 ? 0.2 : 0.13,
+              0,
+              1.31,
+              along,
+            ),
             color: tarred,
           });
         }
@@ -598,7 +706,7 @@ WeirPool.richmondLock = (() => {
           for (const y of [2.92, 3.25, 3.61])
             rod(local(rail, y, 0.1), local(rail, y, length - 0.1), 0.032, white);
           for (let i = 0; i <= 6; i++) {
-            const along = 0.1 + i * (length - 0.2) / 6;
+            const along = 0.1 + (i * (length - 0.2)) / 6;
             rod(local(rail, 2.6, along), local(rail, 3.61, along), 0.033, white);
           }
         }
@@ -629,8 +737,7 @@ WeirPool.richmondLock = (() => {
           block(59 + side * 3.52, t, deck + 1.7, 0.11, 1.38, 1.36, glass);
       }
       rod(at(61, 1.6, deck + 3), at(61, 1.6, deck + 6.3), 0.044, cream);
-      for (const t of [11, 13, 15, 17])
-        block(57.94, t, ground + 1.8, 0.16, 1.28, 2.1, glass);
+      for (const t of [11, 13, 15, 17]) block(57.94, t, ground + 1.8, 0.16, 1.28, 2.1, glass);
     }
 
     chamberFixtures();
@@ -648,8 +755,13 @@ WeirPool.richmondLock = (() => {
       for (let j = 0; j < 152; j++) {
         const s = -65 + (j + 0.5) * 0.85;
         for (const sign of [-1, 1])
-          rod(at(s - 0.33, t, deck + 0.41 - sign * 0.24),
-            at(s + 0.33, t, deck + 0.41 + sign * 0.24), 0.036, cream, 4);
+          rod(
+            at(s - 0.33, t, deck + 0.41 - sign * 0.24),
+            at(s + 0.33, t, deck + 0.41 + sign * 0.24),
+            0.036,
+            cream,
+            4,
+          );
       }
       for (const s of supports) {
         block(s, t, deck + 0.69, 0.57, 0.42, 1.38, sage);
@@ -663,7 +775,11 @@ WeirPool.richmondLock = (() => {
   }
 
   /** White posts and twin chains on the Ranelagh Drive side. */
-  const walk = [[366, -3347], [239, -3462], [156, -3545]];
+  const walk = [
+    [366, -3347],
+    [239, -3462],
+    [156, -3545],
+  ];
   function railings() {
     const parts = [];
     for (let i = 1; i < walk.length; i++) {
@@ -671,10 +787,16 @@ WeirPool.richmondLock = (() => {
       const count = Math.ceil(line.length / 3);
       const at = (s, h) => line.at(-1.3, ground + h, s);
       for (let j = 0; j < count; j++) {
-        const start = line.length * j / count;
-        const end = line.length * (j + 1) / count;
-        parts.push({ geometry: util.rodBetween(at(start, 0), at(start, 1.12), 0.064), color: cream });
-        parts.push({ geometry: new THREE.SphereGeometry(0.105, 6, 4).translate(...at(start, 1.17)), color: cream });
+        const start = (line.length * j) / count;
+        const end = (line.length * (j + 1)) / count;
+        parts.push({
+          geometry: util.rodBetween(at(start, 0), at(start, 1.12), 0.064),
+          color: cream,
+        });
+        parts.push({
+          geometry: new THREE.SphereGeometry(0.105, 6, 4).translate(...at(start, 1.17)),
+          color: cream,
+        });
         for (const h of [0.52, 1.02]) {
           const mid = at((start + end) / 2, h - 0.055);
           for (const s of [start, end])
@@ -685,5 +807,9 @@ WeirPool.richmondLock = (() => {
     return parts;
   }
 
-  return { walk, twickenhamDetails, listParts: () => [...crossings.all.flatMap(crossingParts), ...railings()] };
+  return {
+    walk,
+    twickenhamDetails,
+    listParts: () => [...crossings.all.flatMap(crossingParts), ...railings()],
+  };
 })();

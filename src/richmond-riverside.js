@@ -15,8 +15,41 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
   ];
   const { walk, listParts } = WeirPool.richmondLock;
   const decks = WeirPool.richmondCrossings.all.map(({ plot }) => plot);
-  const towpath = [[658, -3278], [540, -3335.7], [489.4, -3366.2], [414.9, -3423], [280, -3581], [200, -3661]];
+  const towpath = [
+    [658, -3278],
+    [540, -3335.7],
+    [489.4, -3366.2],
+    [414.9, -3423],
+    [280, -3581],
+    [200, -3661],
+  ];
   const clear = [...quay, [677, -3326], [833, -3245], [956, -3125]];
+
+  const cholmondeley = WeirPool.richmondCholmondeley;
+  const asgillGarden = [
+    [528, -3372],
+    [541, -3362],
+    [566, -3362],
+    [575, -3398],
+    [540, -3402],
+  ];
+  const gazeboGarden = [
+    [730, -3306],
+    [742, -3290],
+    [752, -3296],
+    [740, -3312],
+  ];
+
+  /** Leave out what is built by hand, and the mapped houses that would stand in the hand-built frontage or a bridge's approach. */
+  function describeBuildings(buildings) {
+    const isTaken = ([x, z]) =>
+      (x > 650 && util.distanceToPolyline(x, z, quay) < 48) ||
+      util.pointInPolygon(x, z, clear) ||
+      decks.some((outline) => util.pointInPolygon(x, z, outline));
+    return buildings.filter(
+      ({ id, points }) => !cholmondeley.builtIds.has(id) && !util.toPoints(points).some(isTaken),
+    );
+  }
 
   /** Build a row of houses seen across the promenade, with the street rising behind a grass terrace. */
   function buildFront() {
@@ -47,7 +80,12 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
         kit.addSign(board, [x, 10.25, 1.32, 0.36], "YOUNG'S", { ...look, board: "#643933" });
 
       for (const mid of [-87.8, -80.2]) {
-        const plan = [[mid - 1.95, 15], [mid - 1.1, 13.87], [mid + 1.1, 13.87], [mid + 1.95, 15]];
+        const plan = [
+          [mid - 1.95, 15],
+          [mid - 1.1, 13.87],
+          [mid + 1.1, 13.87],
+          [mid + 1.95, 15],
+        ];
         for (let i = 0; i < 3; i++) {
           const face = kit.createWall(pier, plan[i], plan[i + 1]);
           kit.cladStrip(face, [2, 6.59], surfaces.render, COLOR.white);
@@ -63,7 +101,13 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       }
       addMass(pier, [-85.63, -82.37, 13.65, 15], [5.95, 6.56], surfaces.render, COLOR.white);
       for (const x of [-85.32, -82.68, -78.27]) {
-        addMass(pier, [x - 0.03, x + 0.03, 13.83, 13.89], [5.44, 6.08], surfaces.plain, COLOR.black);
+        addMass(
+          pier,
+          [x - 0.03, x + 0.03, 13.83, 13.89],
+          [5.44, 6.08],
+          surfaces.plain,
+          COLOR.black,
+        );
         kit.addTopiary(pier.at(x, 5.11, 13.86), 0.36, COLOR.box);
         for (const dx of [-0.19, 0.14])
           kit.addTopiary(pier.at(x + dx, 5.13, 13.59), 0.13, 0xb34446);
@@ -79,11 +123,27 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       const edge = kit.createWall(pier, [-95, 8.2], [-78, 8.2]);
       for (let i = 0; i < 5; i++)
         addBar(edge, [0.3 + i * 3.4, 3.1 + i * 3.4], [0.68, 1.79], [0, 0.04], COLOR.offWhite);
-      kit.addRailing(pier, [[-95, 14], [-95, 8.32], [-78, 8.32], [-78, 11]], 2.94, COLOR.black);
+      kit.addRailing(
+        pier,
+        [
+          [-95, 14],
+          [-95, 8.32],
+          [-78, 8.32],
+          [-78, 11],
+        ],
+        2.94,
+        COLOR.black,
+      );
       for (let i = 0; i < 4; i++)
-        addMass(pier, [-78 + i * 0.31, -78 + (i + 1) * 0.31, 11, 13.5],
-          [2, 2.84 - (i + 1) * 0.168], surfaces.render, COLOR.paving);
-      for (const u of [-93, -89.5, -86, -82.5, -79.6]) kit.addPicnicTable(patio, [u, 10.48], COLOR.timber);
+        addMass(
+          pier,
+          [-78 + i * 0.31, -78 + (i + 1) * 0.31, 11, 13.5],
+          [2, 2.84 - (i + 1) * 0.168],
+          surfaces.render,
+          COLOR.paving,
+        );
+      for (const u of [-93, -89.5, -86, -82.5, -79.6])
+        kit.addPicnicTable(patio, [u, 10.48], COLOR.timber);
       kit.addParasol(patio, [-92, 11.64], 0x1b2326);
       kit.addParasol(patio, [-87.5, 11.64], 0x762433);
       kit.addPicnicTable(patio, [-81, 12.63], COLOR.timber);
@@ -99,20 +159,52 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       addMass(side, [-89.05, -77.95, 14.84, 15.48], [12.5, 13.6], surfaces.render, COLOR.offWhite);
       const fascia = kit.createWall(side, [-89, 14.84], [-78, 14.84]);
       kit.addSign(fascia, [0.35, 12.51, 10.3, 1.08], "THE WHITE CROSS", {
-        board: "#e8dfce", ink: "#a11c21", font: "bold SIZEpx sans-serif",
+        board: "#e8dfce",
+        ink: "#a11c21",
+        font: "bold SIZEpx sans-serif",
       });
       // The gilded ram sits on a shield over the central sash.
-      kit.clad(front, [[4.4, 9.97], [4.95, 9.77], [6.05, 9.77], [6.6, 9.97],
-        [6.6, 11.43], [4.4, 11.43]], surfaces.render, COLOR.offWhite, 0.29);
+      kit.clad(
+        front,
+        [
+          [4.4, 9.97],
+          [4.95, 9.77],
+          [6.05, 9.77],
+          [6.6, 9.97],
+          [6.6, 11.43],
+          [4.4, 11.43],
+        ],
+        surfaces.render,
+        COLOR.offWhite,
+        0.29,
+      );
       const plaque = kit.createWall(side, [-89, 14.7], [-78, 14.7]);
-      kit.clad(plaque, [[5.1, 10.46], [5, 10.81], [5.23, 10.98], [5.85, 10.91],
-        [5.98, 10.69], [5.87, 10.46]], surfaces.plain, COLOR.gold, 0.04);
-      for (const x of [5.18, 5.79]) kit.addBrace(plaque, [x, 10.57], [x + 0.06, 10.2], COLOR.gold, 0.09);
+      kit.clad(
+        plaque,
+        [
+          [5.1, 10.46],
+          [5, 10.81],
+          [5.23, 10.98],
+          [5.85, 10.91],
+          [5.98, 10.69],
+          [5.87, 10.46],
+        ],
+        surfaces.plain,
+        COLOR.gold,
+        0.04,
+      );
+      for (const x of [5.18, 5.79])
+        kit.addBrace(plaque, [x, 10.57], [x + 0.06, 10.2], COLOR.gold, 0.09);
       kit.addBrace(plaque, [5.2, 10.74], [4.94, 11.07], COLOR.gold, 0.18);
       kit.addBrace(plaque, [4.99, 11.07], [4.77, 10.99], COLOR.gold, 0.14);
       addBar(plaque, [4.79, 6.21], [10.13, 10.21], [0, 0.09], COLOR.gold);
 
-      const bay = [[-81.9, 15], [-81.1, 14.12], [-79.45, 14.12], [-78.48, 15]];
+      const bay = [
+        [-81.9, 15],
+        [-81.1, 14.12],
+        [-79.45, 14.12],
+        [-78.48, 15],
+      ];
       for (let i = 0; i < 3; i++) {
         const wall = kit.createWall(side, bay[i], bay[i + 1]);
         kit.cladStrip(wall, [2, 6.35], surfaces.render, COLOR.white);
@@ -123,25 +215,60 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       addOpening(front, "doors", [4.69, 3.16, 1.62, 2.72]);
       addBar(front, [4.5, 6.5], [5.91, 6.09], [0, 0.34], COLOR.offWhite);
       addMass(side, [-84.5, -82.5, 13.68, 15], [2, 3.16], surfaces.render, COLOR.white);
-      kit.addRailing(side, [[-84.5, 13.68], [-82.5, 13.68], [-82.5, 15]], 3.16, COLOR.black);
+      kit.addRailing(
+        side,
+        [
+          [-84.5, 13.68],
+          [-82.5, 13.68],
+          [-82.5, 15],
+        ],
+        3.16,
+        COLOR.black,
+      );
       for (let i = 0; i < 6; i++) {
         const u = -86.3 + i * 0.3;
-        const y = 2 + (i + 1) * 1.16 / 7;
+        const y = 2 + ((i + 1) * 1.16) / 7;
         addMass(side, [u, u + 0.3, 13.68, 15], [2, y], surfaces.render, COLOR.paving);
         addMass(side, [u, u + 0.05, 13.67, 13.72], [y, y + 1], surfaces.plain, COLOR.black);
       }
-      kit.addBrace(kit.createWall(side, [-86.3, 13.74], [-84.5, 13.74]),
-        [0, 3.16], [1.8, 4.16], COLOR.black, 0.08);
+      kit.addBrace(
+        kit.createWall(side, [-86.3, 13.74], [-84.5, 13.74]),
+        [0, 3.16],
+        [1.8, 4.16],
+        COLOR.black,
+        0.08,
+      );
       addMass(side, [-78, -77, 15, 20], [10.04, 10.19], surfaces.plain, COLOR.charcoal);
-      kit.addRailing(side, [[-78, 15], [-77, 15], [-77, 20], [-78, 20]], 10.19, COLOR.black);
+      kit.addRailing(
+        side,
+        [
+          [-78, 15],
+          [-77, 15],
+          [-77, 20],
+          [-78, 20],
+        ],
+        10.19,
+        COLOR.black,
+      );
 
       addBar(front, [-1.86, 0.1], [8.3, 8.39], [0, 0.12], COLOR.black);
       addBar(front, [-1.72, -0.34], [6.45, 8.31], [0, 0.1], COLOR.timber);
-      kit.addSign(kit.createWall(side, [-90.72, 14.89], [-89.34, 14.89]),
-        [0.06, 6.53, 1.26, 1.68], "THE\nWHITE\nCROSS", {
-          board: "#353931", ink: "#eadbb1", font: "bold SIZEpx Georgia",
-        });
-      for (const [u, y] of [[0.25, 4.1], [0.25, 5.64], [3.6, 5.1], [10.73, 5.2]]) {
+      kit.addSign(
+        kit.createWall(side, [-90.72, 14.89], [-89.34, 14.89]),
+        [0.06, 6.53, 1.26, 1.68],
+        "THE\nWHITE\nCROSS",
+        {
+          board: "#353931",
+          ink: "#eadbb1",
+          font: "bold SIZEpx Georgia",
+        },
+      );
+      for (const [u, y] of [
+        [0.25, 4.1],
+        [0.25, 5.64],
+        [3.6, 5.1],
+        [10.73, 5.2],
+      ]) {
         addBar(front, [u - 0.22, u + 0.22], [y - 0.26, y], [0, 0.5], COLOR.timber);
         kit.addTopiary(front.at(u, y, 0.36), 0.44, COLOR.box);
         for (const dx of [-0.27, 0, 0.27])
@@ -159,7 +286,10 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       addSlopedRoof(pier, rect, { eaves: 13.58, crown: 14.28, inset: 5, color: COLOR.slate });
       for (const wall of [left, right, back]) {
         for (const u of [2, wall.length / 2, wall.length - 2]) {
-          for (const [y, height] of [[7, 2.8], [11.1, 1.36]]) {
+          for (const [y, height] of [
+            [7, 2.8],
+            [11.1, 1.36],
+          ]) {
             addOpening(wall, "sash", [u - 0.64, y, 1.28, height]);
             addBar(wall, [u - 0.76, u + 0.76], [y - 0.12, y], [0, 0.18], COLOR.white);
           }
@@ -171,7 +301,9 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       }
       for (const u of [-89.9, -79.1])
         addChimney(pier, [u, u + 0.88, 16.6, 18.35], [13.4, 16.2], {
-          pots: 3, color: brick, potColor: COLOR.tile,
+          pots: 3,
+          color: brick,
+          potColor: COLOR.tile,
         });
       pubFront(front);
       pubReturn();
@@ -189,7 +321,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
           for (let row = 0; row < 4; row++) {
             const y = 2 + row * 3.4;
             for (let i = 0; i < count; i++) {
-              const centre = (i + 0.5) * wall.length / count;
+              const centre = ((i + 0.5) * wall.length) / count;
               addOpening(wall, "sash", [centre - 0.64, y + 0.48, 1.28, 2.34]);
             }
             addBar(wall, [0, wall.length], [y + 3.2, y + 3.42], [0, 0.17], COLOR.offWhite);
@@ -224,19 +356,35 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       for (const u of [1.7, 5, 8.3]) {
         for (const y of [2.8, 6.05, 9.42]) {
           const door = u === 5 && y === 2.8;
-          addOpening(brick, door ? "doors" : "sash", [u - 0.74, door ? 2 : y, 1.48, door ? 2.92 : 2.12]);
-          addBar(brick, [u - 0.87, u + 0.87], [y + 2.12, y + 2.32], [0, 0.1],
-            door ? COLOR.white : COLOR.brownBrick);
+          addOpening(brick, door ? "doors" : "sash", [
+            u - 0.74,
+            door ? 2 : y,
+            1.48,
+            door ? 2.92 : 2.12,
+          ]);
+          addBar(
+            brick,
+            [u - 0.87, u + 0.87],
+            [y + 2.12, y + 2.32],
+            [0, 0.1],
+            door ? COLOR.white : COLOR.brownBrick,
+          );
         }
       }
       addChimney(pier, [-52.5, -51.6, 21, 22.3], [12, 16], {
-        pots: 2, color: COLOR.brownBrick, potColor: COLOR.tile,
+        pots: 2,
+        color: COLOR.brownBrick,
+        potColor: COLOR.tile,
       });
 
       /** Splay the side windows of the full-height bay and the smaller projecting oriel. */
       function bay(mid, half, projection, low, high) {
-        const plan = [[mid - half, 18], [mid - half * 0.54, 18 - projection],
-          [mid + half * 0.54, 18 - projection], [mid + half, 18]];
+        const plan = [
+          [mid - half, 18],
+          [mid - half * 0.54, 18 - projection],
+          [mid + half * 0.54, 18 - projection],
+          [mid + half, 18],
+        ];
         for (let i = 0; i < 3; i++) {
           const wall = kit.createWall(pier, plan[i], plan[i + 1]);
           kit.cladStrip(wall, [low, high], surfaces.render, buff);
@@ -244,8 +392,12 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
           for (const y of [2.8, 6.05, 9.42]) {
             if (y < low) continue;
             const door = y === 2.8 && i === 1;
-            addOpening(wall, door ? "doors" : "sash",
-              [(wall.length - width) / 2, door ? 2 : y, width, door ? 2.95 : 2.1]);
+            addOpening(wall, door ? "doors" : "sash", [
+              (wall.length - width) / 2,
+              door ? 2 : y,
+              width,
+              door ? 2.95 : 2.1,
+            ]);
             addBar(wall, [0, wall.length], [y + 2.26, y + 2.36], [0, 0.06], COLOR.stone);
           }
           addBar(wall, [0, wall.length], [high - 0.13, high], [0, 0.09], COLOR.charcoal);
@@ -262,13 +414,34 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
         addMass(pier, rect, [12.2, 13.82], surfaces.render, COLOR.white);
         const face = kit.wallsOf(pier, rect).front;
         addOpening(face, "dormer", [0.1, 12.25, 1.28, 1.48]);
-        kit.clad(face, [[0, 13.82], [1.48, 13.82], [0.74, 14.51]], surfaces.render, COLOR.white);
+        kit.clad(
+          face,
+          [
+            [0, 13.82],
+            [1.48, 13.82],
+            [0.74, 14.51],
+          ],
+          surfaces.render,
+          COLOR.white,
+        );
         for (const u of [0, 1.48]) {
           kit.addBrace(face, [u, 13.82], [0.74, 14.51], COLOR.charcoal);
-          kit.addPanel(surfaces.roof,
-            [face.at(u, 13.82, 0.05), face.at(0.74, 14.51, 0.05),
-              face.at(0.74, 14.51, -2.4), face.at(u, 13.82, -2.4)],
-            [[0, 0], [1, 0], [1, 2.45], [0, 2.45]], COLOR.tile);
+          kit.addPanel(
+            surfaces.roof,
+            [
+              face.at(u, 13.82, 0.05),
+              face.at(0.74, 14.51, 0.05),
+              face.at(0.74, 14.51, -2.4),
+              face.at(u, 13.82, -2.4),
+            ],
+            [
+              [0, 0],
+              [1, 0],
+              [1, 2.45],
+              [0, 2.45],
+            ],
+            COLOR.tile,
+          );
         }
       }
     }
@@ -287,7 +460,13 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
         kit.clad(wall, kit.archOf(x, 5.96, 2.94, 4.92), surfaces.render, COLOR.stone, 0.02);
         kit.clad(wall, kit.archOf(x, 6.12, 2.56, 4.44), surfaces.plain, 0x273946, 0.04);
         for (const dx of [-0.86, 0, 0.86])
-          kit.addBrace(wall, [x, 9.28], [x + dx, 9.28 + Math.sqrt(1.28 ** 2 - dx ** 2)], COLOR.white, 0.08);
+          kit.addBrace(
+            wall,
+            [x, 9.28],
+            [x + dx, 9.28 + Math.sqrt(1.28 ** 2 - dx ** 2)],
+            COLOR.white,
+            0.08,
+          );
         addBar(wall, [x - 1.36, x + 1.36], [9.19, 9.35], [0, 0.18], COLOR.white);
         for (const dx of [-0.61, 0.61])
           addOpening(wall, "sash", [x + dx - 0.56, 6.37, 1.12, 2.75], 0.06, 0x878d98);
@@ -303,7 +482,16 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       }
       for (const y of [5.77, 11.42, 12.46])
         addBar(wall, [0, 21], [y - 0.2, y], [0, 0.48], COLOR.white);
-      kit.addRailing(pier, [[-41, 17.82], [-20, 17.82]], 11.4, COLOR.stone, 0.9);
+      kit.addRailing(
+        pier,
+        [
+          [-41, 17.82],
+          [-20, 17.82],
+        ],
+        11.4,
+        COLOR.stone,
+        0.9,
+      );
       const cupola = [-31.7, -29.3, 23, 25.4];
       addMass(pier, cupola, [16, 18.45], surfaces.render, COLOR.white);
       for (const face of Object.values(kit.wallsOf(pier, cupola)))
@@ -316,11 +504,29 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
         addMass(patio, [u - 0.46, u + 0.46, 12.64, 13.56], [0.71, 0.8], surfaces.timber, 0xc49863);
         addMass(patio, [u - 0.09, u + 0.09, 13, 13.2], [0, 0.71], surfaces.plain, COLOR.black);
         for (const v of [12.05, 14.15]) {
-          addMass(patio, [u - 0.23, u + 0.23, v - 0.23, v + 0.23], [0.4, 0.46], surfaces.plain, COLOR.charcoal);
+          addMass(
+            patio,
+            [u - 0.23, u + 0.23, v - 0.23, v + 0.23],
+            [0.4, 0.46],
+            surfaces.plain,
+            COLOR.charcoal,
+          );
           for (const dx of [-0.19, 0.19])
-            addMass(patio, [u + dx - 0.03, u + dx + 0.03, v - 0.04, v + 0.04], [0, 0.42], surfaces.plain, COLOR.black);
+            addMass(
+              patio,
+              [u + dx - 0.03, u + dx + 0.03, v - 0.04, v + 0.04],
+              [0, 0.42],
+              surfaces.plain,
+              COLOR.black,
+            );
           const back = v < 13 ? v - 0.23 : v + 0.23;
-          addMass(patio, [u - 0.22, u + 0.22, back - 0.03, back + 0.03], [0.44, 0.91], surfaces.plain, COLOR.charcoal);
+          addMass(
+            patio,
+            [u - 0.22, u + 0.22, back - 0.03, back + 0.03],
+            [0.44, 0.91],
+            surfaces.plain,
+            COLOR.charcoal,
+          );
         }
       }
     }
@@ -336,14 +542,33 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
           addBar(wall, [0.36, 1.64], [0.36 + i * 0.16, 0.4 + i * 0.16], [0.04, 0.09], COLOR.slate);
       }
       addMass(frame, [-1.17, 1.17, -1.17, 1.17], [2.5, 2.68], surfaces.render, COLOR.offWhite);
-      const outline = [[1.15, 2.68], [0.72, 3.09], [0.58, 3.34], [0.64, 3.6],
-        [0.48, 3.98], [0.09, 4.35], [0.19, 4.54], [0.08, 4.7]];
-      const point = (i, [r, h]) => frame.at(r * Math.cos(i * Math.PI / 6), h, r * Math.sin(i * Math.PI / 6));
+      const outline = [
+        [1.15, 2.68],
+        [0.72, 3.09],
+        [0.58, 3.34],
+        [0.64, 3.6],
+        [0.48, 3.98],
+        [0.09, 4.35],
+        [0.19, 4.54],
+        [0.08, 4.7],
+      ];
+      const point = (i, [r, h]) =>
+        frame.at(r * Math.cos((i * Math.PI) / 6), h, r * Math.sin((i * Math.PI) / 6));
       for (let j = 1; j < outline.length; j++) {
-        const a = outline[j - 1], b = outline[j];
+        const a = outline[j - 1],
+          b = outline[j];
         for (let i = 0; i < 12; i++)
-          kit.addPanel(surfaces.plain, [point(i, a), point(i, b), point(i + 1, b), point(i + 1, a)],
-            [[0, 0], [0, 1], [1, 1], [1, 0]], j > 5 ? 0xd7ae53 : i % 2 ? 0x77818b : 0x65717c);
+          kit.addPanel(
+            surfaces.plain,
+            [point(i, a), point(i, b), point(i + 1, b), point(i + 1, a)],
+            [
+              [0, 0],
+              [0, 1],
+              [1, 1],
+              [1, 0],
+            ],
+            j > 5 ? 0xd7ae53 : i % 2 ? 0x77818b : 0x65717c,
+          );
       }
     }
 
@@ -357,7 +582,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
         addBar(wall, [x - 0.19, x + 0.19], [y, y + 1.1], [-0.2, 0.2], COLOR.stone);
         if (i === sections) break;
         for (let j = 1; j < 10; j++) {
-          const at = x + j * step / 10;
+          const at = x + (j * step) / 10;
           addBar(wall, [at - 0.063, at + 0.063], [y, y + 0.96], [-0.07, 0.07], COLOR.offWhite);
         }
       }
@@ -367,7 +592,16 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     function gateway() {
       const wall = kit.createWall(bridge, [75, 18.9], [81, 18.9]);
       addMass(bridge, [75, 81, 18.9, 20.1], [2, 16.3], surfaces.render, 0xf1e3c8);
-      kit.clad(wall, [[0, 16.3], [6, 16.3], [3, 18.3]], surfaces.render, 0xf1e3c8);
+      kit.clad(
+        wall,
+        [
+          [0, 16.3],
+          [6, 16.3],
+          [3, 18.3],
+        ],
+        surfaces.render,
+        0xf1e3c8,
+      );
       for (const x of [0, 6]) kit.addBrace(wall, [x, 16.3], [3, 18.3], COLOR.slate, 0.18);
       kit.clad(wall, kit.archOf(3, 2, 3, 4.14), surfaces.plain, 0x373330, 0.04);
       for (const x of [1.31, 4.69])
@@ -389,7 +623,13 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       for (const x of [2.5, 7.5, 12.5, 17.5]) {
         const shut = x === 7.5 || x === 12.5;
         kit.clad(front, kit.archOf(x, 0, 4.44, 3.63), surfaces.render, COLOR.stone, 0.03);
-        kit.clad(front, kit.archOf(x, 0, 4.07, 3.42), surfaces.plain, shut ? 0x28483f : 0x252824, 0.06);
+        kit.clad(
+          front,
+          kit.archOf(x, 0, 4.07, 3.42),
+          surfaces.plain,
+          shut ? 0x28483f : 0x252824,
+          0.06,
+        );
         if (shut) {
           addBar(front, [x - 0.04, x + 0.04], [0, 3.4], [0.06, 0.1], COLOR.charcoal);
           for (const y of [0.5, 1.93])
@@ -401,13 +641,19 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       const terrace = { at: (x, y, v) => bridge.at(x, y + 3.94, v) };
       for (const x of [96, 100, 104, 108, 112]) {
         addMass(terrace, [x - 1.54, x + 1.54, 5.38, 6], [0, 0.84], surfaces.timber, COLOR.timber);
-        for (let i = -2; i <= 2; i++) kit.addTopiary(terrace.at(x + i * 0.58, 0.8, 5.7), 0.4, COLOR.box);
+        for (let i = -2; i <= 2; i++)
+          kit.addTopiary(terrace.at(x + i * 0.58, 0.8, 5.7), 0.4, COLOR.box);
         kit.addPicnicTable(terrace, [x, 9.5], COLOR.timber);
         if (x % 8 === 0) kit.addParasol(terrace, [x, 10.7], 0xd4c8af);
       }
       for (let i = 0; i < 23; i++)
-        addMass(bridge, [114, 116.4, 5 + i * 0.36, 5 + (i + 1) * 0.36],
-          [-0.1, (i + 1) * 3.94 / 23], surfaces.plain, COLOR.paving);
+        addMass(
+          bridge,
+          [114, 116.4, 5 + i * 0.36, 5 + (i + 1) * 0.36],
+          [-0.1, ((i + 1) * 3.94) / 23],
+          surfaces.plain,
+          COLOR.paving,
+        );
       addMass(bridge, [114, 116.4, 13.28, 15], [-0.1, 3.94], surfaces.render, COLOR.paving);
     }
 
@@ -419,9 +665,16 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       const wall = kit.wallsOf(frame, rect).front;
       const stone = style === "stucco";
       addMass(frame, rect, [-0.2, eaves], stone ? surfaces.render : surfaces.brick, paint);
-      addSlopedRoof(frame, rect, { eaves, crown: eaves + 2.8, inset: 2.4, color: style === "tile" ? COLOR.tile : COLOR.slate });
+      addSlopedRoof(frame, rect, {
+        eaves,
+        crown: eaves + 2.8,
+        inset: 2.4,
+        color: style === "tile" ? COLOR.tile : COLOR.slate,
+      });
       addChimney(frame, [start + 1, start + 1.8, inland + 5, inland + 7], [eaves, eaves + 4], {
-        pots: 3, color: paint, potColor: COLOR.tile,
+        pots: 3,
+        color: paint,
+        potColor: COLOR.tile,
       });
       const shop = style === "shop";
       const bays = shop ? 11 : style === "tile" ? 5 : Math.round(width / 3.35);
@@ -440,7 +693,13 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
           const u = ((bay + 0.5) * width) / bays;
           if (!glazed) {
             if (shop && bay === 5 && row === 2)
-              kit.clad(wall, kit.archOf(u, foot + 0.48, 1.55, 2.88), surfaces.plain, 0x39414a, 0.03);
+              kit.clad(
+                wall,
+                kit.archOf(u, foot + 0.48, 1.55, 2.88),
+                surfaces.plain,
+                0x39414a,
+                0.03,
+              );
             else if (shop)
               addBar(wall, [u - 0.92, u + 0.92], [foot + 2.83, foot + 3.12], [0, 0.1], 0xbf7045);
             addOpening(wall, "sash", [u - 0.775, foot + 0.48, 1.55, 2.35], 0.05);
@@ -452,25 +711,57 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
             const face = kit.wallsOf(frame, dormer).front;
             addMass(frame, dormer, [eaves + 0.05, eaves + 2.18], surfaces.render, COLOR.stone);
             addOpening(face, "dormer", [0.2, eaves + 0.54, 1.3, 1.53]);
-            kit.clad(face, [[0, eaves + 2.18], [1.7, eaves + 2.18], [0.85, eaves + 2.76]],
-              surfaces.render, COLOR.offWhite);
-            addSlopedRoof(frame, dormer, { eaves: eaves + 2.18, crown: eaves + 2.75, inset: 0.82, color: COLOR.slate });
+            kit.clad(
+              face,
+              [
+                [0, eaves + 2.18],
+                [1.7, eaves + 2.18],
+                [0.85, eaves + 2.76],
+              ],
+              surfaces.render,
+              COLOR.offWhite,
+            );
+            addSlopedRoof(frame, dormer, {
+              eaves: eaves + 2.18,
+              crown: eaves + 2.75,
+              inset: 0.82,
+              color: COLOR.slate,
+            });
           }
         }
-        if (stone || !row) addBar(wall, [0, width], [foot + 3.23, foot + 3.4], [0, 0.27], COLOR.stone);
+        if (stone || !row)
+          addBar(wall, [0, width], [foot + 3.23, foot + 3.4], [0, 0.27], COLOR.stone);
       }
       addBar(wall, [-0.15, width + 0.15], [eaves - 0.28, eaves + 0.12], [0, 0.4], COLOR.offWhite);
       if (shop) {
         addBar(wall, [width * 0.42, width * 0.58], [4.35, 4.58], [0, 2.1], 0xb83727);
         addBar(wall, [width * 0.42, width * 0.58], [4.04, 4.36], [2, 2.12], 0xab2823);
-        for (const u of [0.25, width * 4 / 11, width * 7 / 11, width - 0.25])
+        for (const u of [0.25, (width * 4) / 11, (width * 7) / 11, width - 0.25])
           addBar(wall, [u - 0.23, u + 0.23], [5.4, eaves], [0, 0.2], COLOR.stone);
-        kit.clad(wall, [[11, eaves], [21, eaves], [16, eaves + 2.6]],
-          surfaces.render, COLOR.stone, 0.23);
-        kit.clad(wall, [[12.3, eaves + 0.25], [19.7, eaves + 0.25], [16, eaves + 2.12]],
-          surfaces.brick, paint, 0.26);
+        kit.clad(
+          wall,
+          [
+            [11, eaves],
+            [21, eaves],
+            [16, eaves + 2.6],
+          ],
+          surfaces.render,
+          COLOR.stone,
+          0.23,
+        );
+        kit.clad(
+          wall,
+          [
+            [12.3, eaves + 0.25],
+            [19.7, eaves + 0.25],
+            [16, eaves + 2.12],
+          ],
+          surfaces.brick,
+          paint,
+          0.26,
+        );
         const circle = Array.from({ length: 16 }, (_, i) => {
-          const angle = i * Math.PI / 8;
+          const angle = (i * Math.PI) / 8;
           return [16 + 0.46 * Math.cos(angle), eaves + 0.94 + 0.46 * Math.sin(angle)];
         });
         kit.clad(wall, circle, surfaces.plain, COLOR.charcoal, 0.3);
@@ -495,7 +786,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     neighbours();
     whiteCross();
     house(pier, -122, 29, 26, 3, 0x956746);
-    house(pier, -157, 31, 29, 3, 0xb28e69);
+    house(pier, -139, 17, 29, 2, 0xb28e69);
     const gardens = kit.createFrame([703, -3082], [-1, -0.72]);
     house(gardens, -55, 32, 5, 4, 0x9d5440);
     house(gardens, -20, 25, 9, 3, 0xd1ac79);
@@ -506,16 +797,25 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       const parts = [];
       const pick = (colors) => colors[Math.floor(random() * colors.length)];
       const shirts = [0xa54339, 0xf4e2be, 0x3b536a, 0x78969f, 0x857f55, 0x34383b, 0xb4678a];
-      for (const [start, end] of [[17, 42], [50, 71], [78, 87]]) {
+      for (const [start, end] of [
+        [17, 42],
+        [50, 71],
+        [78, 87],
+      ]) {
         for (let tier = 0; tier < 3; tier++) {
-          const y = (tier + 1) * 2 / 3;
+          const y = ((tier + 1) * 2) / 3;
           const v = 5 + tier * 3;
-          for (let group = start + 0.6 + random() * 2.4; group < end - 2; group += 6 + random() * 4) {
+          for (
+            let group = start + 0.6 + random() * 2.4;
+            group < end - 2;
+            group += 6 + random() * 4
+          ) {
             const count = 2 + Math.floor(random() * 2);
             for (let i = 0; i < count; i++) {
               const u = group + i * 0.78;
               const angle = (i ? -1 : 1) * random() * 0.55;
-              const c = Math.cos(angle), s = Math.sin(angle);
+              const c = Math.cos(angle),
+                s = Math.sin(angle);
               const lean = random() * 0.21 - 0.12;
               const at = (x, h, z) => bridge.at(u + x * c + z * s, y + h, v + 0.09 + x * s - z * c);
               const shirt = pick(shirts);
@@ -525,10 +825,16 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
                 parts.push({ geometry: util.rodBetween(a, b, r, 6, tip), color });
               limb(at(0, 0.06, 0), at(0, 0.59, lean), 0.15, shirt, 0.2);
               const head = at(0, 0.77, lean + 0.03);
-              parts.push({ geometry: new THREE.SphereGeometry(0.115, 7, 5).scale(1, 1.21, 1).translate(...head), color: skin });
+              parts.push({
+                geometry: new THREE.SphereGeometry(0.115, 7, 5)
+                  .scale(1, 1.21, 1)
+                  .translate(...head),
+                color: skin,
+              });
               parts.push({
                 geometry: new THREE.SphereGeometry(0.123, 7, 3, 0, 2 * Math.PI, 1.37)
-                  .scale(1, 1.2, 1).translate(...head),
+                  .scale(1, 1.2, 1)
+                  .translate(...head),
                 color: pick([0x352a26, 0x614133, 0xb59862, 0x423a38]),
               });
               for (const side of [-1, 1]) {
@@ -563,33 +869,77 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       for (const right of [...stairs, to]) {
         for (let tier = 0; tier < tiers; tier++) {
           const front = 5 + tier * 3;
-          const height = 2 * (tier + 1) / tiers;
-          addMass(frame, [left, right, front, front + 3], [-0.1, height],
-            surfaces.brick, 0x80735f, 0x799549);
-          addMass(frame, [left, right, front + 1.92, front + 3], [height, height + 0.025],
-            surfaces.plain, COLOR.paving);
+          const height = (2 * (tier + 1)) / tiers;
+          addMass(
+            frame,
+            [left, right, front, front + 3],
+            [-0.1, height],
+            surfaces.brick,
+            0x80735f,
+            0x799549,
+          );
+          addMass(
+            frame,
+            [left, right, front + 1.92, front + 3],
+            [height, height + 0.025],
+            surfaces.plain,
+            COLOR.paving,
+          );
           if (right - left > 10 && tier === 0) {
             const x = left + 2;
             for (const u of [x, x + 1.55])
-              addMass(frame, [u, u + 0.1, front + 1, front + 1.48], [height, height + 0.46], surfaces.plain, COLOR.black);
-            addMass(frame, [x - 0.18, x + 1.82, front + 1, front + 1.5],
-              [height + 0.45, height + 0.54], surfaces.timber, COLOR.timber);
-            addMass(frame, [x - 0.18, x + 1.82, front + 1.44, front + 1.52],
-              [height + 0.54, height + 0.95], surfaces.timber, COLOR.timber);
+              addMass(
+                frame,
+                [u, u + 0.1, front + 1, front + 1.48],
+                [height, height + 0.46],
+                surfaces.plain,
+                COLOR.black,
+              );
+            addMass(
+              frame,
+              [x - 0.18, x + 1.82, front + 1, front + 1.5],
+              [height + 0.45, height + 0.54],
+              surfaces.timber,
+              COLOR.timber,
+            );
+            addMass(
+              frame,
+              [x - 0.18, x + 1.82, front + 1.44, front + 1.52],
+              [height + 0.54, height + 0.95],
+              surfaces.timber,
+              COLOR.timber,
+            );
           }
         }
         // The raised beer garden has its own front railing closer to the river.
-        const runs = frame === pier && left < -95 && right > -78
-          ? [[left, -95], [-78, right]]
-          : [[left, right]];
+        const runs =
+          frame === pier && left < -95 && right > -78
+            ? [
+                [left, -95],
+                [-78, right],
+              ]
+            : [[left, right]];
         for (const [start, end] of runs)
-          kit.addRailing(frame, [[start, top], [end, top]], 2, COLOR.black);
+          kit.addRailing(
+            frame,
+            [
+              [start, top],
+              [end, top],
+            ],
+            2,
+            COLOR.black,
+          );
         if (right === to) break;
         for (let step = 0; step < 12; step++) {
-          const offset = tiers ? 3 * Math.floor(step / 4) + 0.48 * (step % 4) : step * 5 / 12;
+          const offset = tiers ? 3 * Math.floor(step / 4) + 0.48 * (step % 4) : (step * 5) / 12;
           const depth = tiers ? (step % 4 === 3 ? 1.56 : 0.48) : 5 / 12;
-          addMass(frame, [right, right + 4, 5 + offset, 5 + offset + depth],
-            [-0.1, (step + 1) / 6], surfaces.plain, COLOR.paving);
+          addMass(
+            frame,
+            [right, right + 4, 5 + offset, 5 + offset + depth],
+            [-0.1, (step + 1) / 6],
+            surfaces.plain,
+            COLOR.paving,
+          );
         }
         left = right + 4;
       }
@@ -602,9 +952,15 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       const eaves = 6.5 + (i % 3);
       const front = 5 + (i % 2) * 3;
       kit.addGabledRange(villas, {
-        from, width: 11, front, depth: front + 13, eaves, ridge: eaves + 3.7,
+        from,
+        width: 11,
+        front,
+        depth: front + 13,
+        eaves,
+        ridge: eaves + 3.7,
         surface: i % 2 ? surfaces.render : surfaces.brick,
-        color: i % 2 ? 0xe0d5c3 : 0x995946, roof: i % 3 ? COLOR.slate : COLOR.tile,
+        color: i % 2 ? 0xe0d5c3 : 0x995946,
+        roof: i % 3 ? COLOR.slate : COLOR.tile,
       });
       const face = kit.createWall(villas, [from, front], [from + 11, front]);
       for (const u of [1, 4.4, 7.8]) {
@@ -613,6 +969,8 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       addOpening(face, "sash", [4.8, eaves + 0.1, 1.4, 1.9]);
     }
     WeirPool.richmondLock.twickenhamDetails(kit);
+    WeirPool.richmondApproaches.build(kit);
+    cholmondeley.build(kit);
     kit.addMeshes();
     return [kit.group];
   }
@@ -636,6 +994,12 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       ["ash", 854, -3184, 17, 17],
       ["oak", 865, -3173, 15, 15],
       ["ash", 775, -3225, 16, 13],
+      ["willow", 438, -3281, 12, 13],
+      ["ash", 455, -3268, 17, 13],
+      ["willow", 476, -3256, 13, 15],
+      ["willow", 505, -3236, 11, 13],
+      ["oak", 531, -3213, 18, 16],
+      ["willow", 556, -3192, 12, 13],
     ].map(([species, x, z, height, breadth]) =>
       WeirPool.eelPieGreenery.grow([species, x, z, height, breadth, ground - 0.1]),
     );
@@ -661,7 +1025,10 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
         for (let i = 0; i <= 8; i++) {
           const s = (i * frame.length) / 8;
           if (stage === landing && i % 4 === 0) {
-            parts.push({ geometry: util.rodBetween(at(s, -1.1), at(s, 2.1), 0.17), color: 0x372f29 });
+            parts.push({
+              geometry: util.rodBetween(at(s, -1.1), at(s, 2.1), 0.17),
+              color: 0x372f29,
+            });
           }
           if (stage === gangway) {
             parts.push({ geometry: util.rodBetween(at(s, 0), at(s, 1), 0.055), color: 0xdedfd2 });
@@ -669,23 +1036,19 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
         }
         if (stage === gangway)
           for (const h of [0.5, 1])
-            parts.push({ geometry: util.rodBetween(at(0, h), at(frame.length, h), 0.055), color: 0xdedfd2 });
+            parts.push({
+              geometry: util.rodBetween(at(0, h), at(frame.length, h), 0.055),
+              color: 0xdedfd2,
+            });
       }
     }
     return parts;
   }
 
-  /** Low scrub on the river side and a clipped hedge behind the Richmond walk. */
+  /** Tall ashes behind the Middlesex walk. */
   function hedges() {
     const random = util.seededRandom(374);
     const plants = [];
-    for (let along = 1; along < 175; along += 1.25) {
-      for (const out of [1, 8]) {
-        const { x, z } = WeirPool.moorings.besideLine(towpath, along, out, 0.2);
-        const height = out === 1 ? 0.75 + random() * 0.6 : 2.1;
-        plants.push(WeirPool.eelPieGreenery.grow(["shrub", x, z, height, 2.1, ground - 0.15]));
-      }
-    }
     for (let along = 30; along < 255; along += 15) {
       const { x, z } = WeirPool.moorings.besideLine(walk, along, -10, 0.2);
       plants.push(WeirPool.eelPieGreenery.grow(["ash", x, z, 12 + random() * 5, 12]));
@@ -711,7 +1074,8 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     pieceAt: (x) => (x > 730 ? 0 : x > 520 ? 1 : x > 315 ? 2 : 3),
     isWalledAt: (i, x, z) =>
       util.distanceToPolyline(x, z, walk) < 4 ||
-      i > reach.map.cuts.find((cut) => cut.direction === "downstream").edge,
+      (i > reach.map.cuts.find((cut) => cut.direction === "downstream").edge &&
+        !cholmondeley.isPlantedBank(x)),
     isWallBuiltAt: () => false,
     isIslandWalledAt: () => false,
     isIslandWallBuiltAt: () => false,
@@ -722,20 +1086,55 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     isStubWalledAt: () => false,
     isBuiltUp: (x, z) => z < 0.6 * x - 3660,
     groundCuts: [],
-    keepClear: [clear, ...decks],
+    keepClear: [clear, asgillGarden, gazeboGarden, ...decks],
     isInTheWay: ({ x, z }) =>
       util.distanceToPolyline(x, z, towpath) < 9 ||
       util.distanceToPolyline(x, z, walk) < 8 ||
+      util.distanceToPolyline(x, z, cholmondeley.walk) < 6 ||
       decks.some((outline) => util.pointInPolygon(x, z, outline)),
-    describeCover: ({ line }) => [
+    describeCover: ({ area, line }) => [
+      area(asgillGarden, "#63893f"),
+      area(
+        [
+          [541, -3386],
+          [556, -3378],
+          [561, -3388],
+          [546, -3396],
+        ],
+        "#c4b598",
+      ),
+      line(
+        [
+          [551, -3390],
+          [562, -3412],
+        ],
+        "#c4b598",
+        3,
+        "butt",
+      ),
       line(quay, "#b8ae9a", 17, "butt"),
-      line(towpath.slice(0, 4), "#c7baa3", 14, "butt"),
-      line([[425, -3430], [288, -3589], [208, -3669]], "#d1c6ad", 4, "butt"),
+      line(towpath.slice(2, 4), "#c7baa3", 7, "butt"),
+      line(cholmondeley.walk, "#c4b598", 3.4, "butt"),
+      line(
+        [
+          [425, -3430],
+          [288, -3589],
+          [208, -3669],
+        ],
+        "#d1c6ad",
+        4,
+        "butt",
+      ),
       line(walk, "#b8ada0", 12, "butt"),
     ],
-    describeBuildings: () => [],
+    describeBuildings,
     listPlants: () => [],
-    listOvergrowth: () => [...trees(), ...hedges()],
+    listOvergrowth: () => [
+      ...trees(),
+      ...hedges(),
+      ...cholmondeley.listPlants(),
+      ...WeirPool.richmondApproaches.listPlants(),
+    ],
     moorBoats: () => [
       ...WeirPool.cruisers.moor(WeirPool.riversideMoorings.boats),
       WeirPool.houseboats.moor(WeirPool.riversideMoorings.houseboats),
@@ -744,7 +1143,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     listParts: () => [
       ...WeirPool.richmondBoathouses.riversideParts(),
       ...lamps(quay, [9, 29, 49, 69, 89, 109, 141, 165, 190, 215, 241], 3),
-      ...lamps(towpath, [12, 37, 62, 87, 112, 137, 162], 6),
+      ...lamps(cholmondeley.walk, [30, 75, 120, 165, 210], 2.4),
       ...pierParts(),
       ...listParts(),
     ],

@@ -137,7 +137,8 @@ WeirPool.houseboats = (() => {
    * Build a flat hull with a boarded cabin, and a stove pipe.
    * @param {object} boat Its length, kind and colours, as for moor. A tall one has two floors. Others may have a smaller cabin on the
    *   roof, by the share of the length that it starts and ends at (upper) and its own colour (upperColor), a railed terrace there
-   *   (hasTerrace), awnings over that (hasAwning), and a colour for the rails and for posts down its sides (trim).
+   *   (hasTerrace), awnings over that (hasAwning), a colour for the rails and for posts down its sides (trim), its own beam in
+   *   metres (beam) and another colour for its lower floor (lowerColor).
    * @returns {{geometry: THREE.BufferGeometry, color: number}[]} The parts.
    */
   function cabinParts({
@@ -150,12 +151,14 @@ WeirPool.houseboats = (() => {
     hasTerrace,
     hasAwning,
     trim,
+    beam: ownBeam,
+    lowerColor,
   }) {
-    const beam = BEAMS[kind];
+    const beam = ownBeam ?? BEAMS[kind];
     const [deck, storey] = [0.62, 2.25];
     const [from, to] = [-length / 2 + 0.4, length / 2 - 0.9];
     const long = to - from;
-    const floors = [{ from, to, width: beam - 0.3, color }];
+    const floors = [{ from, to, width: beam - 0.3, color: lowerColor ?? color }];
     if (kind === "tall") floors.push({ from: from + 0.9, to: to - 0.9, width: beam - 0.5, color });
     if (upper)
       floors.push({
