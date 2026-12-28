@@ -137,7 +137,20 @@ WeirPool.richmondMoorings = (() => {
   /** Moor skiffs end to end a little way off a line, by metres along it to each stern. */
   const string = (line, out, sterns) =>
     sterns.map((along) => skiffAt(besideLine(line, along, -out, SKIFF_LENGTH)));
-  /** The loose string of hire skiffs from the landing stage on towards the bridge. */
+  /** Moor skiffs side by side along a flight of steps, their sterns to it and their bows a little downstream of straight out. */
+  const rank = (line, count) =>
+    Array.from({ length: count }, (_, i) => {
+      const along = 1.4 + i * 1.62;
+      const foot = besideLine(line, along, 0, 0.01);
+      const { x, z } = besideLine(line, along, -(SKIFF_LENGTH / 2 + 0.4), 0.01);
+      return skiffAt({
+        x,
+        z,
+        angle: Math.atan2(x - foot.x, z - foot.z) + 0.22,
+        length: SKIFF_LENGTH,
+      });
+    });
+  /** The hire skiffs from the landing stage on towards the bridge, ending in a rank along the steps there. */
   const skiffs = [
     ...string(
       [
@@ -148,22 +161,12 @@ WeirPool.richmondMoorings = (() => {
       [1, 8.5, 16.5],
     ),
     ...string(stages.hire.line, stages.hire.halfWidth + 1, [2, 9.5]),
-    ...string(
-      [
-        [976, -3026],
-        [956, -3052],
-      ],
-      3.2,
-      [0, 7.5, 16],
-    ),
-    /* Lying two deep against the quay by the bridge. */
-    ...string(
+    ...rank(
       [
         [973, -3030],
         [950, -3060],
       ],
-      1.1,
-      [1, 6.5, 12, 22],
+      22,
     ),
   ];
 

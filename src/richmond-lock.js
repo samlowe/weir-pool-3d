@@ -173,7 +173,7 @@ WeirPool.richmondLock = (() => {
         kit.addSign(wall, [centre - 3.12, 8.13, 6.24, 0.64], "TWICKENHAM BRIDGE", {
           board: "#c6b496",
           ink: "#564123",
-          font: "bold SIZEpx Georgia",
+          font: "bold SIZE Georgia",
         });
       }
       for (let i = 0; i < wall.length * 4; i++) {
