@@ -208,8 +208,11 @@ WeirPool.richmondDrawDock = (() => {
     ]);
   }
 
-  /** Lay courses of brick over a wall's face, leaving out any that a test says are hidden or cut away. */
-  function brickwork({ from, to, v, head, facing, isOmitted }, random) {
+  /**
+   * Lay courses of brick over a wall's face, leaving out any that a test says are hidden or cut away.
+   * @param {function(number, number): number[]} wall.place World position on the face, from metres along it and a height.
+   */
+  function brickwork({ from, to, head, place, facing, isOmitted = () => false }, random) {
     const parts = [];
     const [course, brick] = [0.2, 0.55];
     for (let row = 0; head - row * course > BED; row++) {
@@ -218,13 +221,8 @@ WeirPool.richmondDrawDock = (() => {
         const [u0, u1] = [Math.max(from, u + 0.02), Math.min(to, u + brick - 0.02)];
         if (u1 <= u0 || isOmitted((u0 + u1) / 2, y1)) continue;
         const color = y1 < 0.9 ? 0x45422f : BRICKS[Math.floor(random() * BRICKS.length)];
-        parts.push(
-          face(
-            [at(u0, y0 + 0.02, v), at(u1, y0 + 0.02, v), at(u1, y1, v), at(u0, y1, v)],
-            facing,
-            color,
-          ),
-        );
+        const corners = [place(u0, y0 + 0.02), place(u1, y0 + 0.02), place(u1, y1), place(u0, y1)];
+        parts.push(face(corners, facing, color));
       }
     }
     return parts;
@@ -240,12 +238,38 @@ WeirPool.richmondDrawDock = (() => {
         {
           from,
           to,
-          v: 0.392,
           head,
+          place: (u, y) => at(u, y, 0.392),
           facing: INWARD,
           isOmitted: (u, y) => y < level(u) + PAVEMENT.kerb - 0.1,
         },
         random,
+      ),
+      ...brickwork(
+        {
+          from,
+          to,
+          head,
+          place: (u, y) => at(u, y, -0.462),
+          facing: OUTWARD,
+          isOmitted: (u, y) => u < 18.5 && y < GROUND - 0.15,
+        },
+        random,
+      ),
+      ...[
+        [from - 0.012, -1],
+        [to + 0.012, 1],
+      ].flatMap(([u, way]) =>
+        brickwork(
+          {
+            from: -0.45,
+            to: 0.38,
+            head,
+            place: (v, y) => at(u, y, v),
+            facing: [way * span.dirX, 0, way * span.dirZ],
+          },
+          random,
+        ),
       ),
     ];
   }
@@ -373,8 +397,8 @@ WeirPool.richmondDrawDock = (() => {
         {
           from,
           to,
-          v: near - 0.008,
           head,
+          place: (u, y) => at(u, y, near - 0.008),
           facing: OUTWARD,
           isOmitted: (u, y) => y < level(u) - 0.1 || isInArch(u, y),
         },
@@ -523,10 +547,96 @@ WeirPool.richmondDrawDock = (() => {
     });
   }
 
+  /** Colour of a brick of the river wall, by how often the tide has had it. */
+  function riverBrick(y, random) {
+    const pick = (colors) => colors[Math.floor(random() * colors.length)];
+    if (y < 0.55) return pick([0x3c4a2a, 0x47542f, 0x354027]);
+    if (y < 0.95) return pick([0x54503a, 0x5f5340, 0x4a4a34]);
+    if (y < 1.3) return pick([0x6e4a3a, 0x624438, 0x75503d]);
+    return random() < 0.03 ? 0xa8897a : pick(BRICKS);
+  }
+
+  /**
+   * Stand a block on the river face of a wall.
+   * @param {object} wall Its frame, and which side of that line the river is.
+   * @param {number[]} ends Metres along the wall that the block runs between.
+   * @param {number[]} rise Heights of its foot and head.
+   * @param {number[]} depth How far behind and in front of the wall's middle it reaches, towards the river.
+   */
+  function wallBlock({ frame, river }, [a, b], [low, high], [back, front], color) {
+    const [across, middle] = [(river * (back + front)) / 2, (a + b) / 2];
+    const geometry = util.framedBox(
+      frame,
+      front - back,
+      high - low,
+      b - a,
+      across,
+      (low + high) / 2,
+      middle,
+    );
+    return { geometry, color };
+  }
+
+  /** Split a run into lengths with joints between them, staggered on every other course. */
+  function bonded([from, to], length, row) {
+    const pieces = [];
+    for (let a = from - (row % 2) * length * 0.5; a < to; a += length) {
+      const [start, end] = [Math.max(from, a + 0.01), Math.min(to, a + length - 0.01)];
+      if (end - start > 0.05) pieces.push([start, end]);
+    }
+    return pieces;
+  }
+
+  /** Lay the river wall: a weedy stone footing, coursed brick between piers, a corbelled course and a jointed coping. */
+  function riverMasonryParts(wall, head, random) {
+    const { length } = wall.frame;
+    const [footing, course] = [0.35, 0.15];
+    const rows = Math.round((head - 0.11 - footing) / course);
+    const rise = (head - 0.11 - footing) / rows;
+    const courses = Array.from({ length: rows }, (_, row) => [
+      footing + row * rise + 0.018,
+      footing + (row + 1) * rise,
+    ]);
+    const piers = Array.from({ length: 5 }, (_, i) => util.lerp(0.35, length - 0.35, i / 4));
+    const coursed = (run, front, brick, shade = 1) =>
+      courses.flatMap(([low, high], row) =>
+        bonded(run, brick, row).map((ends) => {
+          const proud = front + random() * 0.025;
+          const color = new THREE.Color(riverBrick(high, random)).multiplyScalar(shade);
+          return wallBlock(wall, ends, [low, high], [0.3, proud], color.getHex());
+        }),
+      );
+    const stones = (run, rise, depth, size, colors) =>
+      bonded(run, size, 0).map((ends) =>
+        wallBlock(wall, ends, rise, depth, colors[Math.floor(random() * colors.length)]),
+      );
+    return [
+      wallBlock(wall, [0, length], [-0.8, head], [-0.35, 0.34], MORTAR),
+      ...stones([0, length], [-0.8, -0.05], [-0.4, 0.6], 1.1, [0x353a27, 0x3d422c]),
+      ...stones([0, length], [-0.03, footing], [-0.4, 0.5], 0.8, [0x4a5233, 0x55573c, 0x414a2c]),
+      ...coursed([0, length], 0.375, 0.45),
+      ...stones([0, length], [head - 0.11, head], [-0.4, 0.45], 0.24, [0x7d3f30, 0x6f382c]),
+      ...stones([0, length], [head, head + 0.14], [-0.46, 0.52], 0.95, STONES),
+      ...piers.flatMap((middle) => {
+        const run = [middle - 0.3, middle + 0.3];
+        const cap = [middle - 0.37, middle + 0.37];
+        return [
+          ...coursed(run, 0.56, 0.3, 0.72),
+          wallBlock(wall, cap, [footing - 0.08, footing], [0.3, 0.66], 0x6f6d58),
+          wallBlock(wall, cap, [head - 0.02, head + 0.16], [-0.46, 0.68], COPING),
+        ];
+      }),
+      ...piers.slice(1).flatMap((middle, i) => {
+        const bay = (middle + piers[i]) / 2;
+        return [wallBlock(wall, [bay - 0.06, bay + 0.06], [1.32, 1.42], [0.3, 0.41], 0x17150f)];
+      }),
+    ];
+  }
+
   /** Face the river bank upstream of the dock, from low water to a little above the ground, and rail its top. */
-  function riverWallParts() {
-    const ends = [bridge.at(36, 34), bridge.at(34, 21)];
-    const frame = util.frameBetween(...ends);
+  function riverWallParts(random) {
+    const frame = util.frameBetween(bridge.at(36, 34), bridge.at(34, 21));
+    const river = Math.sign(frame.dirX * span.dirZ - frame.dirZ * span.dirX);
     const coping = GROUND + 0.38;
     const posts = Array.from({ length: 6 }, (_, i) => {
       const [x, , z] = frame.at(0, 0, (frame.length * i) / 5);
@@ -534,22 +644,7 @@ WeirPool.richmondDrawDock = (() => {
       return [dx * span.dirX + dz * span.dirZ, coping, dx * span.dirZ - dz * span.dirX];
     });
     return [
-      ...[
-        [-0.8, 0.95, 0.85, 0x474735],
-        [0.95, GROUND + 0.24, 0.7, 0x86604a],
-        [GROUND + 0.24, coping, 0.9, COPING],
-      ].map(([low, high, thickness, color]) => ({
-        geometry: util.framedBox(
-          frame,
-          thickness,
-          high - low,
-          frame.length,
-          0,
-          (low + high) / 2,
-          frame.length / 2,
-        ),
-        color,
-      })),
+      ...riverMasonryParts({ frame, river }, GROUND + 0.24, random),
       ...towpathRailParts(posts),
     ];
   }
@@ -567,38 +662,34 @@ WeirPool.richmondDrawDock = (() => {
   /** Sit a few geese and ducks at the water's edge at the foot of the slip. */
   function fowlParts() {
     return [
-      [17.9, 3.1, 1, 0.4],
-      [18.3, 4.4, 1, -1.1],
-      [18, 6.8, 0.65, 2.2],
-      [18.5, 7.6, 1, 0.1],
-      [17.7, 8.9, 0.65, -2.4],
-    ].flatMap(([u, v, size, turn]) => {
-      const place = at(u, Math.max(0, level(u)) + 0.1 * size, v);
-      const piece = (radius, [sx, sy, sz], [ahead, lift], color) => ({
-        geometry: new THREE.SphereGeometry(radius * size, 8, 6)
-          .scale(sx, sy, sz)
-          .translate(0, lift * size, ahead * size)
-          .rotateY(span.angle + turn)
-          .translate(...place),
-        color,
-      });
-      const body = size < 1 ? 0x6e5a40 : 0x7c6e5a;
-      return [
-        piece(0.2, [0.85, 0.7, 1.55], [0, 0.04], body),
-        piece(0.07, [1, 2.6, 1], [0.26, 0.2], size < 1 ? body : 0x17181a),
-        piece(0.085, [0.9, 0.9, 1.25], [0.31, 0.38], size < 1 ? 0x2f5a3c : 0x17181a),
-      ];
-    });
+      [17.9, 3.1, "goose", 0.4],
+      [18.3, 4.4, "goose", -1.1],
+      [18, 6.8, "duck", 2.2],
+      [18.5, 7.6, "goose", 0.1],
+      [17.9, 5.6, "duck", -2.4],
+    ].flatMap(([u, v, kind, turn]) =>
+      WeirPool.standingFowl.parts({
+        position: at(u, Math.max(0, level(u)), v),
+        angle: span.angle + turn,
+        kind,
+      }),
+    );
   }
 
-  /** Park three cars at the top, facing the river. */
+  /** Park a car on each side of the road at the top, and leave a third down the slip where the tide can reach it. */
   function parkedCarParts() {
     return [
-      [-7.4, 3.3, 0x2d4f7c, "hatchback"],
-      [-8.2, 6, 0xc4c7c6, "estate"],
-      [-7.2, 8.8, 0x7e1f24, "saloon"],
+      [-7.4, 3.1, 0x2d4f7c, "hatchback"],
+      [-8.2, 9.6, 0xc4c7c6, "estate"],
+      [15.9, 9.7, 0x7e1f24, "saloon"],
     ].flatMap(([u, v, paint, kind]) =>
-      carModels.parts({ position: at(u, GROUND + 0.035, v), angle: span.angle, paint, kind }),
+      carModels.parts({
+        position: at(u, level(u), v),
+        angle: span.angle,
+        pitch: u > 0 ? Math.atan(FALL) : 0,
+        paint,
+        kind,
+      }),
     );
   }
 
@@ -628,7 +719,7 @@ WeirPool.richmondDrawDock = (() => {
       ...stairParts(),
       ...abutmentParts(random),
       ...postParts(),
-      ...riverWallParts(),
+      ...riverWallParts(random),
       ...fowlParts(),
       ...parkedCarParts(),
     ];

@@ -54,7 +54,10 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       util.pointInPolygon(x, z, clear) ||
       decks.some((outline) => util.pointInPolygon(x, z, outline));
     return buildings.filter(
-      ({ id, points }) => !cholmondeley.builtIds.has(id) && !util.toPoints(points).some(isTaken),
+      ({ id, points }) =>
+        !cholmondeley.builtIds.has(id) &&
+        !WeirPool.richmondBackChannel.replacedBuildings.has(id) &&
+        !util.toPoints(points).some(isTaken),
     );
   }
 
@@ -987,6 +990,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     WeirPool.richmondLock.twickenhamDetails(kit);
     WeirPool.richmondApproaches.build(kit);
     cholmondeley.build(kit);
+    WeirPool.richmondBackChannel.build(kit);
     kit.addMeshes();
     return [kit.group];
   }
@@ -1202,6 +1206,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     groundCuts: [],
     keepClear: [clear, asgillGarden, asgillOutlook, gazeboGarden, ...decks],
     isInTheWay: ({ x, z }) =>
+      WeirPool.richmondBackChannel.isInTheWay({ x, z }) ||
       util.distanceToPolyline(x, z, towpath) < 9 ||
       util.distanceToPolyline(x, z, walk) < 8 ||
       util.distanceToPolyline(x, z, cholmondeley.walk) < 6 ||
@@ -1248,6 +1253,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       ...hedges(),
       ...cholmondeley.listPlants(),
       ...WeirPool.richmondApproaches.listPlants(),
+      ...WeirPool.richmondBackChannel.listPlants(),
     ],
     moorBoats: () => [
       ...WeirPool.cruisers.moor(WeirPool.riversideMoorings.boats),
@@ -1263,6 +1269,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       ...shingleParts(),
       ...gangwayParts(),
       ...listParts(),
+      ...WeirPool.richmondBackChannel.listParts(),
     ],
     promenade: clear,
   };

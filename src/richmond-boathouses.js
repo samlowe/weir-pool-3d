@@ -1,9 +1,10 @@
 /*
  * What stands along the Surrey bank from the Lansdowne boathouses to Richmond Bridge, as seen from the river: Blade House's arcade and
- * vaulted flats, Richmond Canoe Club, the Lansdowne Boat House, the gabled white houses upstream of them, a few houses of Petersham
+ * vaulted flats, Richmond Canoe Club, a few houses of Petersham
  * Road, Stein's and its beer garden, the Gaucho restaurant, and the pontoons with what lies at them. The footprints are from
  * OpenStreetMap; the boathouses, Stein's and Gaucho are after photographs, and the rest is made up to suit. All of it is flat-coloured faces,
- * gathered by colour into parts for one mesh, but for three painted signs.
+ * gathered by colour into parts for one mesh, but for three painted signs. src/richmond-waterfront.js builds the Lansdowne Boat
+ * House and what is upstream of it.
  */
 WeirPool.richmondBoathouses = (() => {
   const { pontoons, world, richmondMoorings: moorings, racingKayaks, util } = WeirPool;
@@ -329,32 +330,6 @@ WeirPool.richmondBoathouses = (() => {
     addLine(front, [left, top, right], 0.24, v0 - 0.31, barge);
   }
 
-  /** Add a white upstream house: a rendered front of windows under one steep gable or more. */
-  function addGabledHouse(front, depth, { gables, eaves, apex }) {
-    const width = front.length / gables;
-    addBlock(front, [0, front.length], [0, eaves], [0, depth], PAINT.render, PAINT.lead);
-    for (let gable = 0; gable < gables; gable++) {
-      const [from, middle] = [gable * width, (gable + 0.5) * width];
-      addGable(front, [from + 0.1, from + width - 0.1], [eaves, apex], [-0.02, depth], {
-        wall: PAINT.render,
-      });
-      addFinial(front, middle, apex + 0.2, -0.34);
-      addWindow(front, [middle - 0.6, middle + 0.6], [eaves + 0.4, eaves + 1.5], -0.02);
-      for (let floor = 0.9; floor + 1.6 < eaves; floor += 2.9)
-        for (const side of [-0.24, 0.24]) {
-          const u = middle + side * width;
-          addWindow(front, [u - 0.55, u + 0.55], [floor, floor + 1.6], 0);
-        }
-    }
-    addBlock(
-      front,
-      [0.3, 1.1],
-      [eaves, apex + 0.6],
-      [depth * 0.55, depth * 0.55 + 0.7],
-      PAINT.render,
-    );
-  }
-
   /** Add one boat store of the arcade: a wide segmental arch with boarded doors and a lattice fanlight. */
   function addArchedDoors(
     front,
@@ -412,23 +387,25 @@ WeirPool.richmondBoathouses = (() => {
       front,
       [[u0, spring], [u1, spring], ...curve.slice(1, -1).reverse()],
       wallAt,
-      PAINT.timber,
+      PAINT.glassSky,
     );
     curve.slice(1).forEach((end, i) => {
       addSlope(front, curve[i], end, [v0, v1], PAINT.white);
       addSoffit(front, curve[i], end, [v0, wallAt], PAINT.soffit);
     });
-    for (let y = 0.12; y < rise - 0.1; y += 0.24) {
-      const inset = (Math.asin((y + 0.05) / rise) / Math.PI) * (u1 - u0);
-      addRect(
-        front,
-        [u0 + inset, u1 - inset],
-        [spring + y, spring + y + 0.05],
-        wallAt - 0.005,
-        PAINT.timberGap,
-      );
+    for (let share = 0.125; share < 1; share += 0.125) {
+      const u = u0 + (u1 - u0) * share;
+      const top = spring + rise * Math.sin(share * Math.PI);
+      addRect(front, [u - 0.04, u + 0.04], [spring, top], wallAt - 0.01, PAINT.white);
     }
+    addRect(front, [u0, u1], [spring - 0.06, spring + 0.08], wallAt - 0.02, PAINT.white);
     addLine(front, curve, 0.34, v0 - 0.01, PAINT.white);
+  }
+
+  /** Hang a balcony with a black rail over the terrace below, so many metres out from the wall at v. */
+  function addBalcony(front, [u0, u1], y, [reach, v]) {
+    addBlock(front, [u0, u1], [y - 0.18, y], [v - reach, v], PAINT.render, PAINT.paving);
+    addRailing(front, [u0, u1], y, v - reach + 0.05, PAINT.iron, 0.9);
   }
 
   /** Build Blade House: the red arcade of boat stores, a terrace, a white storey of glass, and timber flats under four vaults. */
@@ -455,9 +432,7 @@ WeirPool.richmondBoathouses = (() => {
       addWindow(front, [u, u + 2.6], [4.75, 6.95], bank + 2, { panes: 3 });
     addBlock(front, [from, to], [7.28, 7.48], [bank + 1, bank + 2], PAINT.render);
     addRailing(front, [from, to], 7.48, bank + 1.1, PAINT.lead, 1.6);
-    addBlock(front, [from + 0.8, to - 0.2], [7.4, 9.6], [bank + 3.4, deep], PAINT.timber);
-    for (let y = 7.66; y < 9.55; y += 0.24)
-      addRect(front, [from + 0.8, to - 0.2], [y, y + 0.05], bank + 3.395, PAINT.timberGap);
+    addBlock(front, [from + 0.8, to - 0.2], [7.4, 9.6], [bank + 3.4, deep], PAINT.render);
     const vaults = 4;
     const span = (to - from) / vaults;
     for (let i = 0; i < vaults; i++) {
@@ -469,6 +444,18 @@ WeirPool.richmondBoathouses = (() => {
         [9.55, 1.65],
         [bank + 2, deep],
         bank + 3.42,
+      );
+      const reach = i % 2 ? 0.5 : 1.3;
+      addBalcony(front, [middle - span / 2 + 0.3, middle + span / 2 - 0.3], 7.48, [
+        reach,
+        bank + 2,
+      ]);
+      addBlock(
+        front,
+        [from + i * span - 0.14, from + i * span + 0.14],
+        [4.6, 9.55],
+        [bank + 1.7, bank + 2],
+        PAINT.white,
       );
     }
     addSideWindows(front, from, [bank, deep]);
@@ -570,78 +557,6 @@ WeirPool.richmondBoathouses = (() => {
     addFinial(front, middle, apex, set - 0.42);
   }
 
-  /** Build the Lansdowne Boat House: a low brick wing, and behind it tall white weatherboards with two glazed gables. */
-  function addLansdowne(front, [from, to]) {
-    const [set, eaves, apex] = [3.2, 9.6, 13];
-    const width = (to - from) / 2;
-    addBlock(front, [from, to], [0, eaves], [set, 16], PAINT.board, PAINT.lead);
-    for (let y = 4.4; y < eaves; y += 0.55)
-      addRect(front, [from, to], [y, y + 0.035], set - 0.01, PAINT.lead);
-    for (let gable = 0; gable < 2; gable++) {
-      const u = from + (gable + 0.5) * width;
-      addGable(
-        front,
-        [u - width / 2 + 0.15, u + width / 2 - 0.15],
-        [eaves, apex],
-        [set - 0.02, 16],
-        {
-          wall: PAINT.board,
-        },
-      );
-      addPanel(
-        front,
-        [
-          [u - 1.9, eaves],
-          [u + 1.9, eaves],
-          [u, apex - 1],
-        ],
-        set - 0.05,
-        PAINT.glassSky,
-      );
-      for (const offset of [-0.9, 0, 0.9])
-        addRect(
-          front,
-          [u + offset - 0.05, u + offset + 0.05],
-          [eaves, apex - 1 - (Math.abs(offset) / 1.9) * 2.4],
-          set - 0.06,
-          PAINT.white,
-        );
-      for (const floor of [4.3, 7])
-        addWindow(front, [u - 2.3, u + 2.3], [floor + 0.15, floor + 2.3], set - 0.02, { panes: 4 });
-      addFinial(front, u, apex + 0.2, set - 0.34);
-    }
-    for (const y of [4.3, 7]) {
-      addBlock(front, [from + 0.3, to - 0.3], [y - 0.18, y], [set - 1.2, set], PAINT.iron);
-      addRailing(front, [from + 0.3, to - 0.3], y, set - 1.2, PAINT.iron, 0.9);
-    }
-    addBlock(front, [from, to], [0, 3.9], [0, set], PAINT.brick, PAINT.paving);
-    addBrickwork(front, [from, to], [0, 3.9], -0.005, 3);
-    addRect(front, [from, to], [3.55, 3.75], -0.02, PAINT.brickDark);
-    for (let i = 0; i < 3; i++) {
-      const u = from + 2.3 + i * ((to - from - 4.6) / 2);
-      addArchedDoors(front, u, 2.8, 0, { spring: 2.3, rise: 0.55 });
-      addBlock(front, [u + 2, u + 2.5], [0, 4.3], [-0.2, 0], PAINT.brick);
-    }
-    addRailing(front, [from, from + width], 3.9, 0.1, PAINT.iron, 0.9);
-    addGlazedPorch(front, [to - 5.5, to - 0.3], [3.9, 5.5, 6.6]);
-  }
-
-  /** Add the conservatory on the low wing: a glazed front under a shallow glazed gable. */
-  function addGlazedPorch(front, [u0, u1], [foot, eaves, apex]) {
-    const middle = (u0 + u1) / 2;
-    addBlock(front, [u0, u1], [foot, eaves], [0.3, 3.2], PAINT.white);
-    addRect(front, [u0 + 0.15, u1 - 0.15], [foot + 0.15, eaves - 0.15], 0.28, PAINT.glassSky);
-    addGable(front, [u0, u1], [eaves, apex], [0.3, 3.2], { wall: PAINT.glassSky });
-    for (let u = u0 + 0.9; u < u1 - 0.5; u += 0.9)
-      addRect(
-        front,
-        [u - 0.04, u + 0.04],
-        [foot, eaves + (apex - eaves) * (1 - Math.abs(u - middle) / (middle - u0))],
-        0.26,
-        PAINT.white,
-      );
-  }
-
   /**
    * The line of the boathouses' fronts, from Blade House's downstream end to the pier. It is 3.4 m back from the mapped footprints'
    * front, to leave room for the towpath between it and the mapped water.
@@ -656,26 +571,6 @@ WeirPool.richmondBoathouses = (() => {
     const front = frontBetween(...ROW_LINE);
     addBladeHouse(front, [0, 24]);
     addCanoeClub(front, [24, 41]);
-    addLansdowne(front, [41, front.length]);
-  }
-
-  /** Build the white gabled houses upstream. */
-  function addUpstreamHouses() {
-    addGabledHouse(frontBetween([1184.6, -2659], [1188, -2644]), 11, {
-      gables: 2,
-      eaves: 8.8,
-      apex: 12.6,
-    });
-    addGabledHouse(frontBetween([1184.4, -2641.8], [1193, -2628]), 11, {
-      gables: 2,
-      eaves: 8.2,
-      apex: 11.8,
-    });
-    addGabledHouse(frontBetween([1195.2, -2626.5], [1199.4, -2617]), 9, {
-      gables: 1,
-      eaves: 6,
-      apex: 9,
-    });
   }
 
   /** Read a mapped building's outline, without its repeated last point. */
@@ -1103,6 +998,121 @@ WeirPool.richmondBoathouses = (() => {
       [-half * 0.68, half * 0.68],
       PAINT.cream,
     );
+  }
+
+  /**
+   * Build the trip boat: a blue hull, a varnished well open under a white canopy aft, a white saloon of wide windows forward of it,
+   * and a spar lying over all.
+   */
+  function addTripBoat(boat) {
+    const front = addHull(boat, { hull: PAINT.blue, deck: PAINT.wood, free: 1.15 });
+    const { length, half } = boat;
+    const wide = half * 0.76;
+    const post = (u, v, [low, high], color, size = 0.04) =>
+      addBlock(front, [u - size, u + size], [low, high], [v - size, v + size], color);
+    for (const side of [-1, 1])
+      addBlock(
+        front,
+        [length * 0.05, length * 0.8],
+        [0.95, 1.07],
+        [side * half * 0.98 - 0.05, side * half * 0.98 + 0.05],
+        PAINT.white,
+      );
+    const well = [length * 0.08, length * 0.42];
+    for (const v of [-wide, wide]) {
+      addBlock(front, well, [1.1, 1.75], [v - 0.06, v + 0.06], PAINT.varnish);
+      for (let i = 0; i <= 4; i++)
+        post(well[0] + ((well[1] - well[0]) * i) / 4, v, [1.75, 2.9], PAINT.white);
+      addRailing(front, [length * 0.02, well[0]], 1.1, v, PAINT.white, 0.8);
+    }
+    addBlock(
+      front,
+      [length * 0.06, length * 0.44],
+      [2.9, 3.02],
+      [-wide - 0.2, wide + 0.2],
+      PAINT.white,
+    );
+    const saloon = [length * 0.42, length * 0.74];
+    addBlock(front, saloon, [1.1, 1.8], [-wide, wide], PAINT.white);
+    addBlock(front, saloon, [1.8, 2.65], [-wide + 0.06, wide - 0.06], PAINT.glass);
+    for (let i = 0; i <= 3; i++)
+      for (const v of [-wide + 0.05, wide - 0.05])
+        post(saloon[0] + ((saloon[1] - saloon[0]) * i) / 3, v, [1.8, 2.65], PAINT.white, 0.09);
+    addBlock(front, saloon, [2.65, 2.82], [-wide - 0.1, wide + 0.1], PAINT.white, PAINT.roofGrey);
+    addBlock(
+      front,
+      [length * 0.76, length * 0.86],
+      [1.1, 1.6],
+      [-wide * 0.5, wide * 0.5],
+      PAINT.white,
+    );
+    addBlock(front, [length * 0.15, length * 0.9], [3.35, 3.55], [-0.1, 0.1], PAINT.varnish);
+    for (const u of [length * 0.2, length * 0.7]) post(u, 0, [2.8, 3.4], PAINT.varnish, 0.06);
+  }
+
+  /** Build a low tug: a long hull with a black fender strake, a two-tier wheelhouse forward of the middle, a mast and a towing post. */
+  function addTug(tug) {
+    const front = addHull(tug, { hull: tug.hull, deck: PAINT.charcoal, free: 0.75 });
+    const { length, half } = tug;
+    for (const side of [-1, 1])
+      addBlock(
+        front,
+        [length * 0.1, length * 0.82],
+        [0.42, 0.56],
+        [side * half - 0.07, side * half + 0.07],
+        PAINT.pileBlack,
+      );
+    const house = [length * 0.52, length * 0.74];
+    addBlock(front, house, [0.65, 1.7], [-half * 0.6, half * 0.6], tug.house);
+    const top = [length * 0.57, length * 0.71];
+    addBlock(front, top, [1.7, 2.45], [-half * 0.45, half * 0.45], PAINT.glass);
+    for (const u of top)
+      for (const v of [-half * 0.45, half * 0.45])
+        addBlock(front, [u - 0.06, u + 0.06], [1.7, 2.45], [v - 0.06, v + 0.06], tug.house);
+    addBlock(front, top, [2.45, 2.62], [-half * 0.52, half * 0.52], tug.house);
+    addBlock(
+      front,
+      [length * 0.64 - 0.04, length * 0.64 + 0.04],
+      [2.6, 4.4],
+      [-0.04, 0.04],
+      PAINT.iron,
+    );
+    addBlock(front, [length * 0.43, length * 0.49], [0.65, 1.9], [-0.25, 0.25], PAINT.pileBlack);
+    addBlock(
+      front,
+      [length * 0.2, length * 0.24],
+      [0.65, 1.35],
+      [-half * 0.5, half * 0.5],
+      PAINT.iron,
+    );
+    addRailing(front, [length * 0.76, length * 0.94], 0.65, 0, PAINT.white, 0.7);
+  }
+
+  /** Build the flat black pontoon barge: a low hull with a coaming, bollards and a coil of gear. */
+  function addPontoonBarge(barge) {
+    const front = addHull(barge, { hull: PAINT.pileBlack, deck: PAINT.charcoal, free: 0.7 });
+    const { length, half } = barge;
+    addBlock(
+      front,
+      [length * 0.2, length * 0.55],
+      [0.6, 0.95],
+      [-half * 0.6, half * 0.6],
+      PAINT.iron,
+    );
+    addBlock(front, [length * 0.6, length * 0.7], [0.6, 1.05], [-0.4, 0.4], PAINT.rust);
+    for (const u of [length * 0.08, length * 0.76])
+      for (const v of [-half * 0.55, half * 0.55])
+        addBlock(front, [u - 0.1, u + 0.1], [0.6, 1.05], [v - 0.1, v + 0.1], PAINT.lead);
+  }
+
+  /** Stand a mooring pile and run its ropes to the deck ends of the boats made fast to it. */
+  function addRopedPile({ x, z, height, ropes }) {
+    addMooringPile(x, z, height, false);
+    for (const [endX, endZ] of ropes)
+      parts.push({
+        geometry: rodBetween([x, TIDAL + 1.6, z], [endX, TIDAL + 0.8, endZ], 0.035, 4),
+        color: PAINT.khaki,
+      });
   }
 
   /** A hire skiff's cross-sections from stern to bow: [share of its length, share of its half beam, gunwale, keel]. */
@@ -1709,7 +1719,6 @@ WeirPool.richmondBoathouses = (() => {
     batches = new Map();
     parts = [];
     addBoathouseRow();
-    addUpstreamHouses();
     addRoadHouses();
     addGabledBrickHouse();
     addGardensBlock();
@@ -1725,6 +1734,10 @@ WeirPool.richmondBoathouses = (() => {
     addLampPosts();
     moorings.launches.forEach(addLaunch);
     moorings.barges.forEach(addBarge);
+    moorings.tripBoats.forEach(addTripBoat);
+    moorings.pontoonBarges.forEach(addPontoonBarge);
+    moorings.piles.forEach(addRopedPile);
+    moorings.tugs.forEach(addTug);
     const paints = [
       0x2f6ea8, 0x8a4f28, 0x8a4f28, 0xa5352c, 0x9a6232, 0xe8e2d0, 0x2f6ea8, 0x8a4f28, 0xd8b040,
     ];
@@ -1820,13 +1833,17 @@ WeirPool.richmondBoathouses = (() => {
   /** Tell whether a place is taken up by something built here, so that no plant of chance should grow there. */
   function isInTheWay({ x, z }) {
     taken ??= [...PLOTS, ...[...builtIds].map(outlineOf).filter(Boolean)];
-    return taken.some((outline) => pointInPolygon(x, z, outline));
+    return (
+      WeirPool.richmondWaterfront.isInTheWay({ x, z }) ||
+      taken.some((outline) => pointInPolygon(x, z, outline))
+    );
   }
 
-  /** Build what has a material of its own: the painted signs and the paddlers. */
+  /** Build what has a material of its own: the painted signs, the paddlers and the textured buildings upstream. */
   const build = () => [
     ...buildSigns(),
     WeirPool.richmondCanoeClub.build({ deck: TIDAL + CLUB_DECK, frontBetween }),
+    WeirPool.richmondWaterfront.build(ROW_LINE),
   ];
 
   /** Gather the hire boats and buoys below the bridge separately for the next reach. */

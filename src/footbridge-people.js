@@ -188,7 +188,7 @@ WeirPool.footbridgeGreeting = (() => {
    *   they wave, with the one for a distant boat first; bout and gap, ranges of seconds for a wave and the pause after it; and
    *   optionally arm (0 left, 1 right, otherwise either), bothArms (the chance of using both), turnLimit (how far round they will
    *   step, in radians) and bounce (how far they dip as they wave, in metres), lean (how far they lean over the parapet, in radians), tuck (how much further forward their
-   *   elbows stay than usual, in radians) and
+   *   elbows stay than usual, in radians), sight (how far round they can see the boat, in radians) and
    *   isWalking.
    * @param {Function} options.random Seeded random numbers from 0 to 1.
    * @param {Function} options.face Turn the person's space on the bridge by an angle from their usual facing, having stepped across
@@ -208,6 +208,7 @@ WeirPool.footbridgeGreeting = (() => {
       bounce = 0,
       lean = LEAN,
       tuck = 0,
+      sight: view = VISIT.sight,
     } = manner;
     const between = ([low, high]) => lerp(low, high, random());
     const state = {
@@ -336,8 +337,7 @@ WeirPool.footbridgeGreeting = (() => {
       if (!state.isVisited) return;
       state.wait -= dt;
       const isInSight =
-        sighted.flat < VISIT.overhead ||
-        Math.abs(wrapAngle(sighted.bearing - state.turn)) < VISIT.sight;
+        sighted.flat < VISIT.overhead || Math.abs(wrapAngle(sighted.bearing - state.turn)) < view;
       const areArmsDown = raised[0] === 0 && raised[1] === 0;
       if (state.wait > 0 || !areArmsDown) return;
       if (isInSight && !isGivingWay()) startWave();
@@ -591,54 +591,28 @@ WeirPool.footbridgeGreeting = (() => {
  */
 WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }) => {
   const { clamp, lerp, smoothstep, seededRandom } = WeirPool.util;
-  const { createRig, addFigure, blob, shell, soleDepth, BODY } = WeirPool.figures;
+  const { createRig, blob } = WeirPool.figures;
   const { drift, watch, settle, shiftWeight, hangHand, SHIRT } = WeirPool.figures;
   const { createGreeter, PASSING } = WeirPool.footbridgeGreeting;
+  const { createCast, createWalk, createGait, layHand } = WeirPool.bridgePeople;
+  const { JACKET, FITTED_TOP, RAMP, EASE_SECONDS } = WeirPool.bridgePeople;
 
   const UP = new THREE.Vector3(0, 1, 0);
-  const ONE = new THREE.Vector3(1, 1, 1);
   const LEFT = 0;
   const RIGHT = 1;
   const SIDES = [1, -1];
   const DOWNSTREAM = Math.PI / 2;
   const UPSTREAM = -DOWNSTREAM;
-  const HEAD_RISE = BODY.waist + BODY.neckRise + BODY.neck;
   const PARAPET_HEIGHT = 1.17;
-  const HAND_THICKNESS = 0.016;
   /** Metres that the walker leaves between himself and other people when he stops. */
   const ELBOW_ROOM = 1.15;
   /** Metres within which people watch the boat while they greet it, and that it moves in a frame if it was put there. */
   const GREETING = { range: 110, jump: 20 };
   const COLORS = {
-    lens: 0x15181b,
     phone: 0x17191c,
     cup: 0xe9e2d2,
     cupLid: 0x3a2f28,
-    strap: 0x2a2d30,
   };
-
-  /* Clothes as rows of [height above the hip joints, half width, half depth, centre z], from the neck down. */
-  const JACKET = [
-    [0.478, 0.082, 0.07, -0.012],
-    [0.445, 0.162, 0.092, -0.01],
-    [0.4, 0.196, 0.113, -0.006],
-    [0.3, 0.192, 0.134, 0],
-    [0.17, 0.182, 0.138, 0.008],
-    [0.04, 0.188, 0.146, 0.004],
-    [-0.11, 0.204, 0.166, 0.004],
-    [-0.115, 0.15, 0.11, -0.01],
-  ];
-  const FITTED_TOP = [
-    [0.475, 0.068, 0.058, -0.012],
-    [0.445, 0.142, 0.08, -0.01],
-    [0.4, 0.174, 0.098, -0.004],
-    [0.3, 0.156, 0.128, 0.012],
-    [0.2, 0.137, 0.106, 0.004],
-    [0.12, 0.136, 0.1, 0],
-    [0.02, 0.166, 0.128, -0.004],
-    [-0.06, 0.192, 0.157, -0.002],
-    [-0.065, 0.15, 0.11, -0.01],
-  ];
 
   const [origin, mooring] = [frame.at(0, 0, 0), new THREE.Matrix4()];
   const group = new THREE.Group();
@@ -653,150 +627,17 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
   const standing = [];
   const lifeboat = { position: new THREE.Vector3(), hasJumped: false, isPassingUnder: false };
   const lastPosition = new THREE.Vector3(Infinity, 0, 0);
-  const turned = new THREE.Quaternion();
-  const scaled = new THREE.Vector3();
-  const spot = new THREE.Vector3();
+  const cast = createCast({ rig, footingAt, parapetAt, parapetTopAt });
+  const { footingUnder, face, stand, addPerson, wear, addCollar, addBackHair } = cast;
+  const { addLongHair, addBun, addFlatCap, addGlasses, addSkirt, addShoulderBag } = cast;
+  const { addRucksack, plantFoot, parapetPoint } = cast;
 
   /* ---------- Building people ---------- */
-
-  /** Turn a figure's space on the bridge by an angle from the way the person usually faces, a step across from their usual place. */
-  function face(person, turn, step = 0) {
-    const { x, y, z, facing, scale } = person;
-    turned.setFromAxisAngle(UP, facing + turn);
-    person.base.compose(spot.set(x + step, y, z), turned, scaled.copy(ONE).multiplyScalar(scale));
-    person.inverse.copy(person.base).invert();
-  }
-
-  /** Put a figure's space on the bridge, usually facing a way measured from +Z towards +X. */
-  function stand(person, x, y, z, facing) {
-    Object.assign(person, { x, y, z, facing });
-    face(person, 0);
-  }
-
-  /** Create a place for a hand, laid out as in a figure's pose, with whether it is on the parapet. */
-  const createHold = () => ({
-    grip: new THREE.Vector3(),
-    bar: new THREE.Vector3(1, 0, 0),
-    wrist: new THREE.Vector3(0, 1, 0),
-    elbow: new THREE.Vector3(),
-    isOnParapet: false,
-  });
-
-  /**
-   * Add a person.
-   * @param {{x: number, z: number, facing: number, scale: number, look: object}} details Where they stand, the way they
-   *   face, their size against a height of 1.72 m, and what they wear.
-   * @returns {object} The person, with the figure's pose, its bones, and where its head is turned; and holds and stands, where
-   *   the hands and feet are when they are not waving or turned to the boat.
-   */
-  function addPerson({ x = 0, z = 0, facing = 0, scale, look }) {
-    const person = {
-      scale,
-      facing,
-      base: new THREE.Matrix4(),
-      inverse: new THREE.Matrix4(),
-      gaze: null,
-      interest: 0,
-      distance: Infinity,
-      headSize: look.headSize ?? 1,
-    };
-    stand(person, x, footingAt(z), z, facing);
-    Object.assign(person, addFigure(rig, { base: person.base, look }));
-    for (const hand of person.pose.hands) hand.wrist = new THREE.Vector3(0, 1, 0);
-    person.holds = SIDES.map(createHold);
-    person.stands = SIDES.map(() => ({
-      ankle: new THREE.Vector3(),
-      pitch: 0,
-      yaw: 0,
-      knee: new THREE.Vector3(),
-    }));
-    return person;
-  }
-
-  /** Dress a person in an extra part of one colour, moved by a bone and placed from their hips, or their head's middle. */
-  function wear(person, geometry, bone, color) {
-    if (bone === "head") {
-      const { headSize } = person;
-      geometry.scale(headSize, headSize, headSize).translate(0, HEAD_RISE, 0);
-    }
-    rig.addPart(geometry, person.bones[bone], color);
-  }
-
-  /** Add a turned-down collar, and the front of a shirt showing in the opening of a jacket. */
-  function addCollar(person, color, shirtColor) {
-    const rows = [
-      [0.515, 0.066, 0.062, -0.008],
-      [0.5, 0.078, 0.074, -0.008],
-      [0.462, 0.1, 0.09, -0.008],
-      [0.455, 0.08, 0.07, -0.008],
-    ];
-    wear(person, shell(rows), "chest", color);
-    if (shirtColor !== undefined)
-      wear(person, blob([0, 0.41, 0.076], [0.036, 0.085, 0.036], 6, 5), "chest", shirtColor);
-  }
-
-  /** Carry short hair down the back of the head to the nape. */
-  function addBackHair(person, color) {
-    wear(person, blob([0, -0.012, -0.04], [0.078, 0.082, 0.07], 9, 6), "head", color);
-  }
-
-  /** Add a flat cloth cap with a short peak. */
-  function addFlatCap(person, color) {
-    const dome = blob([0, 0, 0], [0.094, 0.045, 0.12], 10, 6).rotateX(0.16);
-    wear(person, dome.translate(0, 0.076, 0.002), "head", color);
-    wear(
-      person,
-      blob([0, 0, 0], [0.06, 0.008, 0.042], 8, 4).rotateX(0.3).translate(0, 0.052, 0.112),
-      "head",
-      color,
-    );
-  }
-
-  /** Add spectacles. */
-  function addGlasses(person) {
-    for (const side of SIDES)
-      wear(
-        person,
-        new THREE.TorusGeometry(0.018, 0.0028, 3, 8).translate(side * 0.028, 0.008, 0.095),
-        "head",
-        COLORS.lens,
-      );
-  }
-
-  /** Height of the deck under a shoe, which stands on the higher of two bays where it crosses from one to the next. */
-  const footingUnder = (z) => Math.max(footingAt(z - 0.12), footingAt(z + 0.12));
 
   /** Settle a person into a place of their own, for the walker to keep clear of. */
   function settleIn(person, rest) {
     settle(person, rest);
     standing.push(person);
-  }
-
-  /** Move a foot to a place in the figure's space, flat on the deck, with its toes turned out by an angle. */
-  function plantFoot(person, i, x, z, splay = 0.16) {
-    const foot = person.stands[i];
-    spot.set(x, 0, z).applyMatrix4(person.base);
-    spot.y = footingUnder(spot.z);
-    foot.ankle.copy(spot.applyMatrix4(person.inverse));
-    foot.ankle.y += BODY.ankle;
-    foot.yaw = SIDES[i] * splay;
-    foot.knee.set(SIDES[i] * 0.2, 0.1, 1);
-  }
-
-  /** Find the point in a figure's space above the top of the nearer parapet, a distance along the bridge from the person. */
-  function parapetPoint(person, target, { ahead, inward = 0, above = HAND_THICKNESS }) {
-    spot.setFromMatrixPosition(person.base);
-    const z = spot.z + ahead;
-    return target
-      .set(Math.sign(spot.x) * (parapetAt - inward), parapetTopAt(z) + above, z)
-      .applyMatrix4(person.inverse);
-  }
-
-  /** Turn a hand palm down, its fingers pointing a way in the figure's space and sloping down by an angle. */
-  function layHand(hand, heading, slope = 0) {
-    const flat = Math.cos(slope);
-    hand.wrist.set(-Math.sin(heading) * flat, Math.sin(slope), -Math.cos(heading) * flat);
-    hand.bar.set(Math.cos(heading), 0, -Math.sin(heading));
   }
 
   /** Turn a hand thumb up, as if round a cup, its fingers pointing a way in the figure's space. */
@@ -1031,18 +872,8 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
         hasOpenHands: true,
       },
     });
-    const skirt = [
-      [0.13, 0.13, 0.095, 0],
-      [0.12, 0.146, 0.112, 0],
-      [0.02, 0.172, 0.132, -0.006],
-      [-0.1, 0.188, 0.15, -0.012],
-      [-0.35, 0.212, 0.178, -0.006],
-      [-0.58, 0.24, 0.205, 0],
-      [-0.585, 0.2, 0.17, 0],
-    ];
-    wear(person, shell(skirt, 14), "pelvis", 0x2f4d49);
-    wear(person, blob([0, 0.045, -0.04], [0.108, 0.1, 0.105], 10, 7), "head", 0x17110f);
-    wear(person, blob([0, 0.13, -0.075], [0.06, 0.052, 0.058], 8, 5), "head", 0x17110f);
+    addSkirt(person, 0x2f4d49);
+    addBun(person, 0x17110f);
     settleIn(person, { x: -0.03, y: 0.937, pitch: 0.03, sway: -0.07 });
     plantFoot(person, LEFT, 0.07, 0.02);
     plantFoot(person, RIGHT, -0.09, 0.05);
@@ -1111,40 +942,8 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
       },
     });
     addCollar(person, 0x54799c, 0xf0ede6);
-    wear(
-      person,
-      shell(
-        [
-          [0.05, 0.05, 0.03, -0.075],
-          [0.03, 0.09, 0.062, -0.052],
-          [-0.05, 0.095, 0.066, -0.048],
-          [-0.13, 0.09, 0.058, -0.056],
-          [-0.19, 0.066, 0.036, -0.068],
-        ],
-        10,
-      ),
-      "head",
-      0xa9632f,
-    );
-    const bagStrap = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3(
-        [
-          [-0.1, 0.48, -0.02],
-          [-0.06, 0.4, 0.115],
-          [0.05, 0.22, 0.128],
-          [0.16, 0.06, 0.07],
-          [0.19, -0.02, 0],
-        ].map((point) => new THREE.Vector3(...point)),
-      ),
-      8,
-      0.009,
-      4,
-    );
-    rig.addPart(bagStrap, person.bones.pelvis, 0x6d4a2e, {
-      bone: person.bones.chest,
-      weightAt: (_, y) => smoothstep(0, 0.22, y),
-    });
-    wear(person, blob([0.205, -0.08, 0], [0.04, 0.08, 0.1], 8, 6), "pelvis", 0x7d5636);
+    addLongHair(person, 0xa9632f);
+    addShoulderBag(person, 0x6d4a2e, 0x7d5636);
     settleIn(person, { y: 0.937 });
     plantFoot(person, LEFT, 0.11, 0.05);
     plantFoot(person, RIGHT, -0.11, -0.06, 0.25);
@@ -1215,10 +1014,6 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
 
   /* ---------- Walking ---------- */
 
-  /**
-   * The walk is counted in cycles of two steps. Each lap goes to the far end of the bridge and back, with a pause at the
-   * parapet at both ends. A foot rests on the deck for STANCE of a cycle either side of the moment it is under the body.
-   */
   const WALK = {
     ends: [5.2, 60.6],
     cyclesPerSecond: 0.88,
@@ -1227,38 +1022,8 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
     lane: 0.02,
     restAt: 0.95,
   };
-  const STRIDE = 1.3;
-  const STANCE = 0.3;
-  const RAMP = 1.5;
-  const WALK_LENGTH = WALK.ends[1] - WALK.ends[0];
-  const LEG_CYCLES = Math.round(WALK_LENGTH / STRIDE + RAMP + 0.5);
-  const MOVING_CYCLES = LEG_CYCLES - 0.5;
-  const EASE_SECONDS = 0.7;
-  const LEG_SECONDS = LEG_CYCLES / WALK.cyclesPerSecond + EASE_SECONDS;
-
-  /** Distance covered by time t when speeding up from rest to 1 and slowing to rest again over a total time. */
-  function easedTravel(t, total, ramp) {
-    if (t < ramp) return (t * t) / (2 * ramp);
-    if (t > total - ramp) return total - ramp - (total - t) ** 2 / (2 * ramp);
-    return t - ramp / 2;
-  }
-
-  /** Count the cycles walked by a time, standing still during each pause with both feet on the deck. */
-  function cyclesAt(time) {
-    const spell = LEG_SECONDS + WALK.pauseSeconds;
-    const elapsed = time + WALK.startSeconds;
-    const legs = Math.floor(elapsed / spell);
-    const walking = Math.min(elapsed - legs * spell, LEG_SECONDS);
-    return (
-      legs * LEG_CYCLES +
-      0.25 +
-      easedTravel(walking, LEG_SECONDS, EASE_SECONDS) * WALK.cyclesPerSecond
-    );
-  }
-
-  /** Tell whether a walker is in the pause at an end of the bridge at a time. */
-  const isAtEnd = (time) =>
-    (time + WALK.startSeconds) % (LEG_SECONDS + WALK.pauseSeconds) > LEG_SECONDS;
+  const walk = createWalk(WALK);
+  const { legCycles: LEG_CYCLES, movingCycles: MOVING_CYCLES, cyclesAt, isAtEnd } = walk;
 
   /**
    * A halt part way across, counted in cycles from where it begins. The strides shorten to nothing, there is a step on the spot to
@@ -1286,52 +1051,12 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
 
   /** Find where a walking body is after a number of cycles: x, z, the way it faces, and how much it is striding out. */
   function walkerAt(cycles, target) {
-    const legs = Math.floor((cycles - 0.25) / LEG_CYCLES);
-    const moved = clamp(cycles - 0.25 - legs * LEG_CYCLES - 0.25, 0, MOVING_CYCLES);
-    const isReturning = Math.abs(legs % 2) === 1;
-    const from = isReturning ? 1 : 0;
+    const { legs, isReturning, leaving, arriving } = walk.legAt(cycles, target);
     const side = isReturning ? 1 : -1;
-    const share = easedTravel(moved, MOVING_CYCLES, RAMP) / (MOVING_CYCLES - RAMP);
-    const leaving = smoothstep(0, 2.2, moved);
-    const arriving = smoothstep(MOVING_CYCLES - 2.2, MOVING_CYCLES, moved);
     target.x = side * WALK.restAt * (1 - leaving) - side * WALK.restAt * arriving;
     target.x += WALK.lane * leaving * (1 - arriving);
-    target.z = lerp(WALK.ends[from], WALK.ends[1 - from], share);
     target.facing = UPSTREAM + Math.PI * legs + (leaving + arriving) * DOWNSTREAM;
-    target.striding =
-      smoothstep(0, 1.5, moved) * (1 - smoothstep(MOVING_CYCLES - 1.5, MOVING_CYCLES, moved));
     return target;
-  }
-
-  /**
-   * Find an ankle while its foot is on the deck. The shoe turns about its heel as it lands and its toes as it leaves.
-   * @param {{x: number, z: number, facing: number}} print Where the body is when it is over the foot.
-   * @param {number} i Which foot.
-   * @param {number} phase Cycles since then, from -STANCE to STANCE.
-   * @param {number} striding How much of a full stride is being taken.
-   * @param {number} scale The person's size.
-   * @param {{position: THREE.Vector3, facing: number, pitch: number, footing: number}} target Where to put the answer.
-   */
-  function footOnDeck(print, i, phase, striding, scale, target) {
-    const heel = 0.3 * (1 - smoothstep(-STANCE, -0.17, phase));
-    const toe = 0.52 * smoothstep(0.05, STANCE, phase);
-    const pitch = (heel - toe) * striding;
-    const pivot = pitch > 0 ? -0.03 : 0.135;
-    const [sine, cosine] = [Math.sin(pitch), Math.cos(pitch)];
-    const ahead = (pivot - pivot * cosine - BODY.ankle * sine) * scale;
-    const rise = (soleDepth(pitch) + 0.002) * scale;
-    const facing = print.facing + SIDES[i] * 0.09;
-    const aside = SIDES[i] * 0.085 * scale;
-    const x = print.x + Math.cos(print.facing) * aside;
-    const z = print.z - Math.sin(print.facing) * aside;
-    target.footing = footingUnder(z);
-    target.position.set(
-      x + Math.sin(facing) * ahead,
-      target.footing + rise,
-      z + Math.cos(facing) * ahead,
-    );
-    target.facing = facing;
-    target.pitch = pitch;
   }
 
   /**
@@ -1446,57 +1171,18 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
       const { z } = walkerAt(course, print);
       return standing.every((other) => Math.abs(other.z - z) > ELBOW_ROOM);
     });
-    const step = { position: new THREE.Vector3(), facing: 0, pitch: 0, footing: 0 };
-    const lifted = { position: new THREE.Vector3(), facing: 0, pitch: 0, footing: 0 };
     const onParapet = new THREE.Vector3();
-    const { pose, holds, stands } = person;
+    const { pose, holds } = person;
+    const gait = createGait(person, footingUnder);
 
     /** Find where the body is when it is over a footprint. */
     const printAt = (cycles) => walkerAt(journey.courseAt(cycles), print);
-
-    /** Move one foot: planted while it carries the body, and otherwise swinging to where it will land next. */
-    function placeFoot(i, cycles) {
-      const count = cycles - i * 0.5;
-      const landed = Math.round(count);
-      const phase = count - landed;
-      const { striding } = body;
-      if (Math.abs(phase) <= STANCE)
-        footOnDeck(printAt(landed + i * 0.5), i, phase, striding, person.scale, step);
-      else {
-        const left = phase > 0 ? landed : landed - 1;
-        const swing = (count - left - STANCE) / (1 - 2 * STANCE);
-        footOnDeck(printAt(left + i * 0.5), i, STANCE, striding, person.scale, step);
-        footOnDeck(printAt(left + 1 + i * 0.5), i, -STANCE, striding, person.scale, lifted);
-        const eased = lerp(swing, smoothstep(0, 1, swing), 0.7);
-        step.position.lerp(lifted.position, eased);
-        step.position.y += Math.sin(swing * Math.PI) * lerp(0.035, 0.045, striding);
-        step.facing = lerp(step.facing, lifted.facing, eased);
-        step.pitch = lerp(step.pitch, lifted.pitch, eased);
-        const footing = lerp(step.footing, lifted.footing, eased);
-        const lowest = footing + soleDepth(step.pitch) * person.scale;
-        step.position.y = Math.max(step.position.y, lowest);
-      }
-      const foot = stands[i];
-      foot.ankle.copy(step.position).applyMatrix4(person.inverse);
-      foot.pitch = step.pitch;
-      foot.yaw = step.facing - body.facing;
-      foot.knee.set(SIDES[i] * 0.12, 0.1, 1);
-    }
 
     /** Swing each arm against its leg, or lay the hands on the parapet, by a share from 0 to 1. */
     function placeHand(i, cycles, resting) {
       const side = SIDES[i];
       const hand = holds[i];
-      const swing = Math.sin(cycles * Math.PI * 2) * side * (0.06 + 0.36 * body.striding);
-      const reach = 0.565 - 0.02 * Math.abs(swing);
-      const shoulder = person.shoulders[i];
-      hangHand(hand, i);
-      hand.grip.set(
-        shoulder.x + side * 0.055,
-        shoulder.y - Math.cos(swing) * reach,
-        shoulder.z + Math.sin(swing) * reach + 0.03,
-      );
-      hand.elbow.set(side * 0.3, -0.2, -1);
+      gait.swingHand(i, cycles, body.striding);
       if (resting === 0) return;
       parapetPoint(person, onParapet, { ahead: -Math.sign(body.x) * side * 0.21 });
       const raised = smoothstep(0, 0.65, resting);
@@ -1523,7 +1209,7 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
       stand(person, body.x, parapetTopAt(body.z) - PARAPET_HEIGHT, body.z, body.facing);
       walker.z = body.z;
       walker.way = journey.isStanding() ? 0 : Math.sign(Math.cos(body.facing));
-      for (let i = 0; i < 2; i++) placeFoot(i, cycles);
+      gait.placeFeet(cycles, body, printAt);
       greeter.update(dt, lifeboat, journey.isStanding());
       const { striding } = body;
       const beat = cycles * Math.PI * 2;
@@ -1532,11 +1218,7 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
       const fromRest = Math.min(sinceRest, LEG_CYCLES - sinceRest);
       const resting =
         (1 - smoothstep(0, 0.8, fromRest)) * (1 - smoothstep(0, 1, greeter.state.letGo));
-      pose.hips.set(
-        0.014 * Math.cos(beat) * striding + 0.02 * drift(time, 15, 2) * resting,
-        lerp(0.93, 0.888 + 0.02 * Math.cos(beat * 2), striding),
-        0,
-      );
+      gait.swayHips(cycles, striding, 0.02 * drift(time, 15, 2) * resting);
       const pitch = lerp(0.03, 0.07, striding) + 0.05 * resting;
       pose.curve = 0.006 * Math.sin(time * 1.6);
       watchBoat(person, greeter, 0.18 * drift(time, 21, 3), -0.06, 55, dt);
@@ -1545,31 +1227,6 @@ WeirPool.createFootbridgePeople = ({ frame, parapetAt, footingAt, parapetTopAt }
       greeter.wave();
       person.solve();
     };
-  }
-
-  /** Add a rucksack and its straps. */
-  function addRucksack(person) {
-    const pack = [
-      [0.47, 0.08, 0.035, -0.165],
-      [0.44, 0.125, 0.07, -0.185],
-      [0.3, 0.145, 0.088, -0.195],
-      [0.1, 0.15, 0.096, -0.2],
-      [0.04, 0.115, 0.06, -0.185],
-    ];
-    wear(person, shell(pack), "chest", 0x2f6f73);
-    wear(person, blob([0, 0.16, -0.285], [0.1, 0.075, 0.03], 8, 5), "chest", 0x265a5e);
-    for (const side of SIDES) {
-      const route = [
-        [0.09, 0.44, -0.14],
-        [0.105, 0.468, -0.02],
-        [0.115, 0.4, 0.105],
-        [0.12, 0.27, 0.125],
-        [0.165, 0.14, 0.03],
-        [0.13, 0.08, -0.14],
-      ].map(([x, y, z]) => new THREE.Vector3(side * x, y, z));
-      const strap = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(route), 10, 0.016, 4);
-      wear(person, strap, "chest", COLORS.strap);
-    }
   }
 
   const animations = [

@@ -265,7 +265,8 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
     return { overlap: HULL_RADIUS * (reach > 0 ? 0.7 : 1) - distance, away };
   }
 
-  const contact = WeirPool.createCraftContact(craft);
+  const fixtures = WeirPool.richmondBackChannel?.obstacles ?? [];
+  const contact = WeirPool.createCraftContact([...craft, ...fixtures]);
 
   /** Test whether the whole hull would float clear of banks, pontoons, the weir and other craft. */
   const isAfloat = (pose) =>

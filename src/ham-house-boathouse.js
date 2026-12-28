@@ -182,37 +182,79 @@ WeirPool.hammertonsLanding = (() => {
     }
   }
 
-  /** Hang the white board with a round green emblem: half a ring of rays over waves, and no lettering. */
-  function addEmblem(kit, wall, [from, foot, width, height]) {
-    const { plain } = kit.surfaces;
-    const [middle, base] = [from + width / 2, foot + height * 0.36];
-    kit.addPatch(wall, [from, foot, width, height], plain, 0xf0efe8, 0.06);
-    const rays = 7;
-    for (let i = 0; i < rays; i++) {
-      const [a, b] = [i + 0.12, i + 0.88].map((step) => (step / rays) * Math.PI);
-      const at = (angle, radius) => [
-        middle + Math.cos(angle) * radius,
-        base + Math.sin(angle) * radius,
-      ];
-      kit.clad(
-        wall,
-        [at(a, height * 0.16), at(a, height * 0.52), at(b, height * 0.52), at(b, height * 0.16)],
-        plain,
-        PAINT.emblem,
-        0.1,
-      );
-    }
-    for (const [drop, share] of [
-      [0.1, 0.55],
-      [0.2, 0.42],
+  /** Letter the ferry's name over the top of its emblem, each letter standing on the half ring. */
+  function letterArch(context, name, { middle, base, radius, size }) {
+    context.font = `bold ${size}px sans-serif`;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    const widths = [...name].map((letter) => context.measureText(letter).width);
+    const total = widths.reduce((sum, width) => sum + width, 0);
+    let passed = 0;
+    [...name].forEach((letter, i) => {
+      const angle = -Math.PI * (0.98 - (0.96 * (passed + widths[i] / 2)) / total);
+      passed += widths[i];
+      context.save();
+      context.translate(middle + Math.cos(angle) * radius, base + Math.sin(angle) * radius);
+      context.rotate(angle + Math.PI / 2);
+      context.fillText(letter, 0, 0);
+      context.restore();
+    });
+  }
+
+  /** Draw the ferryman at the oars, above two fans of water. */
+  function drawFerryman(context, { middle, base, unit }) {
+    const shape = (points) => {
+      context.beginPath();
+      for (const [x, y] of points) context.lineTo(middle + x * unit, base - y * unit);
+      context.fill();
+    };
+    for (const side of [-1, 1])
+      for (let stripe = 0; stripe < 4; stripe++) {
+        const [from, to] = [0.04 + stripe * 0.11, 0.1 + stripe * 0.11];
+        shape([
+          [side * 0.03, 0.2],
+          [side * (from + 0.02) * 1.1, 0],
+          [side * (to + 0.02) * 1.1, 0],
+        ]);
+      }
+    shape([
+      [-0.1, 0.2],
+      [-0.03, 0.34],
+      [0.07, 0.36],
+      [0.11, 0.27],
+      [0.05, 0.2],
+    ]);
+    context.beginPath();
+    context.arc(middle + 0.01 * unit, base - 0.41 * unit, 0.045 * unit, 0, Math.PI * 2);
+    context.fill();
+    context.beginPath();
+    for (const [x, y] of [
+      [-0.4, 0.14],
+      [-0.12, 0.27],
+      [0.04, 0.3],
+      [0.14, 0.25],
+      [0.4, 0.14],
     ])
-      kit.addPatch(
-        wall,
-        [middle - width * share * 0.5, base - height * drop - 0.05, width * share, 0.09],
-        plain,
-        PAINT.emblem,
-        0.1,
-      );
+      context.lineTo(middle + x * unit, base - y * unit);
+    context.stroke();
+  }
+
+  /** Hang the ferry's white board: its name arched in green over a ferryman rowing, as on the real one. */
+  function addEmblem(kit, wall, place) {
+    const green = `#${PAINT.emblem.toString(16).padStart(6, "0")}`;
+    kit.addBoard(wall, place, (context, w, h) => {
+      const [middle, base] = [w / 2, h * 0.86];
+      context.fillStyle = "#f0efe8";
+      context.fillRect(0, 0, w, h);
+      context.fillStyle = context.strokeStyle = green;
+      context.lineWidth = h * 0.012;
+      letterArch(context, "HAMMERTON'S-FERRY", { middle, base, radius: h * 0.68, size: h * 0.14 });
+      context.beginPath();
+      context.arc(middle, base, h * 0.55, Math.PI, 0);
+      context.stroke();
+      drawFerryman(context, { middle, base, unit: h });
+      context.fillRect(middle - h * 0.76, base + h * 0.025, h * 1.52, h * 0.03);
+    });
   }
 
   /**

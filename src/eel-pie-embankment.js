@@ -162,8 +162,18 @@ WeirPool.eelPieEmbankment = (() => {
     return (u, v) => [x + rx * u + rz * v, z + rz * u - rx * v];
   }
 
-  /** The gravel foreshore: from the bridge's quay along to the next, and metres back from the water to the kerb and out under it. */
-  const FORESHORE = { width: 30.6, back: 4.4, out: 3.2 };
+  /**
+   * The gravel foreshore: from the bridge's quay along to the next, metres back from the water to the road and out under it, and the
+   * width of the steps down it beside the bridge's quay.
+   */
+  const FORESHORE = { width: 30.6, back: 7, out: 3.2, steps: 2.8 };
+  /** Its slope, as [metres inland, height] from the road down: a concrete ramp, then gravel, then what the tide covers. */
+  const FORESHORE_FOLDS = [
+    [FORESHORE.back, GROUND],
+    [4.6, 2.05],
+    [0, 0.3],
+    [-FORESHORE.out, -0.7],
+  ];
   const onForeshore = placeAt([-497.1, -1735], [0.7615, -0.6481]);
   /** The slipway before the brick boathouse, down to the water from its head. */
   const { ROWING_STEPS, SLIPWAY } = eelPieMoorings;
@@ -205,7 +215,6 @@ WeirPool.eelPieEmbankment = (() => {
         [
           ...stretchesOf(quay.slice(0, 2)),
           [onForeshore(0, 0), onForeshore(0, back), GROUND],
-          [onForeshore(0, back), onForeshore(width, back), GROUND],
           [onForeshore(width, back), onForeshore(width, 0), GROUND],
           ...stretchesOf(quay.slice(4)),
           ...stretchesOf(GARDEN_WALL),
@@ -349,63 +358,154 @@ WeirPool.eelPieEmbankment = (() => {
     });
   }
 
-  /** Lay the gravel foreshore, with the old stakes that stand in it, and wide steps down to it beside the bridge's quay. */
-  function foreshoreParts() {
-    const { width, back, out } = FORESHORE;
-    const random = util.seededRandom(1889);
-    const parts = [
-      ...slopeParts(
-        onForeshore,
-        [0, width],
-        [
-          [back, 2.1],
-          [1.6, 1],
-          [0, 0.35],
-        ],
-        0x8d8371,
-      ),
-      ...slopeParts(
-        onForeshore,
-        [0, width],
-        [
-          [0, 0.35],
-          [-out, -0.7],
-        ],
-        0x6a6557,
-      ),
-    ];
-    const cornerAt = (u, v, y) => {
-      const [x, z] = onForeshore(u, v);
-      return [x, y, z];
+  /** Find the height of the foreshore at metres inland of the water's edge, from the folds that it is laid in. */
+  function foreshoreHeight(v) {
+    const below = FORESHORE_FOLDS.findIndex(([fold]) => v >= fold);
+    const i = below < 0 ? FORESHORE_FOLDS.length - 1 : Math.max(1, below);
+    const [[from, high], [to, low]] = [FORESHORE_FOLDS[i - 1], FORESHORE_FOLDS[i]];
+    return lerp(high, low, Math.min(1, Math.max(0, (from - v) / (from - to))));
+  }
+
+  /** Give a place on the foreshore, by metres along and inland and its height, as [x, y, z]. */
+  const onShore = (u, v, y = foreshoreHeight(v)) => {
+    const [x, z] = onForeshore(u, v);
+    return [x, y, z];
+  };
+
+  /** Lay the concrete ramp down from the road and the gravel below it, strewn with stones, into the water. */
+  function gravelParts(random) {
+    const { width, steps } = FORESHORE;
+    const colors = [0x9c988d, 0xb29f7f, 0x776d59];
+    const slopes = colors.flatMap((color, i) =>
+      slopeParts(onForeshore, [steps, width], FORESHORE_FOLDS.slice(i, i + 2), color),
+    );
+    const [, [top]] = FORESHORE_FOLDS;
+    const stones = Array.from({ length: 420 }, (_, i) => {
+      const [u, v] = [steps + 0.2 + random() * (width - steps - 0.4), random() * (top + 1) - 1];
+      const size = 0.025 + random() * random() * 0.09;
+      return {
+        geometry: new THREE.IcosahedronGeometry(size, 0).translate(...onShore(u, v)),
+        color: [0xa3926f, 0x8a7d66, 0xc4b496, 0x9b968a][i % 4],
+      };
+    });
+    const kerb = {
+      geometry: rodBetween(onShore(steps, top), onShore(width, top), 0.11, 4),
+      color: 0xaaa69a,
     };
-    for (let i = 0; i < 16; i++) {
-      const [u, v] = [5 + random() * 24, random() * 2.6 - 0.8];
-      const top = 0.7 + random() * 0.6;
-      parts.push({
-        geometry: rodBetween(cornerAt(u, v, -0.5), cornerAt(u + random() * 0.2, v, top), 0.08, 5),
-        color: COLOR.timber,
-      });
-    }
-    for (let i = 0; i < 90; i++) {
-      const [x, y, z] = cornerAt(random() * width, 0.3 + random() * 3.8, 0);
-      const size = 0.06 + random() * 0.13;
-      const inland = (x + 497.1) * -0.6481 + (z + 1735) * -0.7615;
-      const height =
-        inland > 1.6 ? lerp(1, 2.1, (inland - 1.6) / 2.8) : lerp(0.35, 1, inland / 1.6);
-      parts.push({
-        geometry: new THREE.IcosahedronGeometry(size, 0).translate(x, y + height, z),
-        color: [0x9d9482, 0x7c7464, 0xb0a794][i % 3],
-      });
-    }
+    return [...slopes, ...stones, kerb];
+  }
+
+  /** Stand the two rows of short timber stubs across the gravel. */
+  function stubParts(random) {
+    const { width, steps } = FORESHORE;
+    return [3.9, 0.9].flatMap((v) =>
+      Array.from({ length: Math.floor((width - steps - 1) / 1.7) }, (_, i) => {
+        const u = steps + 0.8 + i * 1.7 + random() * 0.15;
+        const top = onShore(u, v, foreshoreHeight(v) + 0.22 + random() * 0.14);
+        return { geometry: rodBetween(onShore(u, v), top, 0.075, 6), color: COLOR.timber };
+      }),
+    );
+  }
+
+  /** Run the steps down beside the bridge's quay into the water, with the stepped cheek that holds the gravel off them. */
+  function foreshoreStepParts() {
+    const { back, steps } = FORESHORE;
+    const [tread, foot] = [0.5, -1];
     const angle = Math.atan2(0.7615, -0.6481);
-    for (let step = 0; step < 7; step++) {
-      const [x, z] = onForeshore(2, back - 0.3 - step * 0.45);
-      parts.push({
-        geometry: boxAt(0.5, 2.4 - step * 0.28, 3.6, x, (2.4 - step * 0.28) / 2, z, angle),
-        color: COLOR.concrete,
-      });
-    }
-    return parts;
+    const block = (u, v, width, top, color) => {
+      const [x, z] = onForeshore(u, v);
+      return { geometry: boxAt(tread, top + 1, width, x, (top - 1) / 2, z, angle), color };
+    };
+    return Array.from({ length: Math.round((back - foot) / tread) }, (_, i) => {
+      const v = back - (i + 0.5) * tread;
+      const top = lerp(GROUND, 0, (i + 1) / ((back - foot) / tread));
+      return [
+        block(steps / 2, v, steps, top, v > 0.5 ? COLOR.concrete : 0x77735f),
+        block(steps, v, 0.3, Math.max(top, foreshoreHeight(v)) + 0.08, 0x989386),
+      ];
+    }).flat();
+  }
+
+  /** Rail the tops of the walls at both sides of the foreshore. */
+  function foreshoreRailParts() {
+    const { width, back } = FORESHORE;
+    return [-0.15, width + 0.15].flatMap((u) => [
+      ...[0.55, 1.05].map((rise) => ({
+        geometry: rodBetween(
+          onShore(u, 0, GROUND + rise),
+          onShore(u, back, GROUND + rise),
+          0.035,
+          5,
+        ),
+        color: IRON,
+      })),
+      ...Array.from({ length: 5 }, (_, i) => {
+        const v = 0.15 + (i * (back - 0.3)) / 4;
+        return {
+          geometry: rodBetween(onShore(u, v, GROUND), onShore(u, v, GROUND + 1.12), 0.065, 6),
+          color: IRON,
+        };
+      }),
+    ]);
+  }
+
+  /** Gather geese, ducks and pigeons where they are fed, on the gravel. */
+  function foreshoreFowlParts(random) {
+    const flock = [
+      ["goose", 5, 0.5],
+      ["goose", 6.1, 1.4],
+      ["goose", 6.9, 0.3],
+      ["goose", 8.2, 0.9],
+      ["duck", 4.2, 1.5],
+      ["duck", 9.4, 0.2],
+      ["goose", 17.5, 0.4],
+      ...Array.from({ length: 16 }, () => ["pigeon", 4 + random() * 22, 0.8 + random() * 3.4]),
+    ];
+    return flock.flatMap(([kind, u, v]) =>
+      WeirPool.standingFowl.parts({
+        position: onShore(u, v),
+        angle: random() * Math.PI * 2,
+        kind,
+      }),
+    );
+  }
+
+  /** Park the pink and white ice cream van at the head of the slip. */
+  function iceCreamVanParts() {
+    const frame = frameBetween(onForeshore(19, 9.4), onForeshore(24, 9.4));
+    const [PINK, CREAM, GLAZING, TYRE] = [0xe89ab4, 0xf3efe6, 0x2a3640, 0x1c1c1e];
+    const block = ([wide, high, long], [across, rise, along], color) => ({
+      geometry: framedBox(frame, wide, high, long, across, GROUND + rise, along),
+      color,
+    });
+    const wheels = [-0.95, 0.95].flatMap((across) =>
+      [0.8, 3.9].map((along) => block([0.25, 0.66, 0.66], [across, 0.33, along], TYRE)),
+    );
+    return [
+      block([2.1, 0.7, 3.4], [0, 0.75, 1.7], PINK),
+      block([2.1, 1.5, 3.4], [0, 1.85, 1.7], CREAM),
+      block([2.16, 0.22, 3.46], [0, 2.71, 1.7], PINK),
+      block([2.14, 0.75, 1.5], [0, 1.75, 1.6], GLAZING),
+      block([2, 0.9, 1.4], [0, 0.85, 4.1], CREAM),
+      block([1.96, 0.65, 0.9], [0, 1.62, 3.85], GLAZING),
+      block([2.02, 0.12, 1], [0, 2, 3.85], CREAM),
+      block([1.5, 0.55, 0.06], [0, 1.95, -0.02], 0x6fb6d8),
+      block([0.5, 0.4, 0.5], [0, 3.02, 2.6], 0xf6d774),
+      ...wheels,
+    ];
+  }
+
+  /** Lay the foreshore by the footbridge, after a photograph from the Embankment, with all that is on and about it. */
+  function foreshoreParts() {
+    const random = util.seededRandom(1889);
+    return [
+      ...gravelParts(random),
+      ...stubParts(random),
+      ...foreshoreStepParts(),
+      ...foreshoreRailParts(),
+      ...foreshoreFowlParts(random),
+      ...iceCreamVanParts(),
+    ];
   }
 
   /** Lay the rowing club's slipway, and its wide shallow steps down into the river. */

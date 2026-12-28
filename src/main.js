@@ -621,6 +621,7 @@
     lifeboat.animate(boat, time, dt);
     slipway.update(time, dt, boat, launch);
     footbridgePeople.update({ time, dt, boat });
+    WeirPool.richmondBridgePeople.update({ time, dt, boat });
     lockPeople.update({ time, dt, boat });
     pontoonWatcher.update({ time, dt, boat });
     lifeboat.crew[0].person.visible = !cameras.hidesHelm();

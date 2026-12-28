@@ -7,6 +7,8 @@ WeirPool.richmondBridge = (() => {
     WeirPool.util;
 
   const HALF_WIDTH = 5.3;
+  /** How far the pavements stand above the road's profile. */
+  const PAVEMENT_RISE = 0.14;
   const FOOT = -3.5;
   const APPROACH = { from: -52, to: 202 };
   /** Where the arches' wall ends at each abutment, and how far the upstream balusters run on over the banks. */
@@ -75,8 +77,6 @@ WeirPool.richmondBridge = (() => {
     window: 0x27333d,
     tyre: 0x151515,
     cars: [0x2d4f7c, 0xc9c9c4],
-    coats: [0x33415c, 0x7a3b34, 0x4c5b44, 0x2b2b30, 0xb08a4a],
-    skin: 0xc49076,
   };
 
   /** Straight-line height of the road before it is rounded off. */
@@ -100,6 +100,12 @@ WeirPool.richmondBridge = (() => {
     height = sum / (ROUNDING * 2 + 1);
     roadHeights.set(s, height);
     return height;
+  }
+
+  /** Height of the pavements at any distance along the bridge, between those worked out for whole metres. */
+  function pavementAt(s) {
+    const whole = Math.floor(s);
+    return lerp(roadAt(whole), roadAt(whole + 1), s - whole) + PAVEMENT_RISE;
   }
 
   /** Describe an arch as part of a circle, with points along its underside from one springing to the other. */
@@ -639,9 +645,9 @@ WeirPool.richmondBridge = (() => {
   /** Lay the carriageway and the raised pavements over the hump. */
   function addRoad(paint, stations) {
     const strips = [
-      [-HALF_WIDTH, -3.3, 0.14, PAINT.paving],
+      [-HALF_WIDTH, -3.3, PAVEMENT_RISE, PAINT.paving],
       [-3.3, 3.3, 0.02, PAINT.asphalt],
-      [3.3, HALF_WIDTH, 0.14, PAINT.paving],
+      [3.3, HALF_WIDTH, PAVEMENT_RISE, PAINT.paving],
     ];
     for (let i = 1; i < stations.length; i++) {
       const [s0, s1] = [stations[i - 1], stations[i]];
@@ -698,25 +704,6 @@ WeirPool.richmondBridge = (() => {
       [0.65, 0.65, 1.84, -1.3, 0.34, 0, PAINT.tyre],
       [0.65, 0.65, 1.84, 1.3, 0.34, 0, PAINT.tyre],
     ]);
-  }
-
-  /** A few people on the pavements, seen over the parapets. */
-  function walkerParts(random) {
-    const walkers = [36, 52, 54, 71, 79, 80.5, 99, 117];
-    return walkers.flatMap((s, i) => {
-      const o = i % 3 ? 4.2 : -4;
-      const y = roadAt(s) + 0.14;
-      return [
-        {
-          geometry: new THREE.CylinderGeometry(0.23, 0.14, 1.5, 6).translate(s, y + 0.75, o),
-          color: PAINT.coats[Math.floor(random() * PAINT.coats.length)],
-        },
-        {
-          geometry: new THREE.SphereGeometry(0.13, 6, 5).translate(s, y + 1.66, o),
-          color: PAINT.skin,
-        },
-      ];
-    });
   }
 
   /** Paint coursed ashlar, pale enough to take its colour from the stone it covers. */
@@ -845,7 +832,7 @@ WeirPool.richmondBridge = (() => {
 
   /**
    * Build the bridge.
-   * @returns {THREE.Object3D[]} The stonework, the road with its lamps and cars, balusters, walkway mesh and the moving bus;
+   * @returns {THREE.Object3D[]} The stonework, the road with its lamps and cars, balusters, walkway mesh, people and moving bus;
    *   nothing if the reach has not said where the bridge stands.
    */
   function build() {
@@ -878,7 +865,6 @@ WeirPool.richmondBridge = (() => {
       ),
       ...carParts(45, 1.6, PAINT.cars[0]),
       ...carParts(103, 1.6, PAINT.cars[1]),
-      ...walkerParts(random),
     ];
     const merged = mergeParts(furnishings);
     merged.attributes.color.array.set(painted.attributes.color.array);
@@ -903,7 +889,8 @@ WeirPool.richmondBridge = (() => {
       mesh.castShadow = mesh.receiveShadow = true;
       return mesh;
     });
-    return [...still, WeirPool.richmondBus.build(placement, roadAt)];
+    const people = WeirPool.richmondBridgePeople.build(site, pavementAt);
+    return [...still, people, WeirPool.richmondBus.build(placement, roadAt)];
   }
 
   return { build };

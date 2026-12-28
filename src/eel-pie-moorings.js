@@ -10,7 +10,7 @@ WeirPool.eelPieMoorings = (() => {
   const { CRUISER_HALF_BEAM, walk, besideLine, outlineOf, outlinesOf } = WeirPool.moorings;
   /** Half the width of a mapped pontoon, and metres between a boat and what it lies against. */
   const [PONTOON_HALF, FENDER] = [0.9, 0.4];
-  const [WHITE, NAVY, CHARCOAL, CREAM] = [0xf0efe9, 0x223058, 0x33363a, 0xe8dfc4];
+  const [WHITE, NAVY, CHARCOAL] = [0xf0efe9, 0x223058, 0x33363a];
   const [DARK_RED, GREEN, WORKBOAT_BLUE] = [0x6d2a2c, 0x2f6248, 0x2f6fb0];
   const COVER_BLUE = 0x2f8fd0;
 
@@ -80,7 +80,6 @@ WeirPool.eelPieMoorings = (() => {
     ["west", -1, 24, 11, 2],
     ["west", -1, 40, 7.4, 4],
     ["west", -1, 50, 9.8, 1],
-    ["bridge", -1, 7.6, 8.4, 1],
     ["ham", -1, 0.5, 9.2, 2],
     ["ham", -1, 11, 8, 1],
     ["ham", -1, 20.4, 10.4, 3],
@@ -118,7 +117,7 @@ WeirPool.eelPieMoorings = (() => {
   /** Other boats alongside: which pontoon, on which side, metres along, length, kind and colours, then whatever else their kind takes. */
   const boatsAlong = [
     ["bridge", -1, 17.6, 7.4, "lighter", 0x3b3530, 0x5a4c3d],
-    ["bridge", 1, 9.6, 14, "cabin", CREAM, 0x8c2f2c, { hasTerrace: true, trim: 0x9c3430 }],
+    ["bridge", 1, 9.6, 14, "liveaboard", 0x24282f, 0x9fc4c9],
     ["shedPier", -1, 1, 11, "cabin", 0x4d5a4c, CHARCOAL],
     ["shedPier", 1, 0.6, 9.4, "workboat", CHARCOAL, WHITE],
     ["yard", 1, 23.6, 12.4, "narrowboat", GREEN, 0x37694f],

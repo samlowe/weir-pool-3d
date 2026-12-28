@@ -480,5 +480,6 @@ WeirPool.defineReach({
     WeirPool.riversideMoorings.draw(sheet);
     WeirPool.richmondCrossings.draw(sheet);
     WeirPool.peggyJean.draw(sheet);
+    WeirPool.richmondBackChannel?.draw(sheet);
   },
 });

@@ -184,11 +184,12 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
   /** Trees placed by hand: those in photographs, the pin oaks along the Embankment, and those close about the yacht clubs. */
   const TREES = [
     ["ash", -401.6, -1731.2, 23, 16],
-    ["willow", -449, -1702, 15],
-    ["willow", -456, -1696, 14],
+    ["willow", -445.5, -1707, 15, 8],
+    ["willow", -449, -1702, 13, 6],
+    ["oak", -457, -1695, 12, 11],
     ["ash", -446, -1694, 14],
-    ["willow", -470, -1684, 14],
-    ["willow", -478, -1673, 13],
+    ["ash", -470, -1684, 17],
+    ["oak", -478, -1673, 14],
     ["ash", -489, -1662, 13],
     ["ash", -395, -1729, 16],
     ["oak", -349, -1735, 19],

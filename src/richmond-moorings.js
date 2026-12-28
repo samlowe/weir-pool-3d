@@ -1,7 +1,8 @@
 /*
  * What floats along the Surrey bank from the Richmond Canoe Club to Richmond Bridge: the pontoons, the cruisers moored off the towpath,
  * the boats on buoys across from them, the passenger boat and barge at the landing stage and the hire skiffs from there towards the bridge. The pontoons are after OpenStreetMap, but for the
- * canoe club's own, the skiffs and the line of the cruisers, which are after photographs. src/richmond-boathouses.js draws all but the cruisers.
+ * canoe club's own, the skiffs, the line of the cruisers and the boats upstream of the boathouses on either bank, which are after
+ * photographs. src/richmond-boathouses.js draws all but the cruisers and houseboats.
  * This is loaded before the world is built, so that they can stand in the way of others.
  */
 WeirPool.richmondMoorings = (() => {
@@ -108,6 +109,52 @@ WeirPool.richmondMoorings = (() => {
     roof,
   }));
 
+  /** The water's edge under the houses upstream of the boathouses, going downstream. */
+  const housesEdge = [
+    [1183.3, -2620],
+    [1174.5, -2646],
+  ];
+  /** The water's edge there, carried further upstream, and the yellow workboat and red tug lying against it. */
+  const tugEdge = [[1187.8, -2606.7], housesEdge[1]];
+  const tugs = [
+    { along: 10, length: 8, half: 1.6, hull: 0x9c3a22, house: 0xe6b41e },
+    { along: 25, length: 13, half: 1.7, hull: 0xb3261d, house: 0xeceae3 },
+  ].map(({ along, length, ...tug }) => ({ ...besideLine(tugEdge, along, -2.3, length), ...tug }));
+
+  const dinghies = [35, 39].map((along) => ({
+    ...besideLine(tugEdge, along, -1.5, 2.8),
+    half: 0.66,
+  }));
+
+  /** The water's edge of the Middlesex bank across from the boathouses, going downstream. */
+  const farEdge = [
+    [1102, -2643.8],
+    [1090.2, -2675.3],
+    [1082.7, -2695.4],
+  ];
+  /** The trip boat and the black pontoon barge astern of her, which lie against that bank. */
+  const tripBoats = [{ ...besideLine(farEdge, 7, 3.6, 15), half: 2.1 }];
+  const pontoonBarges = [{ ...besideLine(farEdge, 25, 3.4, 10), half: 2 }];
+
+  /** Find a point on a craft's centre line, as a share of its length forward of its middle. */
+  const endOf = ({ x, z, angle, length }, share) => [
+    x + Math.sin(angle) * length * share,
+    z + Math.cos(angle) * length * share,
+  ];
+  /** Tall mooring piles just off the boats' outer side, with ropes to them. */
+  const piles = [
+    { along: 7, out: 6.1, height: 4.6, ropes: [endOf(tripBoats[0], -0.42)] },
+    {
+      along: 27,
+      out: 5.5,
+      height: 4,
+      ropes: [endOf(tripBoats[0], 0.42), endOf(pontoonBarges[0], -0.42)],
+    },
+  ].map(({ along, out, ...pile }) => {
+    const { x, z } = besideLine(farEdge, along, out, 0.01);
+    return { ...pile, x, z, angle: 0, length: 1, half: 0.5 };
+  });
+
   /** The buoy that each boat of that line lies to, a little upstream of it. */
   const buoys = [0, 27.5, 47, 66, 83.5, 98, 119.5].map((along) => walk(buoyLine, along));
 
@@ -196,9 +243,17 @@ WeirPool.richmondMoorings = (() => {
     context.fillStyle = "#000";
     for (const outline of [
       ...outlinesOf(boats, houseboats),
-      ...[...launches, ...barges, ...skiffs, ...clubKayaks].map((craft) =>
-        outlineOf(craft, craft.half),
-      ),
+      ...[
+        ...launches,
+        ...barges,
+        ...skiffs,
+        ...clubKayaks,
+        ...tripBoats,
+        ...pontoonBarges,
+        ...piles,
+        ...tugs,
+        ...dinghies,
+      ].map((craft) => outlineOf(craft, craft.half)),
       ...Object.values(stages).map(stageOutline),
     ]) {
       trace(outline);
@@ -212,6 +267,11 @@ WeirPool.richmondMoorings = (() => {
     buoys,
     launches,
     barges,
+    tripBoats,
+    pontoonBarges,
+    piles,
+    tugs,
+    dinghies,
     skiffs,
     clubKayaks,
     stages,

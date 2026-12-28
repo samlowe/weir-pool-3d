@@ -18,7 +18,8 @@ WeirPool.addEelPieBoathouses = (kit) => {
   const { crownOf, addVault, addTallPanes, addPanel, addSign } = kit;
   const DARK = 0x23272a;
   const [SHEET_GREY, SHEET_RIB, PALE_GREY] = [0x8b9296, 0x7a8185, 0xc9ccca];
-  const [ORANGE_TILE, ORANGE_BRICK, DOOR_RED] = [0xb0694a, 0xa9654d, 0x9c2f2b];
+  const [BROWN_TILE, BROWN_BRICK, DOOR_RED] = [0x8a5a48, 0x94705a, 0x9c2f2b];
+  const [CARVED_TIMBER, PALE_FRAMING] = [0x6b4430, 0xc9b9a0];
   const CLUB_BLUE = 0x27407c;
 
   /** Stand square posts under a deck, by their [u, v] places, from a height below the ground to the deck. */
@@ -182,11 +183,11 @@ WeirPool.addEelPieBoathouses = (kit) => {
       eaves,
       ridge,
       surface: surfaces.brick,
-      color: ORANGE_BRICK,
-      roof: ORANGE_TILE,
+      color: BROWN_BRICK,
+      roof: BROWN_TILE,
       trim: COLOR.white,
     });
-    addMass(frame, [0, 11.8, 18.3, 34], [0, 3.6], surfaces.brick, ORANGE_BRICK, SHEET_GREY);
+    addMass(frame, [0, 11.8, 18.3, 34], [0, 3.6], surfaces.brick, BROWN_BRICK, SHEET_GREY);
     const wall = createWall(frame, [0, 0], [width, 0]);
     clad(
       wall,
@@ -195,14 +196,14 @@ WeirPool.addEelPieBoathouses = (kit) => {
         [width - 0.05, eaves],
         [width / 2, ridge - 0.05],
       ],
-      surfaces.render,
-      COLOR.white,
+      surfaces.timber,
+      CARVED_TIMBER,
       0.03,
     );
-    addBar(wall, [0, width], [eaves - 0.1, eaves + 0.12], [0, 0.1], 0x4a3a35);
+    addBar(wall, [0, width], [eaves - 0.1, eaves + 0.12], [0, 0.1], PALE_FRAMING);
     const headAt = (s) => eaves + (ridge - eaves) * (1 - Math.abs(s - width / 2) / (width / 2));
     for (let s = 1; s < width - 0.5; s += 0.9)
-      addBrace(wall, [s, eaves + 0.1], [s, headAt(s) - 0.15], 0x4a3a35);
+      addBrace(wall, [s, eaves + 0.1], [s, headAt(s) - 0.15], PALE_FRAMING);
     addOpening(wall, "ribbon", [2.9, eaves + 0.55, 3.4, 1.2], 0.07);
     addOpening(wall, "ribbon", [0.7, 2.95, width - 1.4, 1.15]);
     const door = (from, wide, high, color) => {
@@ -215,9 +216,10 @@ WeirPool.addEelPieBoathouses = (kit) => {
       clad(wall, leaf, surfaces.timber, color, 0.05);
       addBar(wall, [from - 0.1, from + wide + 0.1], [high, high + 0.15], [0, 0.12], COLOR.white);
     };
-    door(0.7, 3.6, 2.7, DOOR_RED);
-    door(4.8, 1.2, 2.2, PALE_GREY);
-    door(6.4, 2.2, 2.7, DOOR_RED);
+    door(0.7, 1.7, 2.7, DOOR_RED);
+    door(2.6, 2.6, 2.5, PALE_GREY);
+    door(5.8, 0.9, 2.5, DOOR_RED);
+    addOpening(wall, "ribbon", [7, 0.9, 1.7, 1.5]);
     addMass(frame, [3.3, 5.9, 9, 13], [ridge - 0.5, ridge + 1.3], surfaces.plain, COLOR.white);
     for (const side of Object.values(wallsOf(frame, [3.3, 5.9, 9, 13])))
       addOpening(side, "ribbon", [0.15, ridge + 0.2, side.length - 0.3, 0.95]);

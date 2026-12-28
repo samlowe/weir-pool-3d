@@ -680,33 +680,18 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
   }
 
   /**
-   * Fix a name board to a wall, with letters as large as fit without squeezing them.
+   * Fix a painted board to a wall. Its canvas is stretched to a power of two in height, which gathered scenery needs of a texture.
    * @param {object} wall From createWall.
    * @param {number[]} place Its left edge, foot, width and height in metres.
-   * @param {string} text What it says, a line for each row.
-   * @param {{board: string, ink: string, font: string}} look Colours of the board and its letters, and the letters' font, with SIZE
-   *   where its size goes.
+   * @param {function(CanvasRenderingContext2D, number, number): void} paint Paints its face, given the canvas's width and height.
    */
-  function addSign(wall, [from, bottom, width, height], text, { board, ink, font }) {
-    const lines = text.split("\n");
+  function addBoard(wall, [from, bottom, width, height], paint) {
     const across = height * 4 > width ? 512 : 1024;
     const down = Math.round((across * height) / width);
-    const map = canvasTexture(across, down, (context, w, h) => {
-      const setSize = (size) => (context.font = font.replace("SIZE", `${size}px`));
-      const largest = (h / lines.length) * 0.72;
-      context.fillStyle = board;
-      context.fillRect(0, 0, w, h);
-      setSize(largest);
-      const widest = Math.max(...lines.map((line) => context.measureText(line).width));
-      const size = largest * Math.min(1, (w * 0.9) / widest);
-      setSize(size);
-      context.fillStyle = ink;
-      context.textAlign = "center";
-      context.textBaseline = "middle";
-      const spacing = Math.min(h / lines.length, size * 1.6);
-      lines.forEach((line, i) =>
-        context.fillText(line, w / 2, h / 2 + (i - (lines.length - 1) / 2) * spacing + size * 0.04),
-      );
+    const stored = 2 ** Math.ceil(Math.log2(down));
+    const map = canvasTexture(across, stored, (context) => {
+      context.scale(1, stored / down);
+      paint(context, across, down);
     });
     const surface = createSurface();
     addPanel(
@@ -728,6 +713,35 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
     const mesh = createSurfaceMesh(surface, { map, roughness: 0.7 });
     mesh.name = `${kitName}-sign`;
     group.add(mesh);
+  }
+
+  /**
+   * Fix a name board to a wall, with letters as large as fit without squeezing them.
+   * @param {object} wall From createWall.
+   * @param {number[]} place Its left edge, foot, width and height in metres.
+   * @param {string} text What it says, a line for each row.
+   * @param {{board: string, ink: string, font: string}} look Colours of the board and its letters, and the letters' font, with SIZE
+   *   where its size goes.
+   */
+  function addSign(wall, place, text, { board, ink, font }) {
+    const lines = text.split("\n");
+    addBoard(wall, place, (context, w, h) => {
+      const setSize = (size) => (context.font = font.replace("SIZE", `${size}px`));
+      const largest = (h / lines.length) * 0.72;
+      context.fillStyle = board;
+      context.fillRect(0, 0, w, h);
+      setSize(largest);
+      const widest = Math.max(...lines.map((line) => context.measureText(line).width));
+      const size = largest * Math.min(1, (w * 0.9) / widest);
+      setSize(size);
+      context.fillStyle = ink;
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      const spacing = Math.min(h / lines.length, size * 1.6);
+      lines.forEach((line, i) =>
+        context.fillText(line, w / 2, h / 2 + (i - (lines.length - 1) / 2) * spacing + size * 0.04),
+      );
+    });
   }
 
   /** Paint pale brick courses that take their colour from the wall they cover. */
@@ -1004,6 +1018,7 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
     cladStrip,
     addRooflight,
     addSheetRoof,
+    addBoard,
     addSign,
     addMeshes,
   };

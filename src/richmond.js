@@ -668,6 +668,7 @@ WeirPool.reachDesigns.richmond = (() => {
     listAddedPlants: () => [
       ...clear([...matureTrees(), ...embankmentWeeds(), ...towpathBushes(), ...wallGreenery()]),
       ...(WeirPool.richmondHill?.listPlants() ?? []),
+      ...(WeirPool.richmondWaterfront?.listPlants() ?? []),
     ],
     moorBoats:
       moorings &&
