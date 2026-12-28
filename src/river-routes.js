@@ -10,7 +10,8 @@
  * Create the layout of the reach's routes. Each kind of craft is given as in createRiverTraffic: its size, speeds,
  * turn rate and bank margin decide how far to either side it may move and how fast it may go.
  * @returns {object} The limits MAX_SHIFT, in metres, and SHIFT_SLOPE, in metres across for each metre along;
- *   functions that lay out routes: rowing(name, kind) for laps, paddling(side, kind) for a paddle along one bank,
+ *   functions that lay out routes: rowing(name, kind) for laps, clubPaddle(kind) for the canoe club's training loop,
+ *   paddling(side, kind) for a paddle along one bank,
  *   turning(kind) for a visit up the reach and back, lock(isInbound, kind) for one that starts or ends in the lock, and
  *   ferry(isOutward, kind) for Hammerton's Ferry's crossing and pottering(plan, kind) for a paddle about the slipway by Ham House's
  *   car park, either of them null if the river stops short of there;
@@ -61,6 +62,7 @@ WeirPool.createRiverRoutes = () => {
   const ROWING = {
     eight: { offset: 12, upstreamZ: -215, downstreamZ: -785 },
     scull: { offset: 19.5, upstreamZ: -255, downstreamZ: -705 },
+    riverLane: { offset: 12, upstreamZ: -2020, downstreamZ: -2130 },
   };
   const PADDLING = { upstreamZ: -320, nearInset: 1.8, farInset: 6 };
   const BELLE_TURN = { z: -275, radius: 21, lane: 10, swing: 45 };
@@ -475,15 +477,35 @@ WeirPool.createRiverRoutes = () => {
   /** Lay out the laps of a rowing boat, or of anything keeping station on one. */
   function rowing(name, kind) {
     const { offset, upstreamZ, downstreamZ } = ROWING[name];
+    return laps(
+      upstreamZ,
+      downstreamZ,
+      () => -offset,
+      () => offset,
+      kind,
+    );
+  }
+
+  /** Lay out a loop from Richmond Canoe Club to the upstream end of Petersham Meadows and back. */
+  function clubPaddle(kind) {
+    const clubZ = -2680;
+    const club = distanceDownstream(clubZ);
+    const leavePontoon = (s) => lerp(-5, 12, smoothstep(club - 115, club, s));
+    const returnToPontoon = (s) => lerp(10, 20, smoothstep(club - 42, club, s));
+    return laps(-2110, clubZ, leavePontoon, returnToPontoon, kind);
+  }
+
+  /** Join a pair of lanes with turns at each end to make a continuous lap. */
+  function laps(upstreamZ, downstreamZ, upstreamOffset, downstreamOffset, kind) {
     const top = distanceDownstream(upstreamZ);
     const bottom = distanceDownstream(downstreamZ);
     return createRoute(
       [
-        ...lane(bottom, top, () => -offset),
-        ...halfTurn(top, -offset, offset, -1),
-        ...lane(top, bottom, () => offset),
+        ...lane(bottom, top, upstreamOffset),
+        ...halfTurn(top, upstreamOffset(top), downstreamOffset(top), -1),
+        ...lane(top, bottom, downstreamOffset),
       ].map(toMap),
-      halfTurn(bottom, offset, -offset, 1).map(toMap),
+      halfTurn(bottom, downstreamOffset(bottom), upstreamOffset(bottom), 1).map(toMap),
       kind,
     );
   }
@@ -739,6 +761,7 @@ WeirPool.createRiverRoutes = () => {
     MAX_SHIFT,
     SHIFT_SLOPE,
     rowing,
+    clubPaddle,
     paddling,
     turning,
     lock,

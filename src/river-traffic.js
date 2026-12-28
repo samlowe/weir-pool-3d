@@ -9,6 +9,8 @@
  * @param {object} [fleet.eight] The eight.
  * @param {object} [fleet.scull] The single scull.
  * @param {object} [fleet.coach] The coach's launch, which follows the eight.
+ * @param {{eight: object, coach: object}} [fleet.riverLane] River Lane's eight and its coach launch.
+ * @param {object[]} [fleet.clubKayaks] Racing singles from Richmond Canoe Club.
  * @param {object[]} [fleet.paddleboarders] Up to two paddleboarders.
  * @param {object} [fleet.belle] The passenger boat.
  * @param {object} [fleet.ferry] Hammerton's Ferry, which also has setCrewed(isCrewed). It is left out if the river stops short of there.
@@ -127,6 +129,10 @@ WeirPool.createRiverTraffic = (
 
   const COACH_STATION = { lag: 14, shift: -7.5 };
   const PARTNER_STATION = { lag: 7, shift: 0 };
+  const CLUB_SPACING = 14;
+  const CLUB_HEAD_START = 430;
+  const RIVER_LANE_START = 65;
+  const regionalRandom = util.seededRandom(1728);
   /** Whether the passenger boat ends her visit in the barge lock, or else turns below it and goes back. */
   const BELLE_ENTERS_LOCK = true;
   const REVERSE_VISIT_CHANCE = 0.4;
@@ -277,6 +283,19 @@ WeirPool.createRiverTraffic = (
     },
   };
 
+  const racingKayak = {
+    ...KINDS.kayak,
+    hulls: [
+      {
+        halfLength: WeirPool.racingKayaks.LENGTH.single / 2,
+        halfWidth: WeirPool.racingKayaks.BEAM / 2,
+      },
+    ],
+    halfLength: WeirPool.racingKayaks.LENGTH.single / 2,
+    cruise: 2.2,
+    sway: 3,
+  };
+
   const group = new THREE.Group();
   group.name = "river traffic";
   const members = [];
@@ -420,6 +439,53 @@ WeirPool.createRiverTraffic = (
   let needsPaddlingRefresh = false;
   let needsBelleRefresh = false;
 
+  const regionalGroups = [
+    { reaches: ["petersham"], build: buildRiverLaneCrew, start: () => RIVER_LANE_START },
+    { reaches: ["petersham", "richmond"], build: buildClubKayaks, start: clubStart },
+  ];
+
+  /** Build the River Lane eight and its coach launch on the same route. */
+  function buildRiverLaneCrew() {
+    const { eight: shell, coach: launch } = fleet.riverLane ?? {};
+    if (!shell && !launch) return [];
+    const route = routes.rowing("riverLane", shell ? KINDS.eight : KINDS.coach);
+    const crew = addMember("eight river lane", shell, KINDS.eight, route, { phase: 0 });
+    const tender = addMember("coach river lane", launch, KINDS.coach, route, { phase: 1 });
+    stationOn(tender, crew, COACH_STATION);
+    return [crew, tender].filter(Boolean);
+  }
+
+  /** Build the club's singles, each starting a few boat lengths behind the one in front. */
+  function buildClubKayaks() {
+    if (!fleet.clubKayaks?.length) return [];
+    const route = routes.clubPaddle(racingKayak);
+    return fleet.clubKayaks.map((model, i) =>
+      addMember(`kayak richmond ${i + 1}`, model, racingKayak, route, {
+        lag: i * CLUB_SPACING,
+        phase: regionalRandom() * Math.PI * 2,
+      }),
+    );
+  }
+
+  /** Account for the first paddle already being under way when Richmond loads, without skipping the meadows. */
+  function clubStart(hasLaunched) {
+    return hasLaunched ? 0 : Math.min(clock * racingKayak.cruise, CLUB_HEAD_START);
+  }
+
+  /** Start the regional crews once their full routes have clearance fields and they can appear out of sight. */
+  function manageRegionalGroups() {
+    if (!weather.isFairWeather) return;
+    for (const entry of regionalGroups) {
+      if (!entry.reaches.every(world.isReachReady)) continue;
+      const crew = (entry.crew ??= entry.build());
+      if (!crew.length || crew.some((member) => member.isPresent)) continue;
+      if (clock < (entry.lookAt ?? 0)) continue;
+      entry.lookAt = clock + 1;
+      const start = entry.start(entry.hasLaunched);
+      if (launchGroup(crew, start) || (start > 0 && launchGroup(crew, 0))) entry.hasLaunched = true;
+    }
+  }
+
   /** Add one of the locals, who may be ashore at first. */
   function addLocal(name, model, kind, plan) {
     const route = model && routes.pottering(plan, kind);
@@ -502,6 +568,8 @@ WeirPool.createRiverTraffic = (
         member.model.root.visible = false;
       }
     }
+    for (const entry of regionalGroups)
+      if (entry.reaches.includes(id)) for (const member of entry.crew ?? []) withdraw(member);
     for (const member of [paddler, partner, belle].filter(Boolean)) {
       if (!member.isPresent) continue;
       if (WeirPool.reaches.at(member.x, member.z)?.id === id) {
@@ -1434,6 +1502,7 @@ WeirPool.createRiverTraffic = (
     flushPendingRouteRefreshes();
     manageResidents(isFairWeather);
     manageVisits(dt);
+    manageRegionalGroups();
     if (isHamHouseReady) {
       if (ferry && !ferry.isPresent) launch(ferry, 0, 0);
       manageLocals(dt);

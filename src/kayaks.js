@@ -1,14 +1,15 @@
-/* Sit-on-top kayaks with their paddlers. Local axes: +Z forward, +X port, +Y up, waterline at Y = 0. */
+/* Sit-on-top and racing kayaks with their paddlers. Local axes: +Z forward, +X port, +Y up, waterline at Y = 0. */
 
 /**
- * Create an adult in a buoyancy aid paddling a sit-on-top kayak.
+ * Create an adult in a buoyancy aid paddling a kayak.
  * @param {object} [options]
+ * @param {string} [options.livery] A racing kayak livery; omit for a sit-on-top kayak.
  * @param {object} [options.colors] Overrides for hull, blade, vest, top, bottoms, skin, hair and cap (null for none) colours, and
  *   hasPonytail.
  * @returns {{root: THREE.Group, animate: Function}} The model, and animate({ time, dt, speed, wobble }): the speed in metres per second
  *   sets the paddling rate, with the paddle at rest across the lap when stopped, and wobble from 0 to 1 rocks the boat.
  */
-WeirPool.createKayak = ({ colors: colorOptions = {} } = {}) => {
+WeirPool.createKayak = ({ colors: colorOptions = {}, livery } = {}) => {
   const { clamp, lerp, rodBetween, boxAt } = WeirPool.util;
   const { damp } = THREE.MathUtils;
   const { createRig, addFigure, blob } = WeirPool.figures;
@@ -25,7 +26,7 @@ WeirPool.createKayak = ({ colors: colorOptions = {} } = {}) => {
     ...colorOptions,
   };
   const HULL = { length: 3.1, halfBeam: 0.37, deck: 0.17, keel: -0.08, rise: 0.13 };
-  const HIPS = [0, 0.27, -0.32];
+  const HIPS = livery ? [0, 0.2, -0.36] : [0, 0.27, -0.32];
   /** The paddle, in metres from its middle: to each hand, and to the tip of each blade. Then its middle at work and at rest, from the hips. */
   const PADDLE = { hand: 0.33, tip: 1.07, blade: 0.42 };
   const WORKING = [0, 0.36, 0.42];
@@ -46,7 +47,7 @@ WeirPool.createKayak = ({ colors: colorOptions = {} } = {}) => {
   });
   addHull();
   addPaddle();
-  root.add(rig.finish(2.4));
+  root.add(rig.finish(livery ? 3 : 2.4));
 
   /** Create the hull's closed skin, pointed and turned up at both ends. */
   function hullGeometry() {
@@ -89,6 +90,11 @@ WeirPool.createKayak = ({ colors: colorOptions = {} } = {}) => {
 
   /** Add the hull, its seat and backrest, foot wells, and a hatch and carrying handles. */
   function addHull() {
+    if (livery) {
+      for (const { geometry, color } of WeirPool.racingKayaks.parts({ y: -0.08, livery }))
+        rig.addPart(geometry, hull, color);
+      return;
+    }
     const { deck, length, rise } = HULL;
     rig.addPart(hullGeometry(), hull, colors.hull);
     rig.addPart(boxAt(0.42, 0.03, 0.4, 0, deck + 0.012, HIPS[2]), hull, 0x2a2e33);
@@ -134,7 +140,7 @@ WeirPool.createKayak = ({ colors: colorOptions = {} } = {}) => {
   /** Sit with the legs forward and the knees a little up. */
   function sit() {
     paddler.pose.feet.forEach((foot, i) => {
-      foot.ankle.set(SIDES[i] * 0.13, -0.02, 0.74);
+      foot.ankle.set(SIDES[i] * (livery ? 0.08 : 0.13), livery ? -0.14 : -0.02, 0.74);
       foot.pitch = 0.75;
       foot.knee.set(SIDES[i] * 0.25, 1, 0.1);
     });

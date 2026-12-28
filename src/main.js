@@ -52,6 +52,14 @@
       hasPonytail: true,
     },
   ];
+  const CLUB_KAYAKERS = [
+    { livery: "red", colors: { vest: 0x23365c, top: 0xf1ebe0, blade: 0x20242b, cap: 0xe5e1d5 } },
+    { livery: "blue", colors: { vest: 0xc63d24, top: 0x22394a, blade: 0x20242b } },
+    {
+      livery: "yellow",
+      colors: { vest: 0x27465f, top: 0x6d3a55, blade: 0x20242b, hasPonytail: true },
+    },
+  ];
   const PADDLEBOARDERS = [
     { board: 0x1f9aa8, vest: 0xe8641e, top: 0x31475c, hair: 0x4a3222 },
     {
@@ -181,6 +189,13 @@
     eight: WeirPool.createRowingBoat({ seats: 8 }),
     scull: WeirPool.createRowingBoat({ seats: 1 }),
     coach: WeirPool.createCoachLaunch(),
+    riverLane: WeirPool.reaches.find("petersham") && {
+      eight: WeirPool.createRowingBoat({ seats: 8 }),
+      coach: WeirPool.createCoachLaunch(),
+    },
+    clubKayaks:
+      WeirPool.reaches.find("richmond") &&
+      CLUB_KAYAKERS.map((options) => WeirPool.createKayak(options)),
     paddleboarders: PADDLEBOARDERS.map((colors) => WeirPool.createPaddleboarder({ colors })),
     belle: WeirPool.createYarmouthBelle(),
     ferry: WeirPool.createHammertonsFerry(),
