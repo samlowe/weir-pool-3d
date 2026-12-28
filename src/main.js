@@ -74,8 +74,13 @@
   const BUILDING_TIME = { least: 5, share: 0.2 };
   /** Metres past the haze to have reaches ready, as the camera may be some way from the boat. */
   const BUILDING_MARGIN = 150;
+  /** Metres past the haze within which upcoming reaches are pre-built incrementally between frames. */
+  const PRELOAD_MARGIN = 450;
+  /** Metres around the boat within which shadow casters behind the camera stay visible so their shadows do not pop. */
+  const SHADOW_KEEP_RADIUS = 140;
   /** Share of the haze distance beyond which scenery is omitted from rippled water reflections. */
   const REFLECTION_HAZE_SHARE = 0.85;
+  const isHiDpi = window.devicePixelRatio >= 2;
   const MAX_PIXEL_RATIO = window.matchMedia("(pointer: coarse)").matches ? 1.5 : 2;
   const element = (id) => document.getElementById(id);
   const loading = element("loading");
@@ -90,7 +95,7 @@
   const canvas = element("scene");
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: !isHiDpi,
     powerPreference: "high-performance",
   });
   if (!renderer.capabilities.isWebGL2) {
@@ -174,6 +179,7 @@
   const touch = WeirPool.createTouchControls(takeHelm);
   let isAutopilot = true;
   let isPaused = false;
+  let didBuildLastFrame = false;
   let quality = 1;
   let qualityCeiling = 1;
   let wasQualityRaised = false;
@@ -223,31 +229,46 @@
   /** Find how far from the boat the reaches have to be ready, in metres. */
   const buildingReach = () => scene.fog.far + BUILDING_MARGIN;
 
-  /** Make sure of the reaches that may be in sight of the boat, which may have been put down anywhere. */
-  function finishReachesInSight() {
-    if (!reachBuilder.isReadyNear(boat, buildingReach()))
-      reachBuilder.finishNear(boat, buildingReach());
-  }
+  /** Find how far from the boat upcoming reaches are pre-built incrementally, in metres. */
+  const preloadReach = () => scene.fog.far + PRELOAD_MARGIN;
 
-  /** Get on with building the reaches that are not in sight yet, given how many milliseconds the last frame took. */
-  function buildReachesAhead(elapsed) {
-    if (reachBuilder.isFinished()) return;
-    reachBuilder.work(
-      boat,
-      Math.max(BUILDING_TIME.least, Math.min(elapsed, 250) * BUILDING_TIME.share),
-    );
-    if (reachBuilder.isFinished()) reflectionStandIn.dispose();
+  /**
+   * Make sure of the reaches that may be in sight of the boat, which may have been put down anywhere.
+   * @returns {boolean} Whether any reach had to be built synchronously.
+   */
+  function finishReachesInSight() {
+    if (reachBuilder.isReadyNear(boat, buildingReach())) return false;
+    reachBuilder.finishNear(boat, buildingReach());
+    return true;
   }
 
   /**
-   * Find everything in the scenery that fades into the haze, and measure each piece as it stands.
+   * Get on with building upcoming reaches within the preload horizon, given how many milliseconds the last frame took.
+   * @returns {boolean} Whether any reach-building work ran on this frame.
+   */
+  function buildReachesAhead(elapsed) {
+    if (reachBuilder.isFinished()) return false;
+    const didWork = reachBuilder.work(
+      boat,
+      Math.max(BUILDING_TIME.least, Math.min(elapsed, 250) * BUILDING_TIME.share),
+      preloadReach(),
+    );
+    if (reachBuilder.isFinished()) reflectionStandIn.dispose();
+    return didWork;
+  }
+
+  /**
+   * Find everything in the scenery that fades into the haze, grouped by top-level container with a coarse union sphere.
    * @param {THREE.Object3D[]} scenery Scenery that never moves, and whose pieces nothing else shows or hides.
-   * @returns {Array<{piece: THREE.Object3D, extent: THREE.Sphere}>} The pieces, each with a sphere around it.
+   * @returns {Array<{extent: THREE.Sphere, pieces: Array<{piece: THREE.Object3D, extent: THREE.Sphere, castsShadow: boolean}>, wasHidden: boolean}>}
+   *   The groups, each with a union sphere around its fogged pieces.
    */
   function findHazyScenery(scenery) {
-    const found = [];
+    const groups = [];
     scene.updateMatrixWorld();
-    for (const group of scenery)
+    for (const group of scenery) {
+      const pieces = [];
+      const groupExtent = new THREE.Sphere().makeEmpty();
       group.traverse((piece) => {
         if (!piece.material || ![piece.material].flat().every((material) => material.fog)) return;
         let extent;
@@ -258,23 +279,59 @@
           if (box.isEmpty()) return;
           extent = box.getBoundingSphere(new THREE.Sphere());
         }
-        found.push({ piece, extent });
+        groupExtent.union(extent);
+        pieces.push({ piece, extent, castsShadow: Boolean(piece.castShadow) });
       });
-    return found;
+      if (pieces.length) groups.push({ extent: groupExtent, pieces, wasHidden: false });
+    }
+    return groups;
   }
 
   const cameraAhead = new THREE.Vector3();
+  const viewProjection = new THREE.Matrix4();
+  const viewFrustum = new THREE.Frustum();
+
+  /** Tell whether a bounding sphere lies within shadow-casting distance of a focus point in XZ. */
+  function isWithinShadowRange(sphere, focus) {
+    const dx = sphere.center.x - focus.x;
+    const dz = sphere.center.z - focus.z;
+    const reach = SHADOW_KEEP_RADIUS + sphere.radius;
+    return dx * dx + dz * dz < reach * reach;
+  }
 
   /**
-   * Leave out each piece of scenery beyond a given distance ahead of the camera. The haze thickens with distance
-   * ahead of the camera, not distance from it, so that is what counts here.
+   * Hide scenery outside the view frustum or beyond the haze distance ahead of a camera, keeping nearby shadow casters
+   * visible when rendering the main shadowed pass.
+   * @param {THREE.Camera} [viewCamera] Camera whose frustum and forward direction are tested; defaults to the main camera.
    * @param {number} [maxDistance] Distance ahead of the camera beyond which scenery is hidden; defaults to scene.fog.far.
+   * @param {{x: number, z: number}|null} [shadowFocus] Boat position for keeping nearby shadow casters visible, or null.
    */
-  function hideHazyScenery(maxDistance = scene.fog.far) {
-    camera.getWorldDirection(cameraAhead);
-    const limit = maxDistance + camera.position.dot(cameraAhead);
-    for (const { piece, extent } of hazyScenery)
-      piece.visible = extent.center.dot(cameraAhead) - extent.radius < limit;
+  function hideHazyScenery(viewCamera = camera, maxDistance = scene.fog.far, shadowFocus = null) {
+    viewCamera.updateMatrixWorld();
+    viewProjection.multiplyMatrices(viewCamera.projectionMatrix, viewCamera.matrixWorldInverse);
+    viewFrustum.setFromProjectionMatrix(viewProjection);
+    viewCamera.getWorldDirection(cameraAhead);
+    const limit = maxDistance + viewCamera.position.dot(cameraAhead);
+    for (const group of hazyScenery) {
+      const groupInFog = group.extent.center.dot(cameraAhead) - group.extent.radius < limit;
+      const groupInView = groupInFog && viewFrustum.intersectsSphere(group.extent);
+      const groupInShadow = shadowFocus !== null && isWithinShadowRange(group.extent, shadowFocus);
+      if (!groupInView && !groupInShadow) {
+        if (!group.wasHidden) {
+          for (const { piece } of group.pieces) piece.visible = false;
+          group.wasHidden = true;
+        }
+        continue;
+      }
+      group.wasHidden = false;
+      for (const { piece, extent, castsShadow } of group.pieces) {
+        const inFog = extent.center.dot(cameraAhead) - extent.radius < limit;
+        const inView = inFog && viewFrustum.intersectsSphere(extent);
+        const inShadow =
+          shadowFocus !== null && castsShadow && isWithinShadowRange(extent, shadowFocus);
+        piece.visible = inView || inShadow;
+      }
+    }
   }
 
   /** Show on an icon button, and in its tooltip, whether what it controls is on. */
@@ -559,9 +616,11 @@
       resize();
       return;
     }
+    const baseRatio = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO);
+    const minQuality = isHiDpi ? Math.min(1, Math.max(0.45, 1 / baseRatio)) : 0.45;
     const wanted =
       frameAverage > slowFrame ? quality - 0.15 : frameAverage < 13 ? quality + 0.1 : quality;
-    const next = WeirPool.util.clamp(wanted, 0.45, qualityCeiling);
+    const next = WeirPool.util.clamp(wanted, minQuality, qualityCeiling);
     if (next === quality) return;
     if (next < quality && wasQualityRaised) qualityCeiling = next;
     wasQualityRaised = next > quality;
@@ -611,10 +670,10 @@
   function frame(now) {
     const elapsed = Math.max(0, now - lastFrame);
     lastFrame = now;
-    if (!options.has("fixed") && reachBuilder.isFinished()) adaptQuality(elapsed, elapsed / 1000);
+    if (!options.has("fixed") && !didBuildLastFrame) adaptQuality(elapsed, elapsed / 1000);
     const dt = isPaused ? 0 : Math.min(elapsed / 1000, MAX_FRAME);
     simulate(dt);
-    finishReachesInSight();
+    const didFinishInSight = finishReachesInSight();
     water.advanceWake(boat, dt, traffic.craft);
     lifeboat.root.position.set(boat.x, boat.y, boat.z);
     lifeboat.root.rotation.set(boat.pitch, boat.heading, boat.roll);
@@ -637,16 +696,23 @@
     });
     wildlife.update({ time, dt, boat, camera, craft: traffic.craft });
     sky.update(camera, boat, time);
-    hideHazyScenery(scene.fog.far * REFLECTION_HAZE_SHARE);
-    water.update({ scene, camera, boat, time, hidden: unreflected });
-    hideHazyScenery();
+    water.update({
+      scene,
+      camera,
+      boat,
+      time,
+      hidden: unreflected,
+      beforeReflection: (reflectionCamera) =>
+        hideHazyScenery(reflectionCamera, scene.fog.far * REFLECTION_HAZE_SHARE),
+    });
+    hideHazyScenery(camera, scene.fog.far, boat);
     renderer.render(scene, camera);
     audio.update(boat, camera, isPaused, launch);
     refreshChart(now);
     refreshView();
     refreshStatus(dt);
     refreshSpeed();
-    buildReachesAhead(elapsed);
+    didBuildLastFrame = didFinishInSight || buildReachesAhead(elapsed);
   }
 
   /** Describe the trip as it stands in the terms of the page address, with autopilot added if that is driving. */

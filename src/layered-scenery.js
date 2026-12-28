@@ -7,9 +7,9 @@ WeirPool.layeredScenery = (() => {
   const { finishSteps } = WeirPool.util;
   /**
    * Where everything about a corner is kept, in words of four bytes from its start. Besides the usual, tint is square roots of its
-   * colour, as dark ones would show steps otherwise, then its layer of the texture and whether it is seen from in front only; and
-   * finish is its roughness, metalness, brightness of the sky's light and whether it takes shadows. All but position and uv are
-   * bytes. A normal has an unused fourth, as graphics cards are quickest with groups of four.
+   * colour, as dark ones would show steps otherwise, then its layer of the texture; and finish is its roughness, metalness,
+   * brightness of the sky's light and whether it takes shadows. All but position and uv are bytes. A normal has an unused fourth,
+   * as graphics cards are quickest with groups of four.
    */
   const POSITION = 0;
   const NORMAL = 3;
@@ -19,8 +19,8 @@ WeirPool.layeredScenery = (() => {
   const CORNER_WORDS = 8;
   /** Corners to make room for at first in each piece of scenery. */
   const FIRST_ROOM = 4096;
-  /** The most layers that the last byte of a tint has room for, beside a bit for whether the corner is seen from in front only. */
-  const MOST_LAYERS = 128;
+  /** The most layers that the last byte of a tint has room for. */
+  const MOST_LAYERS = 256;
   /** The most corners that an index of two bytes can tell apart, as its last value is reserved. */
   const MOST_SHORT_INDEXED = 65535;
 
@@ -42,17 +42,15 @@ WeirPool.layeredScenery = (() => {
       `attribute vec4 finish;
       attribute vec4 tint; // square roots of the colour, and the layer
       varying vec4 vFinish;
-      varying vec4 vLayer;
+      varying vec3 vLayer;
       ${vertexShader}`,
       chunk("begin_vertex"),
       `${chunk("begin_vertex")}
       vFinish = finish;
-      float layerCode = floor(tint.w * 255.0 + 0.5);
-      vLayer = vec4(uv, floor(layerCode / 2.0), mod(layerCode, 2.0));`,
+      vLayer = vec3(uv, floor(tint.w * 255.0 + 0.5));`,
     );
     const changes = {
-      map_fragment: `if (vLayer.w > 0.5 && !gl_FrontFacing) discard;
-        diffuseColor *= texture(layers, vec3(vLayer.xy, floor(vLayer.z + 0.5)));`,
+      map_fragment: "diffuseColor *= texture(layers, vec3(vLayer.xy, floor(vLayer.z + 0.5)));",
       roughnessmap_fragment: "float roughnessFactor = vFinish.x;",
       metalnessmap_fragment: "float metalnessFactor = vFinish.y;",
       envmap_physical_pars_fragment: swap(
@@ -68,10 +66,23 @@ WeirPool.layeredScenery = (() => {
     };
     shader.fragmentShader = `uniform highp sampler2DArray layers;
       varying vec4 vFinish;
-      varying vec4 vLayer;
+      varying vec3 vLayer;
       ${shader.fragmentShader}`;
     for (const [name, code] of Object.entries(changes))
       shader.fragmentShader = swap(shader.fragmentShader, chunk(name), code);
+  }
+
+  /** Wrap RGBA layer pixels in a mipmapped sRGB DataArrayTexture and release CPU memory after upload. */
+  function createLayerTexture(data, size, depth, wrapping) {
+    const texture = new THREE.DataArrayTexture(data, size, size, depth);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = wrapping;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.generateMipmaps = true;
+    texture.anisotropy = 8;
+    texture.needsUpdate = true;
+    return WeirPool.util.releaseAfterUpload(texture);
   }
 
   /** Put canvases into one texture of square layers, repeating smaller ones across theirs, after a white layer for whatever has none. */
@@ -98,15 +109,7 @@ WeirPool.layeredScenery = (() => {
       yield;
     }
     canvas.width = canvas.height = 0;
-    const texture = new THREE.DataArrayTexture(data, size, size, images.length + 1);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.minFilter = THREE.LinearMipmapLinearFilter;
-    texture.magFilter = THREE.LinearFilter;
-    texture.generateMipmaps = true;
-    texture.anisotropy = 8;
-    texture.needsUpdate = true;
-    return WeirPool.util.releaseAfterUpload(texture);
+    return createLayerTexture(data, size, images.length + 1, THREE.RepeatWrapping);
   }
 
   /** Create the material for everything that shares a texture of layers. */
@@ -143,9 +146,8 @@ WeirPool.layeredScenery = (() => {
         material.envMapIntensity,
         receiveShadow ? 1 : 0,
       ].map((value) => Math.round(value * 255)),
-      layerCode:
-        (map ? images.indexOf(map.image) + 1 : 0) * 2 +
-        (material.side === THREE.DoubleSide ? 0 : 1),
+      layer: map ? images.indexOf(map.image) + 1 : 0,
+      isTwoSided: material.side === THREE.DoubleSide,
       color: material.color,
       hasColors: material.vertexColors,
       uvAt: (uv, vertex) => {
@@ -200,7 +202,7 @@ WeirPool.layeredScenery = (() => {
     bytes[tintAt] = packColor(isColored ? r * color.getX(vertex) : r);
     bytes[tintAt + 1] = packColor(isColored ? g * color.getY(vertex) : g);
     bytes[tintAt + 2] = packColor(isColored ? b * color.getZ(vertex) : b);
-    bytes[tintAt + 3] = surface.layerCode;
+    bytes[tintAt + 3] = surface.layer;
     bytes.set(surface.finish, (start + FINISH) * 4);
   }
 
@@ -309,26 +311,41 @@ WeirPool.layeredScenery = (() => {
           const vertices = [vertexAt(i), vertexAt(i + 1), vertexAt(i + 2)];
           const middle = (axis) =>
             vertices.reduce((sum, vertex) => sum + axis.call(position, vertex), 0) / 3;
-          const key = mesh.castShadow
+          const pieceKey = mesh.castShadow
             ? pieceAt(middle(position.getX), middle(position.getZ))
             : "unshadowed";
-          if (!pieces.has(key)) pieces.set(key, createCorners());
-          for (const vertex of vertices) addCorner(pieces.get(key), attributes, vertex, surface);
+          const key = `${pieceKey}:${surface.isTwoSided ? "double" : "front"}`;
+          if (!pieces.has(key))
+            pieces.set(key, {
+              corners: createCorners(),
+              castsShadow: mesh.castShadow,
+              isTwoSided: surface.isTwoSided,
+              label: pieceKey,
+            });
+          const { corners } = pieces.get(key);
+          for (const vertex of vertices) addCorner(corners, attributes, vertex, surface);
         }
       }
       yield;
     }
-    const isTwoSided = taken.some(({ material }) => material.side === THREE.DoubleSide);
     const layers = yield* createLayers(images, size);
-    const material = createMaterial(layers, {
-      side: isTwoSided ? THREE.DoubleSide : THREE.FrontSide,
-      ...settings,
-    });
+    const hasFront = [...pieces.values()].some(({ isTwoSided }) => !isTwoSided);
+    const hasDouble = [...pieces.values()].some(({ isTwoSided }) => isTwoSided);
+    const frontMaterial = hasFront
+      ? createMaterial(layers, {
+          side: THREE.FrontSide,
+          shadowSide: THREE.DoubleSide,
+          ...settings,
+        })
+      : null;
+    const doubleMaterial = hasDouble
+      ? createMaterial(layers, { side: THREE.DoubleSide, ...settings })
+      : null;
     const gathered = [];
-    for (const [key, corners] of pieces) {
-      const mesh = new THREE.Mesh(toGeometry(corners), material);
-      mesh.name = `${name}-${key}`;
-      mesh.castShadow = key !== "unshadowed";
+    for (const { corners, castsShadow, isTwoSided, label } of pieces.values()) {
+      const mesh = new THREE.Mesh(toGeometry(corners), isTwoSided ? doubleMaterial : frontMaterial);
+      mesh.name = `${name}-${label}${isTwoSided ? "-double" : ""}`;
+      mesh.castShadow = castsShadow;
       mesh.receiveShadow = true;
       gathered.push(mesh);
       yield;
@@ -340,32 +357,67 @@ WeirPool.layeredScenery = (() => {
   const gather = (objects, options) => finishSteps(gatherInSteps(objects, options));
 
   /**
-   * Gather painted ground tiles into one mesh, a step at a time, and release their temporary canvases.
-   * Plain land meshes are kept as they are, since they must give way to painted tiles where they overlap.
-   * @param {THREE.Mesh[]} meshes Ground meshes returned by ground.createGround.
-   * @param {string} name Name prefix for the gathered ground mesh.
-   * @yields {undefined} After each piece of work.
-   * @returns {THREE.Mesh[]} The gathered painted mesh followed by any plain land meshes.
+   * Build a single batched mesh for painted ground tiles directly from pre-sliced layer pixels, without intermediate tile canvases.
+   * @param {Array<{x0: number, x1: number, z0: number, z1: number, y: number, u0: number, u1: number, v0: number, v1: number, layer: number}>} quads
+   *   Flat ground tile quads and their UV ranges.
+   * @param {Uint8Array} layerData RGBA pixel data for all layers, already flipped vertically for WebGL.
+   * @param {number} tileSize Width and height of each square layer in pixels.
+   * @param {string} name Mesh name prefix.
+   * @returns {THREE.Mesh|null} The batched ground mesh, or null if quads is empty.
    */
-  function* gatherGroundInSteps(meshes, name) {
-    const isPainted = ({ material }) => material.map;
-    const painted = meshes.filter(isPainted);
-    if (!painted.length) return meshes;
-    const [{ material }] = painted;
-    const gathered = yield* gatherInSteps(painted, {
-      name,
-      size: material.map.image.width,
-      settings: { alphaTest: material.alphaTest },
+  function createGroundMesh(quads, layerData, tileSize, name) {
+    if (!quads.length) return null;
+    if (quads.length > MOST_LAYERS) throw new Error(`Too many ground tiles in ${name}`);
+    const texture = createLayerTexture(
+      layerData,
+      tileSize,
+      quads.length,
+      THREE.ClampToEdgeWrapping,
+    );
+
+    const vertexCount = quads.length * 4;
+    const positions = new Float32Array(vertexCount * 3);
+    const normals = new Int8Array(vertexCount * 4);
+    const uvs = new Float32Array(vertexCount * 2);
+    const tints = new Uint8Array(vertexCount * 4);
+    const finishes = new Uint8Array(vertexCount * 4);
+    const indices = new Uint16Array(quads.length * 6);
+    const envIntensity = Math.round(0.4 * 255);
+
+    quads.forEach(({ x0, x1, z0, z1, y, u0, u1, v0, v1, layer }, i) => {
+      const base = i * 4;
+      const corners = [
+        [x0, z0, u0, v0],
+        [x1, z0, u1, v0],
+        [x0, z1, u0, v1],
+        [x1, z1, u1, v1],
+      ];
+      corners.forEach(([x, z, u, v], c) => {
+        const vi = base + c;
+        positions.set([x, y, z], vi * 3);
+        normals.set([0, 127, 0, 0], vi * 4);
+        uvs.set([u, v], vi * 2);
+        tints.set([255, 255, 255, layer], vi * 4);
+        finishes.set([255, 0, envIntensity, 255], vi * 4);
+      });
+      indices.set([base, base + 2, base + 1, base + 2, base + 3, base + 1], i * 6);
     });
-    for (const tile of painted) {
-      const { image } = tile.material.map;
-      if (image instanceof HTMLCanvasElement) image.width = image.height = 0;
-    }
-    return [...gathered, ...meshes.filter((mesh) => !isPainted(mesh))];
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 4, true));
+    geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+    geometry.setAttribute("tint", new THREE.BufferAttribute(tints, 4, true));
+    geometry.setAttribute("finish", new THREE.BufferAttribute(finishes, 4, true));
+    geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+
+    const material = createMaterial(texture, { side: THREE.FrontSide, alphaTest: 0.5 });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = `${name}-0`;
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    return mesh;
   }
 
-  /** Gather painted ground at once, given and returning the same as gatherGroundInSteps. */
-  const gatherGround = (meshes, name) => finishSteps(gatherGroundInSteps(meshes, name));
-
-  return { gather, gatherInSteps, gatherGround, gatherGroundInSteps };
+  return { gather, gatherInSteps, createGroundMesh };
 })();

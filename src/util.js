@@ -204,7 +204,9 @@ WeirPool.util = (() => {
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
-    draw(canvas.getContext("2d"), width, height);
+    const contextOptions =
+      Math.max(width, height) <= 512 ? { willReadFrequently: true } : undefined;
+    draw(canvas.getContext("2d", contextOptions), width, height);
     const texture = new THREE.CanvasTexture(canvas);
     if (color) texture.colorSpace = THREE.SRGBColorSpace;
     if (repeat) texture.wrapS = texture.wrapT = THREE.RepeatWrapping;

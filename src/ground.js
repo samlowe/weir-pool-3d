@@ -224,7 +224,12 @@ WeirPool.ground = (() => {
     const canvas = document.createElement("canvas");
     canvas.width = (maxX - minX) * PIXELS_PER_METRE;
     canvas.height = (maxZ - minZ) * PIXELS_PER_METRE;
-    paint(canvas.getContext("2d"), painting, { minX, minZ }, PIXELS_PER_METRE);
+    paint(
+      canvas.getContext("2d", { willReadFrequently: true }),
+      painting,
+      { minX, minZ },
+      PIXELS_PER_METRE,
+    );
     return canvas;
   }
 
@@ -249,6 +254,34 @@ WeirPool.ground = (() => {
   }
 
   /**
+   * Describe a ground tile's texture origin, world quad extents (with overlap), and UV bounds so batched and unbatched
+   * ground paths stay identical.
+   * @param {{column: number, row: number}} tile Grid tile coordinates.
+   * @param {{minX: number, maxX: number, minZ: number, maxZ: number}} bounds Reach bounds in metres.
+   * @returns {{origin: {minX: number, minZ: number}, size: number, x0: number, x1: number, z0: number, z1: number, u0: number, u1: number, v0: number, v1: number}}
+   *   Tile texture origin, side length in metres, overlapped quad corners, and corresponding UVs.
+   */
+  function describeTile(tile, bounds) {
+    const square = tiles.boundsOf(tile);
+    const origin = { minX: square.minX - BORDER, minZ: square.minZ - BORDER };
+    const size = tiles.SIZE + BORDER * 2;
+    const { minX, maxX, minZ, maxZ } = partWithin(tile, bounds);
+    const [x0, x1, z0, z1] = [minX - OVERLAP, maxX + OVERLAP, minZ - OVERLAP, maxZ + OVERLAP];
+    return {
+      origin,
+      size,
+      x0,
+      x1,
+      z0,
+      z1,
+      u0: (x0 - origin.minX) / size,
+      u1: (x1 - origin.minX) / size,
+      v0: 1 - (z0 - origin.minZ) / size,
+      v1: 1 - (z1 - origin.minZ) / size,
+    };
+  }
+
+  /**
    * Cut one tile of ground out of a painted sheet, and build the part of it within a reach's bounds.
    * @param {{column: number, row: number}} tile Which one.
    * @param {object} bounds The rectangle that the reach covers.
@@ -257,9 +290,7 @@ WeirPool.ground = (() => {
    * @returns {THREE.Mesh} The tile.
    */
   function createTile(tile, bounds, sheet, corner) {
-    const square = tiles.boundsOf(tile);
-    const origin = { minX: square.minX - BORDER, minZ: square.minZ - BORDER };
-    const size = tiles.SIZE + BORDER * 2;
+    const { origin, size, x0, x1, z0, z1 } = describeTile(tile, bounds);
     const pixels = size * PIXELS_PER_METRE;
     const map = canvasTexture(pixels, pixels, (context) =>
       copyFromSheet(
@@ -270,13 +301,7 @@ WeirPool.ground = (() => {
       ),
     );
     map.premultiplyAlpha = false;
-    const { minX, maxX, minZ, maxZ } = partWithin(tile, bounds);
-    const geometry = flatRectangle({
-      minX: minX - OVERLAP,
-      maxX: maxX + OVERLAP,
-      minZ: minZ - OVERLAP,
-      maxZ: maxZ + OVERLAP,
-    });
+    const geometry = flatRectangle({ minX: x0, maxX: x1, minZ: z0, maxZ: z1 });
     const { position, uv } = geometry.attributes;
     for (let i = 0; i < uv.count; i++)
       uv.setXY(
@@ -374,6 +399,121 @@ WeirPool.ground = (() => {
     return [...meshes, ...(plain.length ? [createPlainSquares(plain, bounds, painting)] : [])];
   }
 
+  /**
+   * Copy one square tile of RGBA pixels from a painted sheet into a DataArrayTexture layer buffer, clamping at sheet edges
+   * and flipping rows vertically to match WebGL texture coordinates.
+   * @param {Uint8ClampedArray} sheetPixels Flat RGBA pixels of the painted sheet.
+   * @param {number} sheetWidth Sheet width in pixels.
+   * @param {number} sheetHeight Sheet height in pixels.
+   * @param {number} offsetX Sheet x coordinate corresponding to tile pixel 0.
+   * @param {number} offsetY Sheet y coordinate corresponding to tile pixel 0.
+   * @param {number} tileSize Width and height of the square tile in pixels.
+   * @param {Uint8Array} target Destination DataArrayTexture byte buffer.
+   * @param {number} targetOffset Byte offset in target where this tile's layer starts.
+   */
+  function extractTilePixels(
+    sheetPixels,
+    sheetWidth,
+    sheetHeight,
+    offsetX,
+    offsetY,
+    tileSize,
+    target,
+    targetOffset,
+  ) {
+    const rowBytes = tileSize * 4;
+    const sheetRowBytes = sheetWidth * 4;
+    const maxX = sheetWidth - 1;
+    const maxY = sheetHeight - 1;
+    const insideStart = Math.min(tileSize, Math.max(0, -offsetX));
+    const insideEnd = Math.max(0, Math.min(tileSize, sheetWidth - offsetX));
+    for (let ty = 0; ty < tileSize; ty++) {
+      const sy = Math.min(maxY, Math.max(0, ty + offsetY));
+      const srcRowStart = sy * sheetRowBytes;
+      const dstRowStart = targetOffset + (tileSize - 1 - ty) * rowBytes;
+      if (insideStart < insideEnd) {
+        const srcCopyStart = srcRowStart + (insideStart + offsetX) * 4;
+        const srcCopyEnd = srcRowStart + (insideEnd + offsetX) * 4;
+        target.set(sheetPixels.subarray(srcCopyStart, srcCopyEnd), dstRowStart + insideStart * 4);
+      }
+      if (insideStart > 0) {
+        const leftPixel = srcRowStart;
+        for (let tx = 0; tx < insideStart; tx++) {
+          const dst = dstRowStart + tx * 4;
+          target[dst] = sheetPixels[leftPixel];
+          target[dst + 1] = sheetPixels[leftPixel + 1];
+          target[dst + 2] = sheetPixels[leftPixel + 2];
+          target[dst + 3] = sheetPixels[leftPixel + 3];
+        }
+      }
+      if (insideEnd < tileSize) {
+        const rightPixel = srcRowStart + maxX * 4;
+        for (let tx = insideEnd; tx < tileSize; tx++) {
+          const dst = dstRowStart + tx * 4;
+          target[dst] = sheetPixels[rightPixel];
+          target[dst + 1] = sheetPixels[rightPixel + 1];
+          target[dst + 2] = sheetPixels[rightPixel + 2];
+          target[dst + 3] = sheetPixels[rightPixel + 3];
+        }
+      }
+    }
+  }
+
+  /**
+   * Lay a reach's ground directly as one batched layered-scenery mesh (plus plain land if any), slicing CPU sheet pixels
+   * straight into the DataArrayTexture without intermediate tile canvases or GPU readbacks.
+   * @param {object} reach As for layGround, with reach.name as the mesh name prefix.
+   * @yields {undefined} After each piece of work.
+   * @returns {THREE.Mesh[]} The batched ground mesh (if any painted tiles exist) followed by any plain land mesh.
+   */
+  function* layBatchedGround({ bounds, waters, extraGround, painting, isContinued = false, name }) {
+    const needed = tiles.neededIn(bounds, { waters, extraGround });
+    const neededKeys = new Set(needed.map(tiles.key));
+    const plain = tiles.covering(bounds).filter((tile) => !neededKeys.has(tiles.key(tile)));
+    const meshes = [];
+    if (needed.length) {
+      const painted = isContinued ? tiles.grow(bounds, BORDER) : bounds;
+      const sheet = paintSheet(painted, painting);
+      const { width: sheetWidth, height: sheetHeight } = sheet;
+      const sheetPixels = sheet
+        .getContext("2d", { willReadFrequently: true })
+        .getImageData(0, 0, sheetWidth, sheetHeight).data;
+      releaseCanvas(sheet);
+      yield;
+
+      const size = tiles.SIZE + BORDER * 2;
+      const tilePixels = size * PIXELS_PER_METRE;
+      const layerBytes = tilePixels * tilePixels * 4;
+      const layerData = new Uint8Array(layerBytes * needed.length);
+      const quads = [];
+
+      for (let i = 0; i < needed.length; i++) {
+        const { origin, x0, x1, z0, z1, u0, u1, v0, v1 } = describeTile(needed[i], bounds);
+        const offsetX = Math.round((origin.minX - painted.minX) * PIXELS_PER_METRE);
+        const offsetY = Math.round((origin.minZ - painted.minZ) * PIXELS_PER_METRE);
+        extractTilePixels(
+          sheetPixels,
+          sheetWidth,
+          sheetHeight,
+          offsetX,
+          offsetY,
+          tilePixels,
+          layerData,
+          i * layerBytes,
+        );
+        quads.push({ x0, x1, z0, z1, y: LEVELS.ground, u0, u1, v0, v1, layer: i });
+        yield;
+      }
+      const batched = WeirPool.layeredScenery.createGroundMesh(quads, layerData, tilePixels, name);
+      if (batched) meshes.push(batched);
+    }
+    if (plain.length) meshes.push(createPlainSquares(plain, bounds, painting));
+    return meshes;
+  }
+
+  /** Lay batched ground at once, given and returning the same as layBatchedGround. */
+  const createBatchedGround = (reach) => WeirPool.util.finishSteps(layBatchedGround(reach));
+
   /** Lay the ground of a reach at once, given and returning the same as layGround. */
   const createGround = (reach) => WeirPool.util.finishSteps(layGround(reach));
 
@@ -414,6 +554,8 @@ WeirPool.ground = (() => {
     eraseLine,
     layGround,
     createGround,
+    layBatchedGround,
+    createBatchedGround,
     createSurround,
   };
 })();

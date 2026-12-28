@@ -472,14 +472,15 @@ WeirPool.createWater = (renderer, sky) => {
      * @param {object} boat The lifeboat's state, from dynamics.
      * @param {number} dt Seconds since the last frame.
      * @param {Array<{name: string, x: number, z: number, heading: number, speed: number, halfLength: number,
-     *   isPresent: boolean}>} craft Other craft that leave wakes, as listed by the river traffic. Each must stay the
+     *   isPresent: boolean}>} [craft] Other craft that leave wakes, as listed by the river traffic. Each must stay the
      *   same object from frame to frame.
+     * @param {{maxSteps?: number}} [options] Maximum simulation steps to run in one call; defaults to 2 (full speed down to 30 fps).
      */
-    function update(boat, dt, craft = []) {
-      pending = Math.min(pending + dt, SIM_STEP * 4);
-      const steps = Math.floor(pending / SIM_STEP);
+    function update(boat, dt, craft = [], { maxSteps = 2 } = {}) {
+      pending += dt;
+      const steps = Math.min(Math.floor(pending / SIM_STEP), maxSteps);
       if (!steps) return;
-      pending -= steps * SIM_STEP;
+      pending = Math.min(pending - steps * SIM_STEP, SIM_STEP * 0.99);
       const seconds = steps * SIM_STEP;
       recentre(boat, moveTrack(track, boat), seconds);
       hulls.update(craft, seconds);
@@ -553,7 +554,7 @@ WeirPool.createWater = (renderer, sky) => {
     }
 
     /** Render the scene as seen from below the surface, hiding the given objects. */
-    function update(scene, viewer, hidden) {
+    function update(scene, viewer, hidden, beforeRender) {
       viewer.updateMatrixWorld();
       viewerPosition.setFromMatrixPosition(viewer.matrixWorld);
       viewer.getWorldDirection(viewerForward);
@@ -566,6 +567,7 @@ WeirPool.createWater = (renderer, sky) => {
       camera.far = viewer.far;
       camera.updateMatrixWorld();
       camera.projectionMatrix.copy(viewer.projectionMatrix);
+      beforeRender?.(camera);
       matrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
       matrix.multiply(camera.projectionMatrix).multiply(camera.matrixWorldInverse);
       clipBelowSurface();
@@ -591,8 +593,11 @@ WeirPool.createWater = (renderer, sky) => {
     ripples: { value: rippleTexture },
     froth: { value: foamTexture },
     richmondLockCentre: {
-      value: new THREE.Vector2(...(WeirPool.reaches.find("richmond-riverside")
-        ? WeirPool.richmondCrossings.lock.centre : [10000, 10000])),
+      value: new THREE.Vector2(
+        ...(WeirPool.reaches.find("richmond-riverside")
+          ? WeirPool.richmondCrossings.lock.centre
+          : [10000, 10000]),
+      ),
     },
     turbulenceMap: { value: turbulenceTexture },
     wakeMap: { value: null },
@@ -855,7 +860,9 @@ WeirPool.createWater = (renderer, sky) => {
     geometry.setIndex(corners);
     geometry.computeBoundingSphere();
     geometry.boundingSphere.radius += WAVE_ALLOWANCE;
-    return new THREE.Mesh(geometry, material);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.renderOrder = 1;
+    return mesh;
   }
 
   /** Build a calm, flat sheet of water from a map polygon. */
@@ -863,6 +870,7 @@ WeirPool.createWater = (renderer, sky) => {
     const shape = new THREE.Shape(polygon.map(([x, z]) => new THREE.Vector2(x, -z)));
     const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2), material);
     mesh.position.y = level;
+    mesh.renderOrder = 1;
     return mesh;
   }
 
@@ -1056,13 +1064,13 @@ WeirPool.createWater = (renderer, sky) => {
   }
 
   /** Refresh the shader inputs and the reflection for the current camera. */
-  function update({ scene, camera, boat, time, hidden }) {
+  function update({ scene, camera, boat, time, hidden, beforeReflection }) {
     uniforms.time.value = time;
     uniforms.streamScale.value = riverFlow.scale();
     uniforms.weirVigour.value = riverFlow.weirVigour();
     uniforms.wakeMap.value = wake.texture();
     uniforms.boat.value.set(boat.x, boat.z, Math.sin(boat.heading), Math.cos(boat.heading));
-    reflection.update(scene, camera, [tidal, ...hidden]);
+    reflection.update(scene, camera, [tidal, ...hidden], beforeReflection);
   }
 
   return {

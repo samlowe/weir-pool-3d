@@ -118,7 +118,7 @@ WeirPool.petershamMeadows = (() => {
     const canvas = document.createElement("canvas");
     canvas.width = Math.ceil((box.maxX - box.minX) / PIXEL);
     canvas.height = Math.ceil((box.maxZ - box.minZ) / PIXEL);
-    const context = canvas.getContext("2d");
+    const context = canvas.getContext("2d", { willReadFrequently: true });
     const image = context.createImageData(canvas.width, canvas.height);
     const random = seededRandom(4941305);
     for (let row = 0; row < canvas.height; row++)

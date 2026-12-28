@@ -12,6 +12,8 @@ WeirPool.createSky = (renderer, scene, firstCondition) => {
   const SHADOW_REACH = 48;
   const SHADOW_PIXELS = 2048;
   const SUN_DISTANCE = 140;
+  const CLOUD_TEXTURE = { width: 512, height: 256 };
+  const CLOUD_BAKE_INTERVAL = 0.25;
   const UP = new THREE.Vector3(0, 1, 0);
 
   const sunDirection = new THREE.Vector3();
@@ -42,19 +44,26 @@ WeirPool.createSky = (renderer, scene, firstCondition) => {
       return color + sunGlow * pow(sun, sunGlowFocus) + sunDisc * pow(sun, 900.0);
     }`;
 
-  /** Build the dome, with drifting procedural clouds. */
-  function createDome() {
+  /** Create the low-res cloud texture and fullscreen pass that bakes procedural clouds into it. */
+  function createCloudBaker() {
+    const target = new THREE.WebGLRenderTarget(CLOUD_TEXTURE.width, CLOUD_TEXTURE.height, {
+      depthBuffer: false,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      generateMipmaps: false,
+    });
+    target.texture.wrapS = THREE.RepeatWrapping;
+    target.texture.wrapT = THREE.ClampToEdgeWrapping;
     const material = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
+      depthTest: false,
       depthWrite: false,
-      uniforms: { ...uniforms, ...cloudUniforms, time: { value: 0 } },
-      vertexShader: `varying vec3 vDirection; void main() { vDirection = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      uniforms: { sunDirection: uniforms.sunDirection, ...cloudUniforms, time: { value: 0 } },
+      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
       fragmentShader: /* glsl */ `
         uniform float time, cloudRelief;
         uniform vec2 cloudEdges;
-        uniform vec3 cloudColor;
-        varying vec3 vDirection;
-        ${glsl}
+        uniform vec3 sunDirection;
+        varying vec2 vUv;
         float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float noise(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -67,14 +76,71 @@ WeirPool.createSky = (renderer, scene, firstCondition) => {
           return total;
         }
         void main() {
+          float azimuth = vUv.x * 6.2831853;
+          float elevation = mix(0.015, 1.5707963, vUv.y);
+          vec3 dir = vec3(cos(elevation) * sin(azimuth), sin(elevation), cos(elevation) * cos(azimuth));
+          vec2 p = dir.xz / (dir.y + 0.16) * 1.55 + time * 0.006;
+          float c = clouds(p);
+          float density = smoothstep(cloudEdges.x, cloudEdges.y, c);
+          vec2 sunward = normalize(sunDirection.xz) * 0.206;
+          float lit = clamp(0.62 + (c - clouds(p + sunward)) * cloudRelief, 0.3, 1.15);
+          float alpha = density * smoothstep(0.015, 0.2, dir.y) * 0.9;
+          gl_FragColor = vec4(lit / 1.2, alpha, 0.0, 1.0);
+        }`,
+    });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+    quad.frustumCulled = false;
+    const bakeScene = new THREE.Scene().add(quad);
+    const bakeCamera = new THREE.Camera();
+    let lastBakeTime = -Infinity;
+
+    /** Render the procedural cloud layer into the texture for the given time. */
+    function bake(time) {
+      material.uniforms.time.value = time;
+      const previous = renderer.getRenderTarget();
+      renderer.setRenderTarget(target);
+      renderer.render(bakeScene, bakeCamera);
+      renderer.setRenderTarget(previous);
+      lastBakeTime = time;
+    }
+
+    /** Re-bake clouds if enough time has elapsed since the last bake. */
+    function update(time) {
+      if (Math.abs(time - lastBakeTime) >= CLOUD_BAKE_INTERVAL) bake(time);
+    }
+
+    /** Mark the cloud texture stale so the next update re-bakes at live time. */
+    const invalidate = () => (lastBakeTime = -Infinity);
+
+    return { texture: target.texture, bake, update, invalidate };
+  }
+
+  const cloudBaker = createCloudBaker();
+
+  /** Build the dome, evaluating skyColor analytically and sampling the baked cloud texture. */
+  function createDome() {
+    const material = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        ...uniforms,
+        cloudColor: cloudUniforms.cloudColor,
+        cloudMap: { value: cloudBaker.texture },
+      },
+      vertexShader: `varying vec3 vDirection; void main() { vDirection = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 cloudColor;
+        uniform sampler2D cloudMap;
+        varying vec3 vDirection;
+        ${glsl}
+        void main() {
           vec3 dir = normalize(vDirection);
           vec3 color = skyColor(dir);
           if (dir.y > 0.015) {
-            vec2 p = dir.xz / (dir.y + 0.16) * 1.55 + time * 0.006;
-            float density = smoothstep(cloudEdges.x, cloudEdges.y, clouds(p));
-            vec2 sunward = normalize(sunDirection.xz) * 0.206;
-            float lit = clamp(0.62 + (clouds(p) - clouds(p + sunward)) * cloudRelief, 0.3, 1.15);
-            color = mix(color, cloudColor * lit, density * smoothstep(0.015, 0.2, dir.y) * 0.9);
+            float u = fract(atan(dir.x, dir.z) / 6.2831853);
+            float v = clamp((asin(clamp(dir.y, -1.0, 1.0)) - 0.015) / 1.5557963, 0.0, 1.0);
+            vec2 cloud = texture2D(cloudMap, vec2(u, v)).rg;
+            color = mix(color, cloudColor * (cloud.r * 1.2), cloud.g);
           }
           gl_FragColor = vec4(color, 1.0);
           #include <tonemapping_fragment>
@@ -99,12 +165,13 @@ WeirPool.createSky = (renderer, scene, firstCondition) => {
   /** Use the sky itself to light reflective surfaces, replacing what an earlier sky gave. */
   function refreshEnvironment() {
     const generator = new THREE.PMREMGenerator(renderer);
-    dome.material.uniforms.time.value = 0;
+    cloudBaker.bake(0);
     const previous = environment;
     environment = generator.fromScene(environmentScene, 0.02, 1, 2000);
     scene.environment = environment.texture;
     previous?.dispose();
     generator.dispose();
+    cloudBaker.invalidate();
   }
 
   const sun = new THREE.DirectionalLight();
@@ -181,10 +248,10 @@ WeirPool.createSky = (renderer, scene, firstCondition) => {
     scene.fog.color.lerpColors(haze.away, haze.sunward, Math.max(facing, 0) ** 2);
   }
 
-  /** Keep the dome round the viewer and the shadow map round the point of interest. */
+  /** Keep the dome round the viewer, refresh baked clouds periodically, and keep the shadow map round the point of interest. */
   function update(camera, focus, time) {
     dome.position.copy(camera.position);
-    dome.material.uniforms.time.value = time;
+    cloudBaker.update(time);
     tintHaze(camera);
     aimShadows(focus);
   }

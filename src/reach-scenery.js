@@ -283,7 +283,14 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
     group.userData.bounds = bounds;
     const { extraGround } = design;
     const isContinued = true;
-    const land = yield* ground.layGround({ bounds, waters, extraGround, painting, isContinued });
+    const land = yield* ground.layBatchedGround({
+      bounds,
+      waters,
+      extraGround,
+      painting,
+      isContinued,
+      name: `${id}-ground`,
+    });
     const built = riverBanks.createMeshes(banks, bankMaterials);
     yield;
     const plants = yield* createVegetation({ species, foliage });
@@ -298,7 +305,7 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
     if (lakes.length) built.push(createStillWater());
     if (isMoored) built.push(...design.moorBoats());
     yield;
-    group.add(...(yield* layeredScenery.gatherGroundInSteps(land, `${id}-ground`)));
+    group.add(...land);
     group.add(...plantBatches.gather(plants, quarterAt));
     yield;
     const pieces = { name: `${id}-scenery`, pieceAt: design.pieceAt };

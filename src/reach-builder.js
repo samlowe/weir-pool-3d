@@ -55,18 +55,26 @@ WeirPool.createReachBuilder = ({ fillReach, addScenery }) => {
     isFinished: () => !jobs.length,
 
     /**
-     * Go on with the nearest reach for a while. A step that has been started is always finished, so this may take longer than asked.
+     * Go on with the nearest reach within maxDistance for a while. A step that has been started is always finished, so this may take
+     * longer than asked.
      * @param {{x: number, z: number}} place Where the boat is.
      * @param {number} milliseconds How long to go on for.
+     * @param {number} [maxDistance] Only build reaches closer than this many metres to place; defaults to Infinity.
+     * @returns {boolean} Whether any build step ran during this call.
      */
-    work(place, milliseconds) {
+    work(place, milliseconds, maxDistance = Infinity) {
       const end = performance.now() + milliseconds;
+      let didWork = false;
       while (jobs.length && performance.now() < end) {
-        const nearest = jobs.reduce((a, b) =>
+        const near = listNear(place, maxDistance);
+        if (!near.length) break;
+        const nearest = near.reduce((a, b) =>
           distanceTo(b, place) < distanceTo(a, place) ? b : a,
         );
+        didWork = true;
         if (nearest.steps.next().done) jobs = jobs.filter((job) => job !== nearest);
       }
+      return didWork;
     },
   };
 };

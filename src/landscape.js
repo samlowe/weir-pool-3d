@@ -291,9 +291,17 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
 
   /** Lay the ground, cut away over water, with plain land continuing beyond the map. */
   function addGround(painting) {
-    const land = ground.createGround({ bounds, waters, painting, isContinued: hasLowerReaches });
+    const land = isBatched
+      ? ground.createBatchedGround({
+          bounds,
+          waters,
+          painting,
+          isContinued: hasLowerReaches,
+          name: "weir-ground",
+        })
+      : ground.createGround({ bounds, waters, painting, isContinued: hasLowerReaches });
     group.add(
-      ...(isBatched ? WeirPool.layeredScenery.gatherGround(land, "weir-ground") : land),
+      ...land,
       ground.createSurround(
         outlineWorld(),
         stubBanks.slice(1).map((bank) => topsOf(bank)),
