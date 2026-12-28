@@ -1542,6 +1542,113 @@ WeirPool.richmondBoathouses = (() => {
     }
   }
 
+  /** Photographic estimates in the bridge frame, bounded by the two mapped shoreline segments. */
+  const bridge = WeirPool.RICHMOND_BRIDGE;
+  const steps = frontBetween(bridge.at(121.89, 24.43), bridge.at(118.32, 62.34), TIDAL);
+  const slip = frontBetween(bridge.at(14, 21), bridge.at(34, 21), TIDAL);
+  const flightDepth = 5.6;
+
+  /** Leave a small overlap under the surrounding ground at each end of the cut. */
+  function footprint(front, from, to, near, far) {
+    return [[from, near], [to, near], [to, far], [from, far]].map(([u, v]) => {
+      const [x, , z] = front.at(u, 0, v);
+      return [x, z];
+    });
+  }
+
+  const groundCuts = [
+    footprint(steps, 0, steps.length, -0.5, flightDepth),
+    footprint(slip, 0, 20, 0, 12),
+  ];
+
+  /** The draw dock drops between stone cheeks, with a dark apron below the tide mark. */
+  function addDrawDock() {
+    const road = frontBetween(bridge.at(14, 21), bridge.at(14, 9));
+    addBlock(road, [0, 12], [-0.3, 0.035], [-0.15, 13], 0x655f54);
+    const level = (u) => GROUND + 0.035 - u * 0.15;
+    for (let i = 0; i < 10; i++) {
+      const u = i * 2;
+      const shade = i >= 8 ? 0x504f41 : i === 7 ? 0x776e5c : 0x998e7c;
+      addSlope(slip, [u, level(u)], [u + 2, level(u + 2)], [0, 12], shade);
+      addSlope(slip, [u, level(u) + 0.008], [u + 0.05, level(u + 0.05) + 0.008], [0, 12], 0x534e44);
+    }
+    for (const [v, end] of [[0, 20], [12, 18]]) {
+      const top = v ? 3.1 : 3.55;
+      addBlock(slip, [-0.2, end], [-1, 0.85], [v - 0.45, v + 0.45], 0x454635);
+      addBlock(slip, [-0.2, end], [0.85, top], [v - 0.42, v + 0.42], 0x756c58);
+      addBlock(slip, [-0.2, end], [top, top + 0.16], [v - 0.5, v + 0.5], 0xaca28a);
+    }
+    const wall = frontBetween(bridge.at(36, 34), bridge.at(34, 21));
+    addBlock(wall, [0, wall.length], [-0.6, 0.95], [0, 0.85], 0x414434);
+    addBlock(wall, [0, wall.length], [0.95, 2.94], [0.08, 0.85], 0x736b55);
+    addBlock(wall, [0, wall.length], [2.94, 3.08], [0, 0.9], 0x9c947d);
+    for (const [u, color] of [[2, 0x343943], [5, 0xc5c2b7], [9.5, 0x637384]]) {
+      addBlock(road, [u - 0.9, u + 0.9], [0.35, 0.94], [1, 5.2], color);
+      addBlock(road, [u - 0.82, u + 0.82], [0.94, 1.48], [2, 4.6], PAINT.glass, color);
+      for (const side of [-0.68, 0.68]) {
+        const tyre = [u + side - 0.13, u + side + 0.13];
+        for (const v of [1.5, 4.3]) addBlock(road, tyre, [0.03, 0.58], [v, v + 0.6], 0x262728);
+        addRect(road, tyre, [0.68, 0.85], 0.98, PAINT.cream);
+      }
+    }
+  }
+
+  /** Broad landing steps with staggered paving joints and a wet lower course. */
+  function addLandingSteps() {
+    const count = 13;
+    const rise = (GROUND + 0.025 - TIDAL) / count;
+    const going = flightDepth / count;
+    for (let i = 0; i < count; i++) {
+      const top = (i + 1) * rise;
+      const v = i * going;
+      const face = i < 3 ? 0x575746 : 0x887e69;
+      const tread = i < 3 ? 0x777563 : i % 2 ? 0xbab09b : 0xb4aa94;
+      addBlock(steps, [-0.16, steps.length + 0.16], [i ? top - rise : -1, top],
+        [v, v + going + (i === count - 1 ? 0.25 : 0)], face, tread);
+      for (let u = 1 + i % 2; u < steps.length; u += 2.4)
+        addRect(steps, [u, u + 0.025], [top - rise, top], v - 0.005, 0x605c51);
+    }
+    for (const u of [0, steps.length])
+      addBlock(steps, [u - 0.2, u + 0.2], [-1, GROUND], [0, flightDepth], 0x847967);
+  }
+
+  /** Café benches under the trees, leaving the landing of the river walkway and towpath open. */
+  function addBridgeCafe() {
+    const front = frontBetween(bridge.at(122, 9), bridge.at(122, 24));
+    const tables = [[1.8, 8.2], [5, 9], [8.5, 8], [12, 9], [10.3, 2], [13.5, 2.4]];
+    const shirts = [0x9b4834, 0x345774, 0xe4dac7, 0x426854, 0xd19349];
+    tables.forEach(([u, v], i) => {
+      addTable(front, [u, v], PAINT.beerTable);
+      if (i === 1 || i === 3) addParasol(front, [u, v], [0x76362d, 0x913e32]);
+      for (const side of [-1, 1]) {
+        if (side === 1 && i === 4) continue;
+        const seat = v + side * 0.73;
+        const x = u + (i % 2 ? 0.46 : -0.4) * side;
+        const shirt = shirts[(i + 1 + side) % shirts.length];
+        addBlock(front, [x - 0.2, x + 0.2], [0.46, 1.04], [seat - 0.14, seat + 0.14], shirt);
+        addBlock(front, [x - 0.12, x + 0.12], [1.04, 1.31], [seat - 0.12, seat + 0.12],
+          i % 3 ? 0xc79069 : 0x86583e, PAINT.charcoal);
+        for (const leg of [x - 0.1, x + 0.1]) {
+          const knee = seat - 0.3 * side;
+          addBlock(front, [leg - 0.07, leg + 0.07], [0.46, 0.56],
+            [Math.min(knee, seat), Math.max(knee, seat)], PAINT.charcoal);
+          const shoulder = x + (leg - x) * 2.1;
+          parts.push({
+            geometry: rodBetween(front.at(shoulder, 0.96, seat),
+              front.at(shoulder, 0.83, v + side * 0.32), 0.065, 5),
+            color: shirt,
+          });
+          addBlock(front, [leg - 0.07, leg + 0.07], [0, 0.5], [knee - 0.08, knee + 0.08], PAINT.charcoal);
+        }
+        addBlock(front, [x, x + 0.09], [0.8, 0.94], [v + side * 0.2, v + side * 0.2 + 0.09], PAINT.cream);
+      }
+    });
+    addPlanter(front, [0, 6], 10.8);
+    addPlanter(front, [8, 14], 10.8);
+    for (const u of [0.5, 14.5])
+      addBlock(front, [u - 0.3, u + 0.3], [0, 1], [6.2, 6.8], 0x304336, PAINT.iron);
+  }
+
   /** Turn the faces gathered so far into parts. */
   function takeFaces() {
     const made = [...batches].map(([color, positions]) => {
@@ -1569,13 +1676,19 @@ WeirPool.richmondBoathouses = (() => {
     addSteins();
     addGaucho();
     addGauchoTerrace();
+    addDrawDock();
+    addLandingSteps();
+    addBridgeCafe();
     addClubStages();
     addClubCraft();
     addPublicStages();
     addLampPosts();
     moorings.launches.forEach(addLaunch);
     moorings.barges.forEach(addBarge);
-    moorings.skiffs.forEach(addSkiff);
+    const paints = [0xb45233, 0x406672, 0xe0d5b9, 0x916136, 0x355271];
+    moorings.skiffs.forEach((skiff, i) =>
+      addSkiff(skiff.z < -3020 ? { ...skiff, paint: paints[i % paints.length] } : skiff),
+    );
     moorings.buoys.forEach(addBuoy);
     return [...takeFaces(), ...parts];
   }
@@ -1680,5 +1793,5 @@ WeirPool.richmondBoathouses = (() => {
     return [...takeFaces(), ...parts];
   }
 
-  return { builtIds, isInTheWay, listParts, riversideParts, build };
+  return { groundCuts, builtIds, isInTheWay, listParts, riversideParts, build };
 })();

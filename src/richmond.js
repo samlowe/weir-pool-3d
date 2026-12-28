@@ -50,7 +50,7 @@ WeirPool.reachDesigns.richmond = (() => {
   /**
    * The black iron rail along the water side of the path by the landing stage, as metres inland of the water and where it runs along z.
    */
-  const RAILING = { inland: 1.3, from: -2876, to: -3040 };
+  const RAILING = { inland: 1.3, from: -2876, to: -3030 };
   /** The canoe club's ramp from its pontoon up to the towpath, and how far to each side of its middle is kept clear. */
   const CANOE_RAMP = {
     line: [
@@ -298,11 +298,11 @@ WeirPool.reachDesigns.richmond = (() => {
       ["oak", 1012, -3008, 10, 11, olive],
       /* The great round crowns that stand together at the Surrey end of the bridge, back from the walk. */
       ...[
-        [139, 17, 19, plane],
+        [135, 17, 21, plane],
         [151, 24, 20, olive],
         [138, 31, 18, plane],
         [153, 40, 19, plane],
-        [140, 45, 17, olive],
+        [132, 45, 20, olive],
         [163, 16, 16, plane],
         [146, 32, 17, olive],
         [157, 30, 18, plane],
@@ -310,8 +310,8 @@ WeirPool.reachDesigns.richmond = (() => {
       /* The leafy end of the bridge on the Middlesex side. */
       ...[
         [-6, 15, 14, olive],
-        [8, 13, 13, plane],
-        [15, 25, 15, plane],
+        [6, 23, 16, plane],
+        [18, 26, 18, plane],
         [2, 30, 12, russet],
         [12, 43, 14, olive],
       ].map(([s, o, height, tint]) => ["ash", ...bridge.at(s, o), height, height * 0.85, tint]),
@@ -352,6 +352,10 @@ WeirPool.reachDesigns.richmond = (() => {
       [1112, -2859, 3.2],
       [1100, -2877, 3.6],
       [1088, -2893, 2.8],
+      ...[1.8, 2.4, 1.5, 2.1, 2.8, 1.6].map((height, i) => [
+        ...bridge.at(21 + 1.9 * i, 22.3 + 0.3 * (i % 2)),
+        height,
+      ]),
     ].map(([x, z, height]) => {
       const breadth = height * 1.3;
       return { species: "shrub", x, z, y: ground - 0.1, height, breadth, tint, staysGreen: true };
@@ -360,7 +364,10 @@ WeirPool.reachDesigns.richmond = (() => {
 
   /** Tell whether a plant would be in the bridge's way or in something built by the boathouses. */
   const isInTheWay = (plant) =>
-    isAtBridge(plant.x, plant.z) || Boolean(WeirPool.richmondBoathouses?.isInTheWay(plant));
+    isAtBridge(plant.x, plant.z) ||
+    isReplacedBank(plant.x, plant.z) ||
+    util.pointInPolygon(plant.x, plant.z, parking) ||
+    Boolean(WeirPool.richmondBoathouses?.isInTheWay(plant));
   /** Keep only the plants that stand clear of both. */
   const clear = (plants) => plants.filter((plant) => !isInTheWay(plant));
 
@@ -449,7 +456,7 @@ WeirPool.reachDesigns.richmond = (() => {
   /** Face the quay below the walk by the bridge with a timber waling, upright fenders and iron mooring rings. */
   function quayParts() {
     const [timber, iron] = [0x4f4436, 0x2a2c2e];
-    const line = between(-0.15, -2975, -3044);
+    const line = between(-0.15, -2975, -3030);
     return line.slice(1).flatMap((end, i) => {
       const frame = util.frameBetween(line[i], end);
       const box = (width, height, depth, y, along, color) => ({
@@ -607,13 +614,18 @@ WeirPool.reachDesigns.richmond = (() => {
     });
   }
 
+  const parking = [bridge.at(1, 9), bridge.at(14, 9), bridge.at(14, 21), bridge.at(1, 21)];
+  const cutsByBridge = WeirPool.richmondBoathouses?.groundCuts ?? [];
+  /** Skip only the bank segments faced by the draw dock and the landing steps. */
+  const isReplacedBank = (x, z) => cutsByBridge.some((outline) => util.pointInPolygon(x, z, outline));
+
   const moorings = WeirPool.richmondMoorings;
 
   return {
     seed: 1777,
     pieceAt: (x, z) => (z > -2800 ? 0 : z > -3000 ? 1 : 2),
     isWalledAt,
-    isWallBuiltAt: () => false,
+    isWallBuiltAt: isReplacedBank,
     isIslandWalledAt: () => false,
     isIslandWallBuiltAt: () => false,
     fitIsland: (outline) => outline,
@@ -622,8 +634,9 @@ WeirPool.reachDesigns.richmond = (() => {
     fitLake: (outline) => outline,
     isStubWalledAt: isWalledAt,
     isBuiltUp: () => true,
-    groundCuts: [],
+    groundCuts: cutsByBridge,
     keepClear: [
+      ...cutsByBridge,
       towpathStrip,
       ...tennisCourts,
       ...bridgeGround,
