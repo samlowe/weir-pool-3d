@@ -33,6 +33,13 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     [575, -3398],
     [540, -3402],
   ];
+  /** The open ground between Cholmondeley Walk and Asgill House, which leaves the house in view from the river. */
+  const asgillOutlook = [
+    [520, -3362],
+    [584, -3362],
+    [586, -3332],
+    [530, -3354],
+  ];
   const gazeboGarden = [
     [730, -3306],
     [742, -3290],
@@ -1099,7 +1106,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     isStubWalledAt: () => false,
     isBuiltUp: (x, z) => z < 0.6 * x - 3660,
     groundCuts: [],
-    keepClear: [clear, asgillGarden, gazeboGarden, ...decks],
+    keepClear: [clear, asgillGarden, asgillOutlook, gazeboGarden, ...decks],
     isInTheWay: ({ x, z }) =>
       util.distanceToPolyline(x, z, towpath) < 9 ||
       util.distanceToPolyline(x, z, walk) < 8 ||

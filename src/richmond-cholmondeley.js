@@ -26,6 +26,8 @@ WeirPool.richmondCholmondeley = (() => {
   ];
   /** The stretch of x over which the Surrey bank is planted rather than walled. */
   const BANK = { from: 485, to: 745 };
+  /** Where the steps go down to the water below Asgill House. */
+  const STEPS = [525, -3344.7];
   /** Which way is downstream along the river front of the house and the gazebo, seen from the water. */
   const DOWNSTREAM = [0.877, 0.481];
   const STONE = 0xc7b48d;
@@ -259,39 +261,105 @@ WeirPool.richmondCholmondeley = (() => {
       kit.addBar(wall, [along, along + 0.28], [foot, top + 0.18], [-0.24, 0.24], 0x35302a);
   }
 
+  /** Build the stone steps from the walk down the bank into the water, between low cheeks. */
+  function waterSteps(kit) {
+    const { surfaces } = kit;
+    const frame = kit.createFrame(STEPS, [0.857, 0.517]);
+    const [count, going, foot] = [9, 0.42, -ground - 1];
+    for (let i = 0; i < count; i++) {
+      const v = -3.4 + i * going;
+      const top = -2.45 + (i * 2.53) / (count - 1);
+      kit.addMass(frame, [-1.4, 1.4, v, v + going], [foot, top], surfaces.plain, 0xaaa18c);
+      for (const u of [-1.7, 1.4])
+        kit.addMass(frame, [u, u + 0.3, v, v + going], [foot, top + 0.3], surfaces.plain, 0x7d7565);
+    }
+  }
+
   /** Add all that is built to the riverside's material batches. */
   function build(kit) {
     asgillHouse(kit);
     gazebo(kit);
     gardenWalls(kit);
     campShedding(kit);
+    waterSteps(kit);
   }
 
-  /** List the trees about the house, the weeds and loosestrife along the water, and the mapped hedges. */
-  function listPlants() {
+  /** Plant the three clipped conical trees between the walk and the garden wall, each of ever smaller bushes. */
+  function conicalTrees(grow) {
+    return [
+      [564, -3347],
+      [573, -3343.5],
+      [582, -3340],
+    ].flatMap(([x, z]) =>
+      [
+        [0, 3.4, 4.6],
+        [1.7, 3, 3.4],
+        [3.5, 2.6, 2.2],
+        [5, 2, 1.1],
+      ].map(([lift, height, breadth]) =>
+        grow(["shrub", x, z, height, breadth, ground - 0.2 + lift, [0.3, 0.4, 0.24]]),
+      ),
+    );
+  }
+
+  /** Grow the weeds along the water, rough and tall, going russet in places and with loosestrife among them. */
+  function bankPlants(grow, random) {
     const { besideLine } = WeirPool.moorings;
+    const plants = [];
+    for (let along = 1; along < 270; along += 0.75) {
+      const { x, z } = besideLine(edge, along, 0.3 + random() * 2.2, 0.2);
+      if (Math.hypot(x - STEPS[0], z - STEPS[1]) < 3.4) continue;
+      const pick = random();
+      const isShrub = pick < 0.55 || random() < 0.4;
+      let tint;
+      if (pick < 0.18) tint = [0.87, 0.24, 0.36];
+      else if (pick < 0.46) tint = [0.06, 0.38, 0.27];
+      const height = 0.8 + random() * 1.1;
+      plants.push(grow([isShrub ? "shrub" : "reeds", x, z, height, 1.5, ground - 0.9, tint]));
+    }
+    return plants;
+  }
+
+  /** Close the view behind the gardens with a belt of big trees, clear of the gazebo and the mapped houses. */
+  function treeBelt(grow, random) {
+    const { besideLine } = WeirPool.moorings;
+    const houses = data.buildings.map(({ points }) => util.toPoints(points));
+    const isClear = (x, z) =>
+      Math.hypot(x - 738, z + 3298) > 22 &&
+      houses.every(
+        (house) =>
+          !util.pointInPolygon(x, z, house) &&
+          util.distanceToPolyline(x, z, [...house, house[0]]) > 8,
+      );
+    const plants = [];
+    for (let along = 85; along < 265; along += 5.5) {
+      const { x, z } = besideLine(edge, along, -(42 + random() * 30), 0.2);
+      if (!isClear(x, z)) continue;
+      const species = random() < 0.5 ? "oak" : "ash";
+      const height = 11 + random() * 7;
+      plants.push(grow([species, x, z, height, height * 0.85, ground - 0.1]));
+    }
+    return plants;
+  }
+
+  /** List the trees about the house and behind it, those on the bank, and the mapped hedges. */
+  function listPlants() {
     const random = util.seededRandom(1757);
     const { grow } = WeirPool.eelPieGreenery;
     const plants = [
       ["oak", 527, -3389, 19, 17],
       ["shrub", 533, -3384, 6, 6],
-      ["ash", 567, -3364, 9, 4, [0.31, 0.34, 0.15]],
-      ["ash", 567, -3371, 8, 4, [0.31, 0.34, 0.17]],
-      ["oak", 576, -3387, 16, 13, [0.02, 0.34, 0.2]],
+      ["oak", 576, -3387, 20, 18, [0.02, 0.34, 0.18]],
       ["ash", 529, -3394, 13, 5, [0.31, 0.34, 0.15]],
       ["oak", 520, -3400, 14, 13],
       ["ash", 508, -3389, 12, 10],
+      ["willow", 630, -3292, 9, 12],
+      ["shrub", 625, -3293, 4.5, 7],
+      ["shrub", 635, -3290, 4, 6],
     ].map(([species, x, z, height, breadth, tint]) =>
-      grow([species, x, z, height, breadth, ground - 0.1, tint]),
+      grow([species, x, z, height, breadth, ground - (z < -3360 ? 0.1 : 0.7), tint]),
     );
-    const length = 270;
-    for (let along = 1; along < length; along += 0.9) {
-      const { x, z } = besideLine(edge, along, 0.3 + random() * 2.2, 0.2);
-      const isFlowering = random() < 0.4;
-      const species = isFlowering || random() < 0.5 ? "shrub" : "reeds";
-      const tint = isFlowering ? [0.87, 0.28, 0.4] : undefined;
-      plants.push(grow([species, x, z, 0.7 + random() * 0.7, 1.4, ground - 0.9, tint]));
-    }
+    plants.push(...conicalTrees(grow), ...bankPlants(grow, random), ...treeBelt(grow, random));
     for (const { kind, points } of data.barriers) {
       if (kind !== "hedge") continue;
       const line = util.toPoints(points);
