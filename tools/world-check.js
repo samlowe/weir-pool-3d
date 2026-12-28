@@ -80,7 +80,7 @@ window.worldCheck = (() => {
       document.head.append(script);
     });
 
-  /** Load the scripts that index.html lists, in order, apart from those that start the game or count visits. */
+  /** Load the scripts that index.html lists, plus all lazy-loaded reach scripts and bakes for a full-river check. */
   async function loadGame() {
     if (!location.protocol.startsWith("http"))
       throw new Error("This page must be served over http, not opened as a file.");
@@ -89,8 +89,26 @@ window.worldCheck = (() => {
       ...new DOMParser().parseFromString(page, "text/html").querySelectorAll("script[src]"),
     ].map((script) => script.getAttribute("src"));
     const isLocal = (source) => !/^(\w+:)?\/\//.test(source);
+    const loaded = new Set();
+    const loadOnce = async (source) => {
+      if (loaded.has(source)) return;
+      loaded.add(source);
+      await loadScript(source);
+    };
     for (const source of sources)
-      if (isLocal(source) && !NOT_NEEDED.includes(source)) await loadScript(source);
+      if (isLocal(source) && !NOT_NEEDED.includes(source)) await loadOnce(source);
+    if (WeirPool.bakedFields) WeirPool.bakedFields.keepRaw = true;
+    for (const source of WeirPool.SHARED_SCENERY_SCRIPTS ?? []) await loadOnce(source);
+    for (const entry of Object.values(WeirPool.REACH_MANIFEST ?? {})) {
+      if (entry.bakedField) await loadOnce(entry.bakedField);
+      for (const source of [...entry.deps, ...entry.scripts, ...(entry.mainThreadActors ?? [])])
+        await loadOnce(source);
+    }
+    for (const { id } of WeirPool.reaches.all()) {
+      WeirPool.world.ensureReach?.(id);
+      WeirPool.util.finishSteps(WeirPool.riverFlow.ensureReach?.(id) ?? (function* () {})());
+      WeirPool.world.setReachSimulated?.(id, true);
+    }
   }
 
   const loading = loadGame();

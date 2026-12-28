@@ -343,12 +343,18 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
 
   /* ---------- Flocks ---------- */
 
-  /** Create a flock with its members scattered round its starting place. */
+  /** Create a flock with its members scattered round its starting place, deferring exact settling for unloaded reaches. */
   function createFlock({ kind, x, z, counts: [first, second] }) {
     const nature = BIRDS[kind];
+    const reachId = reaches.at(x, z)?.id ?? "weir";
+    const isSettled = world.isReachReady(reachId);
+    const anchor = isSettled ? settle(x, z, 2.6) : { x, z };
     const flock = {
       kind,
-      anchor: settle(x, z, 2.6),
+      reachId,
+      origin: { x, z },
+      isSettled,
+      anchor,
       movesOnAt: between(20, 70),
       fliesAgainAt: 0,
       members: [],
@@ -357,11 +363,9 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
       const isSecond = i >= first;
       const isCygnet = kind === "swan" && isSecond;
       const angle = (i / (first + second)) * Math.PI * 2 + random();
-      const spot = settle(
-        flock.anchor.x + Math.sin(angle) * nature.flockSpread * 0.55,
-        flock.anchor.z + Math.cos(angle) * nature.flockSpread * 0.55,
-        nature.bankRoom + 0.2,
-      );
+      const rawX = flock.anchor.x + Math.sin(angle) * nature.flockSpread * 0.55;
+      const rawZ = flock.anchor.z + Math.cos(angle) * nature.flockSpread * 0.55;
+      const spot = isSettled ? settle(rawX, rawZ, nature.bankRoom + 0.2) : { x: rawX, z: rawZ };
       const size = isCygnet ? between(0.8, 0.86) : between(0.95, 1.05);
       flock.members.push({
         flock,
@@ -1158,8 +1162,22 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
       if (seal.phase !== "away") dismissSeal(time);
     }
     if (dt > 0) {
-      flocks.forEach(moveFlockOn);
-      birds.forEach(updateBird);
+      for (const flock of flocks) {
+        if (!world.isReachReady(flock.reachId)) continue;
+        if (!flock.isSettled) {
+          flock.anchor = settle(flock.origin.x, flock.origin.z, 2.6);
+          for (const bird of flock.members) {
+            const spot = settle(bird.x, bird.z, bird.nature.bankRoom + 0.2);
+            bird.x = spot.x;
+            bird.z = spot.z;
+          }
+          flock.isSettled = true;
+        }
+        moveFlockOn(flock);
+      }
+      for (const bird of birds) {
+        if (world.isReachReady(bird.flock.reachId)) updateBird(bird);
+      }
       keepApart();
       updateSeal();
     }

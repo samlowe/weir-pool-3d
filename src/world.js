@@ -1212,14 +1212,134 @@ WeirPool.world = (() => {
     })),
   ];
 
-  const clearanceField = WeirPool.clearanceField.create(listMeasuredReaches());
-  /** Rough clearance for places without a tile. With only the weir's reach there are none short of its downstream edge. */
-  const clearanceInland = lowerReaches.length
-    ? measureCoarsely(
-        [bounds, ...lowerReaches.map((reach) => reach.bounds), beyondArea],
+  const measuredReaches = listMeasuredReaches();
+  const coarseAreas = [bounds, ...lowerReaches.map((reach) => reach.bounds), beyondArea];
+
+  /** Check whether a pre-baked coarse grid matches the live coarse drawing fingerprint. */
+  function createCoarseClearance() {
+    if (!lowerReaches.length) return null;
+    const coarseArea = WeirPool.clearanceField.coarseAreaOf(coarseAreas);
+    const bakedFields = WeirPool.bakedFields;
+    const manifest = WeirPool.BAKED_MANIFEST;
+    const baked = WeirPool.BAKED_FIELDS?.coarse;
+    if (
+      bakedFields &&
+      manifest &&
+      baked &&
+      baked.format === bakedFields.FORMAT &&
+      baked.bakeId === manifest.bakeId
+    ) {
+      const liveFp = bakedFields.fingerprintDrawing(
+        coarseArea,
+        1 / WeirPool.clearanceField.COARSE_CELL,
         drawAllWater,
-      )
-    : null;
+        null,
+        { kind: "coarse" },
+      );
+      if (baked.fingerprint === liveFp && manifest.coarseFingerprint === liveFp) {
+        const values = bakedFields.decodeClearance(
+          baked.data,
+          coarseArea.columns,
+          coarseArea.rows,
+          WeirPool.clearanceField.COARSE_CELL,
+        );
+        bakedFields.recordSource("coarse", "clearance", "baked");
+        return WeirPool.clearanceField.measureCoarsely(coarseAreas, drawAllWater, values);
+      }
+    }
+    const reader = measureCoarsely(coarseAreas, drawAllWater);
+    bakedFields?.recordSource("coarse", "clearance", baked ? "worked out (stale)" : "worked out");
+    return reader;
+  }
+
+  /** Pre-validate weir's clearance fingerprint before clearanceField.create runs so boot uses baked weir immediately. */
+  if (WeirPool.bakedFields) {
+    const weirDesc = measuredReaches[0];
+    WeirPool.bakedFields.scanManifest([weirDesc], () => ({}));
+  }
+  const clearanceField = WeirPool.clearanceField.create(measuredReaches, { eagerIds: ["weir"] });
+  /** Rough clearance for places without a tile. With only the weir's reach there are none short of its downstream edge. */
+  const clearanceInland = createCoarseClearance();
+  const asLastCache = new Map();
+  /** Reaches whose clearance, current, GPU fieldTiles, and tidal water surface are all ready for simulation. */
+  const simulatedReaches = new Set(["weir"]);
+
+  /** Build bidirectional per-cut soft barrier descriptors so dynamics holds the boat out of any unready reach in either direction. */
+  const cutBarriers = lowerReaches.flatMap((reach, index) => {
+    const cut = reach.map.cuts.find(({ direction }) => direction === "upstream");
+    const desc = describeLimit(cut.points);
+    const midX = (cut.points[0][0] + cut.points[1][0]) / 2;
+    const midZ = (cut.points[0][1] + cut.points[1][1]) / 2;
+    const centerX = (reach.bounds.minX + reach.bounds.maxX) / 2;
+    const centerZ = (reach.bounds.minZ + reach.bounds.maxZ) / 2;
+    const dot = (centerX - midX) * desc.upstream.x + (centerZ - midZ) * desc.upstream.z;
+    const awayUpstream = dot > 0 ? { x: -desc.upstream.x, z: -desc.upstream.z } : desc.upstream;
+    const awayDownstream = { x: -awayUpstream.x, z: -awayUpstream.z };
+    const upstreamId = index === 0 ? "weir" : lowerReaches[index - 1].id;
+    return [
+      {
+        id: reach.id,
+        start: desc.start,
+        length: desc.length,
+        along: desc.along,
+        away: awayUpstream,
+      },
+      {
+        id: upstreamId,
+        start: desc.start,
+        length: desc.length,
+        along: desc.along,
+        away: awayDownstream,
+      },
+    ];
+  });
+
+  /**
+   * Measure distance to the upstream cut of any unready lower reach so the boat cannot enter water without clearance/current.
+   * @param {number} x Map X.
+   * @param {number} z Map Z.
+   * @returns {{distance: number, away: {x: number, z: number}|null}} Distance short of the nearest unready cut, or Infinity.
+   */
+  function barrierAt(x, z) {
+    let bestDistance = Infinity;
+    let bestAway = null;
+    for (const barrier of cutBarriers) {
+      if (simulatedReaches.has(barrier.id)) continue;
+      const dx = x - barrier.start.x;
+      const dz = z - barrier.start.z;
+      const room = dx * barrier.away.x + dz * barrier.away.z;
+      if (Math.abs(room) > LIMIT_COUNTS_WITHIN) continue;
+      const across = dx * barrier.along.x + dz * barrier.along.z;
+      const beside = Math.max(-across, across - barrier.length, 0);
+      if (Math.hypot(room, beside) > LIMIT_COUNTS_WITHIN) continue;
+      const buffered = room - 8;
+      if (buffered < bestDistance) {
+        bestDistance = buffered;
+        bestAway = barrier.away;
+      }
+    }
+    return { distance: bestDistance, away: bestAway };
+  }
+
+  /** Ensure a reach's clearance tiles are loaded (decoding baked tiles if valid, otherwise measuring at runtime). */
+  const ensureReach = (id) => clearanceField.ensure(id);
+
+  /** Release a lower reach's clearance tiles, simulation readiness, and cached as-last planting clearance on eviction. */
+  function releaseReach(id) {
+    if (id !== "weir") simulatedReaches.delete(id);
+    clearanceField.release(id);
+    asLastCache.delete(id);
+  }
+
+  /** Mark whether a reach's full simulation state (clearance, current, GPU fieldTiles, tidal surface) is ready. */
+  function setReachSimulated(id, isReady) {
+    if (id === "weir") return;
+    if (isReady) simulatedReaches.add(id);
+    else simulatedReaches.delete(id);
+  }
+
+  /** Tell whether a reach's full simulation state (clearance, current, and GPU water field) is currently ready. */
+  const isReachReady = (id) => simulatedReaches.has(id);
 
   /** Convert degrees of latitude and longitude to a map position. */
   function fromLatLon(lat, lon) {
@@ -1307,29 +1427,76 @@ WeirPool.world = (() => {
       : clearanceBeyond(x, z);
   }
 
+  /** Describe the as-if-last clearance area and callbacks for a reach (null for the last reach). */
+  function describeAsLast(id) {
+    const place = lowerReaches.findIndex((each) => each.id === id);
+    const [reach, next] = lowerReaches.slice(place);
+    if (!next) return null;
+    const shownReaches = lowerReaches.slice(0, place + 1);
+    const nearNext = tiles.overlapOf(reach.bounds, tiles.grow(next.bounds, tiles.SIZE));
+    return {
+      id,
+      area: tiles.grow(nearNext, APRON),
+      answersFor: nearNext,
+      tiles: tiles.covering(nearNext),
+      drawWater: (sheet) => drawWaterAsIf(shownReaches, sheet),
+      drawObstacles: (sheet) => drawAllObstacles(sheet, shownReaches),
+    };
+  }
+
   /**
    * Find the clearance about a reach as it would be were the reach the last one. Where plants grow goes by this, so that those of a
-   * reach stay as they are when another is added past it. It is only worked out near the next reach, as the rest is the same.
+   * reach stay as they are when another is added past it. Uses pre-baked tiles when valid.
    * @param {string} id The reach's name.
    * @returns {(x: number, z: number) => number} As clearance, for positions in the reach.
    */
   function clearanceAsLast(id) {
-    const place = lowerReaches.findIndex((each) => each.id === id);
-    const [reach, next] = lowerReaches.slice(place);
-    if (!next) return clearance;
-    const shownReaches = lowerReaches.slice(0, place + 1);
-    const nearNext = tiles.overlapOf(reach.bounds, tiles.grow(next.bounds, tiles.SIZE));
-    const { at } = WeirPool.clearanceField.create([
-      {
-        id,
-        area: tiles.grow(nearNext, APRON),
-        answersFor: nearNext,
-        tiles: tiles.covering(nearNext),
-        drawWater: (sheet) => drawWaterAsIf(shownReaches, sheet),
-        drawObstacles: (sheet) => drawAllObstacles(sheet, shownReaches),
-      },
-    ]);
-    return (x, z) => at(x, z) ?? clearance(x, z);
+    if (asLastCache.has(id)) return asLastCache.get(id);
+    const desc = describeAsLast(id);
+    if (!desc) return clearance;
+    const bakedFields = WeirPool.bakedFields;
+    const manifest = WeirPool.BAKED_MANIFEST;
+    const baked = WeirPool.BAKED_FIELDS?.[id];
+    let field = null;
+    if (
+      bakedFields &&
+      manifest &&
+      baked &&
+      baked.asLast &&
+      baked.format === bakedFields.FORMAT &&
+      baked.bakeId === manifest.bakeId
+    ) {
+      const liveFp = bakedFields.fingerprintDrawing(
+        desc.area,
+        1,
+        desc.drawWater,
+        desc.drawObstacles,
+        {
+          id,
+          kind: "asLast",
+          answersFor: desc.answersFor,
+          tiles: desc.tiles,
+        },
+      );
+      if (baked.fingerprints?.asLast === liveFp && manifest.reaches?.[id]?.asLast === liveFp) {
+        const span = tiles.SIZE + 2;
+        const { columns, rows, minX, minZ, tiles: encoded } = baked.asLast;
+        field = WeirPool.createTiledField(1);
+        field.addTiles(
+          id,
+          { area: desc.answersFor, columns, rows, minX, minZ },
+          encoded.map(([col, row, text]) => [
+            col,
+            row,
+            bakedFields.decodeClearance(text, span, span, 1),
+          ]),
+        );
+      }
+    }
+    const at = field ? field.read : WeirPool.clearanceField.create([desc]).at;
+    const reader = (x, z) => at(x, z) ?? clearance(x, z);
+    asLastCache.set(id, reader);
+    return reader;
   }
 
   /** Unit direction in which open water clearance increases fastest. */
@@ -1441,6 +1608,19 @@ WeirPool.world = (() => {
     mooredBoats,
     takeRaster: clearanceField.takeRaster,
     clearanceTileAt: clearanceField.tileAt,
+    ensureReach,
+    releaseReach,
+    setReachSimulated,
+    isReachReady,
+    barrierAt,
+    bakingInfo: {
+      measuredReaches,
+      coarseAreas,
+      drawAllWater,
+      describeAsLast,
+      exportClearance: clearanceField.exportPart,
+      testReachObstacles: TEST_REACH_OBSTACLES,
+    },
     turbulenceField,
     createWaterMask,
     slipwayPosition,

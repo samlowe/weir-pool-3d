@@ -143,8 +143,8 @@ WeirPool.createRiverRoutes = () => {
   /** Where the ferry crosses, if the river goes on that far. */
   const ferryLandings = reaches.find("ham-house")?.map && WeirPool.FERRY_LANDINGS;
 
+  const BANK_SMOOTH_MARGIN = 40;
   const centre = createCentreLine();
-  let potteringBanks = null;
   /** Metres downstream at which visits' routes start and end. */
   const downstreamEnd = reaches.all().some(({ map }) => map)
     ? centre.length - 1
@@ -295,9 +295,22 @@ WeirPool.createRiverRoutes = () => {
       return total / (span * 2 + 1);
     });
 
-  /** Distance from mid-channel to each bank at every metre of the reach, smoothed, for craft that hug it. */
-  function measureBanks(side) {
-    const reaches = centre.map(({ x, z, normalX, normalZ }) => {
+  /** Find the furthest metre along centre within the contiguous prefix of ready reaches (never probing unloaded reaches). */
+  function readyDownstreamEnd() {
+    let last = 0;
+    for (let i = 0; i <= downstreamEnd; i++) {
+      const reach = reaches.at(centre[i].x, centre[i].z);
+      if (reach && !world.isReachReady(reach.id)) break;
+      last = i;
+    }
+    return last;
+  }
+
+  /** Distance from mid-channel to each bank along [from, to] (with smoothing margin), independent of upstream reaches. */
+  function measureBanksRange(side, from, to) {
+    const lo = clamp(Math.floor(from) - BANK_SMOOTH_MARGIN, 0, downstreamEnd);
+    const hi = clamp(Math.ceil(to) + BANK_SMOOTH_MARGIN, lo, downstreamEnd);
+    const probed = centre.slice(lo, hi + 1).map(({ x, z, normalX, normalZ }) => {
       let reach = 0;
       while (
         reach < 60 &&
@@ -309,7 +322,25 @@ WeirPool.createRiverRoutes = () => {
         reach += BANK_PROBE_STEP;
       return reach;
     });
-    return windowedMean(windowedMinimum(reaches, 22, false), 18);
+    const smoothed = windowedMean(windowedMinimum(probed, 22, false), 18);
+    return (s) => smoothed[clamp(Math.round(s) - lo, 0, smoothed.length - 1)];
+  }
+
+  /** Distance from mid-channel to each bank at every metre up to end, smoothed, for craft that hug it. */
+  function measureBanks(side, end = readyDownstreamEnd()) {
+    const probed = centre.slice(0, end + 1).map(({ x, z, normalX, normalZ }) => {
+      let reach = 0;
+      while (
+        reach < 60 &&
+        openWater(
+          x + normalX * side * (reach + BANK_PROBE_STEP),
+          z + normalZ * side * (reach + BANK_PROBE_STEP),
+        ) >= BANK_MARGIN
+      )
+        reach += BANK_PROBE_STEP;
+      return reach;
+    });
+    return windowedMean(windowedMinimum(probed, 22, false), 18);
   }
 
   /** List [s, n] points along a lane between two distances downstream, in either direction. */
@@ -459,13 +490,13 @@ WeirPool.createRiverRoutes = () => {
 
   /** Lay out a paddle up one bank and back along it: side is 1 for the right bank looking downstream, -1 for the left. */
   function paddling(side, kind) {
-    const banks = measureBanks(side);
+    const bottom = readyDownstreamEnd();
+    const banks = measureBanks(side, bottom);
     const insetOffset = (inset) => (s) =>
       side * (banks[clamp(Math.round(s), 0, banks.length - 1)] - inset);
     const upOffset = insetOffset(side < 0 ? PADDLING.nearInset : PADDLING.farInset);
     const downOffset = insetOffset(side < 0 ? PADDLING.farInset : PADDLING.nearInset);
     const top = distanceDownstream(PADDLING.upstreamZ);
-    const bottom = downstreamEnd;
     return createRoute(
       [
         ...lane(bottom, top, upOffset),
@@ -481,7 +512,7 @@ WeirPool.createRiverRoutes = () => {
   function turning(kind) {
     const { z, radius, lane: offset, swing } = BELLE_TURN;
     const top = distanceDownstream(z);
-    const bottom = downstreamEnd;
+    const bottom = readyDownstreamEnd();
     const widen = (side) => (s) => side * lerp(radius, offset, smoothstep(top, top + swing, s));
     return createRoute(
       [
@@ -544,7 +575,7 @@ WeirPool.createRiverRoutes = () => {
     const lined = onAxis(-lineUp);
     const handle = Math.hypot(lined[0] - laneStart[0], lined[1] - laneStart[1]) / 3;
     const approach = [
-      ...lane(downstreamEnd, join + 1, (s) => n * laneShare(s)).map(toMap),
+      ...lane(readyDownstreamEnd(), join + 1, (s) => n * laneShare(s)).map(toMap),
       ...curvePoints(
         laneStart,
         [
@@ -649,15 +680,9 @@ WeirPool.createRiverRoutes = () => {
   function pottering({ berth, down, up }, kind) {
     if (!ferryLandings) return null;
     const { slip, backing, spread, lanes, pastSlip, straight, creep } = POTTERING;
-    const banks = (potteringBanks ??= measureBanks(1));
     const start = centre.findIndex(({ x, z }) => z < -1500 && x >= 0);
     const distanceTo = (x) => start + centre.slice(start).findIndex((point) => point.x >= x);
     const slipAt = distanceTo(slip[0]);
-    const near = (s) =>
-      smoothstep(slipAt - pastSlip.after, slipAt - pastSlip.before, s) *
-      (1 - smoothstep(slipAt + pastSlip.before, slipAt + pastSlip.after, s));
-    const offset = (inset) => (s) => banks[Math.round(s)] - inset - near(s) * pastSlip.further;
-    const [downOffset, upOffset] = [offset(lanes.down), offset(lanes.up)];
     const [bottom, top] = [distanceTo(down), distanceTo(up)];
     const from = [slip[0], slip[1] - berth];
     const back = backing.least + (backing.outermost - berth) * backing.more;
@@ -665,6 +690,16 @@ WeirPool.createRiverRoutes = () => {
     const swing = [0, 0.35, 0.7, 1].map((share) => [from[0] - back * share, from[1]]);
     const lead = distanceTo(away[0]) + spread.leaving;
     const home = distanceTo(from[0]) - spread.joining;
+    const bankAt = measureBanksRange(
+      1,
+      Math.min(lead, top, bottom, home),
+      Math.max(lead, top, bottom, home),
+    );
+    const near = (s) =>
+      smoothstep(slipAt - pastSlip.after, slipAt - pastSlip.before, s) *
+      (1 - smoothstep(slipAt + pastSlip.before, slipAt + pastSlip.after, s));
+    const offset = (inset) => (s) => bankAt(s) - inset - near(s) * pastSlip.further;
+    const [downOffset, upOffset] = [offset(lanes.down), offset(lanes.up)];
     const asternLine = sampleLine(swing).map(({ x, z }) => [x, z]);
     const laps = [
       ...lane(lead, bottom, downOffset),

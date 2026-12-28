@@ -89,6 +89,7 @@ WeirPool.reaches = (() => {
 WeirPool.defineReach({
   id: "weir",
   bounds: { minX: -760, maxX: 420, minZ: -860, maxZ: 420 },
+  cutWalled: { downstream: [true, false] },
   /* Short of the way into the Thames Young Mariners' lake. */
   limit: [
     [-760, -820],
@@ -99,6 +100,8 @@ WeirPool.defineReach({
 
 WeirPool.defineReach({
   id: "radnor",
+  seed: 1717,
+  cutWalled: { upstream: [true, false], downstream: [true, false] },
   limit: [
     [-682, -1492],
     [-615, -1420],
@@ -162,6 +165,8 @@ WeirPool.EEL_PIE_BRIDGE_PIERS = [
 
 WeirPool.defineReach({
   id: "eel-pie",
+  seed: 1924,
+  cutWalled: { upstream: [true, false], downstream: [true, false] },
   limit: [
     [30, -1850],
     [30, -1720],
@@ -267,6 +272,8 @@ WeirPool.HAM_HOUSE_SLIP = {
 
 WeirPool.defineReach({
   id: "ham-house",
+  seed: 1610,
+  cutWalled: { upstream: [true, false], downstream: [false, false] },
   limit: [
     [670, -2030],
     [670, -1890],
@@ -326,6 +333,8 @@ WeirPool.defineReach({
 
 WeirPool.defineReach({
   id: "petersham",
+  seed: 1728,
+  cutWalled: { upstream: [false, false], downstream: [false, false] },
   /* Beyond River Lane and Glover's Island, but short of the edge of the mapped reach. */
   limit: [
     [1010, -2290],
@@ -399,6 +408,8 @@ WeirPool.RICHMOND_BRIDGE = {
 
 WeirPool.defineReach({
   id: "richmond",
+  seed: 1777,
+  cutWalled: { upstream: [false, false], downstream: [false, true] },
   /* About 25 m upstream of Richmond Bridge. */
   limit: [
     [875.9, -2989.9],
@@ -448,6 +459,24 @@ WeirPool.defineReach({
 
 WeirPool.defineReach({
   id: "richmond-riverside",
+  seed: 1812,
+  cutWalled: { upstream: [false, true], downstream: [false, false] },
+  seamCoverLines: [
+    {
+      points: [
+        [922, -3092],
+        [886, -3131],
+        [840, -3180],
+        [806, -3199],
+        [792, -3204],
+        [733, -3241],
+        [658, -3278],
+      ],
+      color: "#b8ae9a",
+      width: 17,
+      ends: "butt",
+    },
+  ],
   /* The lifeboat may approach the footbridge but stays upstream of its piers. */
   limit: [-70, 70].map((s) => WeirPool.richmondCrossings.lock.point(s, 10)),
   /* Pick up the previous reach's run through the arch, then keep to the town side of the islands. */

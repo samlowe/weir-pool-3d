@@ -1842,8 +1842,15 @@ WeirPool.richmondBoathouses = (() => {
   /** Build what has a material of its own: the painted signs, the paddlers and the textured buildings upstream. */
   const build = () => [
     ...buildSigns(),
-    WeirPool.richmondCanoeClub.build({ deck: TIDAL + CLUB_DECK, frontBetween }),
+    ...(globalThis.IS_REACH_WORKER
+      ? []
+      : [WeirPool.richmondCanoeClub.build({ deck: TIDAL + CLUB_DECK, frontBetween })]),
     WeirPool.richmondWaterfront.build(ROW_LINE),
+  ];
+
+  /** Build the animated canoe club paddlers on the main thread after Worker hydration. */
+  const buildAnimatedActors = () => [
+    WeirPool.richmondCanoeClub.build({ deck: TIDAL + CLUB_DECK, frontBetween }),
   ];
 
   /** Gather the hire boats and buoys below the bridge separately for the next reach. */
@@ -1855,5 +1862,13 @@ WeirPool.richmondBoathouses = (() => {
     return [...takeFaces(), ...parts];
   }
 
-  return { groundCuts, builtIds, isInTheWay, listParts, riversideParts, build };
+  return {
+    groundCuts,
+    builtIds,
+    isInTheWay,
+    listParts,
+    riversideParts,
+    build,
+    buildAnimatedActors,
+  };
 })();

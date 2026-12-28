@@ -27,23 +27,27 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
     [...upstreamWaters, world.downstreamWater, formerBeyond].some((polygon) =>
       pointInPolygon(x, z, polygon),
     );
-  const lowerReaches = WeirPool.reaches
-    .all()
-    .filter(({ id, map }) => map && WeirPool.reachDesigns[id])
-    .map((reach) => WeirPool.createReachScenery(reach, isWater));
+  const lowerReaches = WeirPool.reaches.all().filter(({ map }) => map);
   const hasLowerReaches = lowerReaches.length > 0;
-  const lastReach = lowerReaches[lowerReaches.length - 1];
+  const firstLower = lowerReaches[0] ?? null;
+  const lastReach = lowerReaches[lowerReaches.length - 1] ?? null;
   /** The river past the last reach, which is only seen from afar. */
   const stub = lastReach
-    ? { ...lastReach.map.stub, isWalledAt: lastReach.design.isStubWalledAt }
+    ? {
+        ...lastReach.map.stub,
+        isWalledAt: () => false,
+      }
     : { water: world.beyondWater, islands: [] };
   const waters = [
     ...upstreamWaters,
     world.downstreamWater,
-    ...lowerReaches.flatMap(({ map, lakes }) => [map.water, ...lakes]),
+    ...(firstLower ? [firstLower.map.water, ...firstLower.map.lakes] : []),
+  ];
+  const stubWaters = [
+    ...(lastReach ? [lastReach.map.water, ...lastReach.map.lakes] : [world.downstreamWater]),
     stub.water,
   ];
-  const islands = [...lowerReaches.flatMap(({ map }) => map.islands), ...stub.islands];
+  const stubIslands = [...(lastReach?.map.islands ?? []), ...stub.islands];
   const [weirEndX, weirEndZ] = world.weir[world.weir.length - 1];
   const townStart = world.tidalWater.findIndex(
     ([x, z]) => Math.hypot(x - weirEndX, z - weirEndZ) < 0.5,
@@ -61,11 +65,19 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
   ];
   const stationYard = extendLine([world.SLIPWAY.top, world.SLIPWAY.bottom], 13).slice(0, 2);
 
-  /** Tell whether a point is in any water. */
-  function isWater(x, z) {
+  /** Tell whether a point is in water near the weir-radnor boundary. */
+  function isWeirWater(x, z) {
     return (
       waters.some((polygon) => pointInPolygon(x, z, polygon)) &&
-      !islands.some((island) => pointInPolygon(x, z, island))
+      !(firstLower?.map.islands ?? []).some((island) => pointInPolygon(x, z, island))
+    );
+  }
+
+  /** Tell whether a point is in water near the last reach and its stub. */
+  function isStubWater(x, z) {
+    return (
+      stubWaters.some((polygon) => pointInPolygon(x, z, polygon)) &&
+      !stubIslands.some((island) => pointInPolygon(x, z, island))
     );
   }
 
@@ -150,11 +162,28 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
 
   /** Trace the banks of the river past the last reach and of the islands in it, the river's own first. */
   function traceStubBanks() {
-    const { water, islands: stubIslands, cuts, isWalledAt } = stub;
-    return [
-      riverBanks.traceBank(water, { cuts, isWater, isWalledAt }),
-      ...stubIslands.map((island) => riverBanks.traceBank(island, { isIsland: true, isWater })),
+    const { water, islands: innerIslands, cuts, isWalledAt } = stub;
+    const traced = [
+      riverBanks.traceBank(water, { cuts, isWater: isStubWater, isWalledAt }),
+      ...innerIslands.map((island) =>
+        riverBanks.traceBank(island, { isIsland: true, isWater: isStubWater }),
+      ),
     ].map(asTidalBank);
+    if (lastReach) {
+      const upstreamCut = cuts.find((cut) => cut.direction === "upstream");
+      if (upstreamCut) {
+        const downEdge =
+          lastReach.map.cuts.find((cut) => cut.direction === "downstream")?.edge ?? Infinity;
+        const [leftWalled, rightWalled] = lastReach.cutWalled?.downstream ?? [false, false];
+        riverBanks.joinAtCut(traced[0].steps, lastReach.map.water, {
+          cuts: lastReach.map.cuts,
+          isWater: isStubWater,
+          isWalledAt: (i) => (i < downEdge ? leftWalled : rightWalled),
+          cutPoints: upstreamCut.points,
+        });
+      }
+    }
+    return traced;
   }
 
   /** The banks that the weir's own plants follow. They are always joined as if there were no other reaches, as plants shift with them. */
@@ -162,23 +191,28 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
   riverBanks.joinReaches(...plantedBanks.map(({ steps }) => steps));
   const downstreamBank = hasLowerReaches ? traceDownstreamBank() : plantedBanks[0];
   const stubBanks = hasLowerReaches ? traceStubBanks() : [plantedBanks[1]];
-  for (const { traceBanks } of lowerReaches) traceBanks();
-  if (hasLowerReaches) {
-    const mainBanks = [
-      downstreamBank,
-      ...lowerReaches.map((reach) => reach.banks[0]),
-      stubBanks[0],
-    ];
-    for (let i = 1; i < mainBanks.length; i++)
-      riverBanks.joinReaches(mainBanks[i - 1].steps, mainBanks[i].steps);
+  let radnorCutSteps = [];
+  if (firstLower) {
+    const upstreamCut = firstLower.map.cuts.find((cut) => cut.direction === "upstream");
+    if (upstreamCut) {
+      const downEdge =
+        firstLower.map.cuts.find((cut) => cut.direction === "downstream")?.edge ?? Infinity;
+      const [leftWalled, rightWalled] = firstLower.cutWalled?.upstream ?? [false, false];
+      radnorCutSteps = riverBanks.joinAtCut(downstreamBank.steps, firstLower.map.water, {
+        cuts: firstLower.map.cuts,
+        isWater: isWeirWater,
+        isWalledAt: (i) => (i < downEdge ? leftWalled : rightWalled),
+        cutPoints: upstreamCut.points,
+      });
+    }
   }
   const banks = [...upstreamBanks, downstreamBank];
 
   /**
-   * Describe the ground in layers: the grass and what grows or is laid on it, paths and roads, then the river and its sloping
-   * banks to be erased from them. Every reach has its layers, and the river past the last one has some too.
+   * Describe the weir reach's painted ground layers plus its immediate downstream seam strip (in river order),
+   * without instantiating or scanning any distant lower reaches.
    */
-  function describeLayers() {
+  function describeWeirGround() {
     const { area, line, eraseArea, eraseLine } = ground;
     const depthOf = ({ minZ, maxZ }) => maxZ - minZ;
     const patches = 2600;
@@ -214,24 +248,21 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
         ...WeirPool.strawberryValeBank.upstreamGroundCuts.map((cut) => eraseArea(cut)),
       ],
     };
-    const stubLayers = {
-      patches: [],
-      cover: [],
-      paths: [],
-      cuts: [
-        eraseArea(stub.water, stub.islands),
-        ...riverBanks.slopeOutlines(stubBanks).map((slope) => eraseArea(slope)),
-      ],
-    };
-    return [weirLayers, ...lowerReaches.map((reach) => reach.describeLayers()), stubLayers];
-  }
-
-  /** Put the layers of every reach's ground together as one painting, the same layer of each reach at a time. */
-  function describeGround() {
-    const reachLayers = describeLayers();
-    return ["patches", "cover", "paths", "cuts"].flatMap((layer) =>
-      reachLayers.flatMap((layers) => layers[layer]),
-    );
+    const radnorSeam = firstLower
+      ? ground.seamLayersFor(bounds, firstLower, {
+          boundarySteps: radnorCutSteps,
+          extraCuts: WeirPool.strawberryValeBank.radnorGroundCuts,
+        })
+      : {
+          patches: [],
+          cover: [],
+          paths: [],
+          cuts: [
+            eraseArea(stub.water, stub.islands),
+            ...riverBanks.slopeOutlines(stubBanks).map((slope) => eraseArea(slope)),
+          ],
+        };
+    return ground.flattenLayers([weirLayers, radnorSeam]);
   }
 
   /**
@@ -408,12 +439,12 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
       steps: bank.steps.filter(({ x0, z0 }) => distanceOff(x0, z0) < NEAR),
     }));
     const isPastReaches = ({ x, z }) => WeirPool.reaches.at(x, z) === undefined;
-    const site = { isWater, isUnmapped: () => true };
+    const site = { isWater: isStubWater, isUnmapped: () => true };
     const plants = [
       ...planting.placeBankPlants(null, nearBanks, chance, site),
       ...stubBanks.flatMap(({ steps }, i) =>
         planting.placeTreesAlong(steps, chance, {
-          isWater,
+          isWater: isStubWater,
           isDistant: (x, z) => distanceOff(x, z) > DETAILED,
           rows: i ? ISLAND_ROWS : MAINLAND_ROWS,
         }),
@@ -475,7 +506,7 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
   const stubGroup = new THREE.Group();
   stubGroup.name = "past-last-reach";
   stubGroup.userData.bounds = WeirPool.tiles.around(stub.water);
-  const painting = describeGround();
+  const painting = describeWeirGround();
   addGround(painting);
   const bankMaterials = riverBanks.createMaterials(random);
   group.add(
@@ -491,10 +522,12 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
   const { foliage, species } = addVegetation();
   if (hasLowerReaches) addStubPlants(species, foliage);
   group.add(stubGroup);
-  for (const { id, build } of lowerReaches) {
-    const steps = build({ painting, waters, bankMaterials, species, foliage });
-    if (postpone) postpone(id, steps);
-    else group.add(util.finishSteps(steps));
+  const shared = { bankMaterials, species, foliage };
+  group.userData.shared = shared;
+  for (const reach of lowerReaches) {
+    const start = () => WeirPool.createReachScenery(reach).build(shared);
+    if (postpone) postpone(reach.id, start);
+    else if (WeirPool.reachDesigns[reach.id]) group.add(util.finishSteps(start()));
   }
   return group;
 };

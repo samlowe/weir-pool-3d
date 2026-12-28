@@ -23,13 +23,11 @@ WeirPool.clearanceField = (() => {
    * Create a canvas over a rectangle of the map, all black, for drawing water in white.
    * @param {{minX: number, maxX: number, minZ: number, maxZ: number}} area What it covers, in metres.
    * @param {number} scale Pixels per metre.
-   * @returns {{canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, trace: Function, square: Function}} The canvas; trace
+   * @returns {{canvas: HTMLCanvasElement|OffscreenCanvas, context: CanvasRenderingContext2D, trace: Function, square: Function}} The canvas; trace
    *   begins a path through map positions; and square fills a square around one, given half its width in metres.
    */
   function createSheet({ minX, maxX, minZ, maxZ }, scale) {
-    const canvas = document.createElement("canvas");
-    canvas.width = (maxX - minX) * scale;
-    canvas.height = (maxZ - minZ) * scale;
+    const canvas = util.createCanvas((maxX - minX) * scale, (maxZ - minZ) * scale);
     const context = canvas.getContext("2d", { willReadFrequently: true });
     context.fillStyle = "#000";
     context.fillRect(0, 0, canvas.width, canvas.height);
@@ -180,13 +178,11 @@ WeirPool.clearanceField = (() => {
   }
 
   /**
-   * Measure the whole river roughly, for places far inland where only the sign and rough size of the clearance matter.
-   * @param {Array<{minX: number, maxX: number, minZ: number, maxZ: number}>} areas The rectangles to take in. Places past their edges
-   *   take the value there.
-   * @param {(sheet: object) => void} drawWater As for measure.
-   * @returns {(x: number, z: number) => number} A function that gives the clearance at a map position.
+   * Compute the coarse grid rectangle covering areas with an apron.
+   * @param {Array<{minX: number, maxX: number, minZ: number, maxZ: number}>} areas Rectangles to cover.
+   * @returns {{minX: number, maxX: number, minZ: number, maxZ: number, columns: number, rows: number}} Grid area and dimensions.
    */
-  function measureCoarsely(areas, drawWater) {
+  function coarseAreaOf(areas) {
     const [west, north] = ["minX", "minZ"].map((side) =>
       Math.floor(Math.min(...areas.map((area) => area[side])) / COARSE_CELL),
     );
@@ -195,17 +191,42 @@ WeirPool.clearanceField = (() => {
     );
     const [minX, maxX, minZ, maxZ] = [west, east, north, south].map((edge) => edge * COARSE_CELL);
     const area = grid.grow({ minX, maxX, minZ, maxZ }, APRON);
-    const { values, columns, rows } = measure(area, drawWater, undefined, {
-      cell: COARSE_CELL,
-    });
+    return {
+      ...area,
+      columns: (area.maxX - area.minX) / COARSE_CELL,
+      rows: (area.maxZ - area.minZ) / COARSE_CELL,
+    };
+  }
+
+  /** Build a bilinear reader over a coarse 10 m clearance grid. */
+  function readCoarsely({ values, columns, rows, minX, minZ }) {
     return (x, z) => {
-      const u = clamp((x - area.minX) / COARSE_CELL - 0.5, 0, columns - 1.001);
-      const v = clamp((z - area.minZ) / COARSE_CELL - 0.5, 0, rows - 1.001);
+      const u = clamp((x - minX) / COARSE_CELL - 0.5, 0, columns - 1.001);
+      const v = clamp((z - minZ) / COARSE_CELL - 0.5, 0, rows - 1.001);
       const [c, r] = [Math.floor(u), Math.floor(v)];
       const i = r * columns + c;
       const top = lerp(values[i], values[i + 1], u - c);
       return lerp(top, lerp(values[i + columns], values[i + columns + 1], u - c), v - r);
     };
+  }
+
+  /**
+   * Measure the whole river roughly, for places far inland where only the sign and rough size of the clearance matter.
+   * @param {Array<{minX: number, maxX: number, minZ: number, maxZ: number}>} areas The rectangles to take in.
+   * @param {(sheet: object) => void} drawWater As for measure.
+   * @param {Float32Array} [bakedValues] Optional pre-baked coarse grid values to reuse instead of rasterising.
+   * @returns {(x: number, z: number) => number} A function that gives the clearance at a map position.
+   */
+  function measureCoarsely(areas, drawWater, bakedValues = null) {
+    const area = coarseAreaOf(areas);
+    const values = bakedValues ?? measure(area, drawWater, undefined, { cell: COARSE_CELL }).values;
+    return readCoarsely({
+      values,
+      columns: area.columns,
+      rows: area.rows,
+      minX: area.minX,
+      minZ: area.minZ,
+    });
   }
 
   /**
@@ -231,40 +252,105 @@ WeirPool.clearanceField = (() => {
   }
 
   /**
-   * Measure every reach and keep the results as tiles.
-   * @param {object[]} reaches The reaches, each with:
-   * @param {string} reaches[].id Its name.
-   * @param {object} reaches[].area The rectangle to measure.
-   * @param {object} reaches[].answersFor The rectangle of positions to use its tiles for, unless an earlier reach does.
-   * @param {Array<{column: number, row: number}>} reaches[].tiles The tiles to keep.
-   * @param {Function} reaches[].drawWater As for measure.
-   * @param {Function} reaches[].drawObstacles As for measure.
-   * @param {object} [reaches[].join] The water by a reach that this one was measured without, as for seeAcrossJoin.
-   * @returns {{at: Function, tileAt: Function, takeRaster: Function}} Gives the clearance at a position, or undefined where there is no tile; finds a tile, as src/tiled-field.js does; and
-   *   hands over what was measured for a reach, as returned by measure but with its bankRoom worked out.
+   * Measure a single reach descriptor (including its optional join correction) and return its raster.
+   * @param {object} descriptor Reach descriptor with area, answersFor, drawWater, drawObstacles, and optional join.
+   * @returns {object} Measured raster with values, measureBankRoom, columns, rows, minX, minZ.
    */
-  function create(reaches) {
-    const field = WeirPool.createTiledField(1);
-    const rasters = new Map();
-    for (const { id, area, answersFor, tiles, drawWater, drawObstacles, join } of reaches) {
-      const isBounded = Number.isFinite(answersFor.minZ) && Number.isFinite(answersFor.maxZ);
-      const raster = measure(area, drawWater, drawObstacles, {
-        wanted: isBounded ? answersFor : area,
-      });
-      if (join) seeAcrossJoin(raster, join);
-      field.add(raster, answersFor, tiles);
-      rasters.set(id, raster);
-    }
-
-    /** Hand over a reach's raster, once only, so that its memory is freed when the taker has finished with it. */
-    function takeRaster(id) {
-      const { measureBankRoom, ...raster } = rasters.get(id);
-      rasters.delete(id);
-      return { ...raster, bankRoom: measureBankRoom() };
-    }
-
-    return { at: field.read, tileAt: field.tileAt, takeRaster };
+  function measureReach({ area, answersFor, drawWater, drawObstacles, join }) {
+    const isBounded = Number.isFinite(answersFor.minZ) && Number.isFinite(answersFor.maxZ);
+    const raster = measure(area, drawWater, drawObstacles, {
+      wanted: isBounded ? answersFor : area,
+    });
+    if (join) seeAcrossJoin(raster, join);
+    return raster;
   }
 
-  return { APRON, JOIN_REACH, createSheet, measureCoarsely, create };
+  /**
+   * Create a lazy, per-reach clearance field that loads reaches from pre-baked tiles or measures them on demand.
+   * @param {object[]} reaches The reach descriptors.
+   * @param {{eagerIds?: string[]}} [options] Reach ids to load immediately at startup; defaults to all reaches.
+   * @returns {object} Field lookup, lazy ensure/release, export, and takeRaster functions.
+   */
+  function create(reaches, { eagerIds = null } = {}) {
+    const field = WeirPool.createTiledField(1);
+    const descriptors = new Map(reaches.map((reach) => [reach.id, reach]));
+    const rasters = new Map();
+    const span = grid.SIZE + 2;
+
+    /** Load a reach into the field from pre-baked tiles if valid, otherwise measure it at runtime. */
+    function ensure(id) {
+      if (field.has(id)) return true;
+      const desc = descriptors.get(id);
+      if (!desc) return false;
+      const bakedFields = WeirPool.bakedFields;
+      const baked = WeirPool.BAKED_FIELDS?.[id];
+      if (bakedFields?.isClearanceValid(id, baked)) {
+        try {
+          const { columns, rows, minX, minZ, tiles } = baked.clearance;
+          const decoded = tiles.map(([col, row, text]) => [
+            col,
+            row,
+            bakedFields.decodeClearance(text, span, span, 1),
+          ]);
+          field.addTiles(id, { area: desc.answersFor, columns, rows, minX, minZ }, decoded);
+          bakedFields.recordSource(id, "clearance", "baked");
+          return true;
+        } catch (error) {
+          console.warn(`Malformed baked clearance for ${id}, recomputing:`, error.message);
+        }
+      }
+      const raster = measureReach(desc);
+      field.add(raster, desc.answersFor, desc.tiles, id);
+      rasters.set(id, raster);
+      bakedFields?.recordSource(id, "clearance", baked ? "worked out (stale)" : "worked out");
+      return true;
+    }
+
+    /** Release a reach's clearance tiles and any cached raster. */
+    function release(id) {
+      if (id === "weir") return;
+      field.remove(id);
+      rasters.delete(id);
+    }
+
+    /** Hand over a reach's raster (measuring lazily if not cached), once only, so memory is freed after flow solving. */
+    function takeRaster(id) {
+      let raster = rasters.get(id);
+      if (raster) {
+        rasters.delete(id);
+      } else {
+        const desc = descriptors.get(id);
+        if (!desc) return null;
+        raster = measureReach(desc);
+      }
+      const { measureBankRoom, ...rest } = raster;
+      return { ...rest, bankRoom: measureBankRoom() };
+    }
+
+    const toLoad = eagerIds ?? reaches.map(({ id }) => id);
+    for (const id of toLoad) ensure(id);
+
+    return {
+      at: field.read,
+      tileAt: field.tileAt,
+      has: field.has,
+      ensure,
+      release,
+      exportPart: field.exportPart,
+      takeRaster,
+    };
+  }
+
+  return {
+    APRON,
+    JOIN_REACH,
+    COARSE_CELL,
+    createSheet,
+    measure,
+    measureReach,
+    coarseAreaOf,
+    readCoarsely,
+    measureCoarsely,
+    create,
+  };
 })();

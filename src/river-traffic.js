@@ -392,7 +392,7 @@ WeirPool.createRiverTraffic = (
     ? addMember("scull", fleet.scull, KINDS.scull, routes.rowing("scull", KINDS.scull))
     : null;
   const [firstModel, secondModel] = fleet.paddleboarders ?? [];
-  const paddlingRoutes =
+  let paddlingRoutes =
     firstModel || secondModel
       ? [-1, 1].map((side) => routes.paddling(side, KINDS.paddleboarder))
       : [];
@@ -412,17 +412,14 @@ WeirPool.createRiverTraffic = (
   let hasBelleCalled = false;
   const belleVisit = createVisit(VISITS.belle, [belle], startBelleVisit);
   const visits = [paddlingVisit, belleVisit].filter((visit) => visit.members.length > 0);
-  const ferryRoutes = {
-    outward: fleet.ferry && routes.ferry(true, KINDS.ferry),
-    inward: fleet.ferry && routes.ferry(false, KINDS.ferry),
-  };
-  const ferry = ferryRoutes.outward
-    ? addMember("ferry", fleet.ferry, KINDS.ferry, ferryRoutes.outward, {
-        wait: between(FERRY.dwell.twickenham),
-        lookIn: 0,
-        isCrewed: true,
-      })
-    : null;
+  const ferryRoutes = { outward: null, inward: null };
+  let ferry = null;
+  let locals = [];
+  let isHamHouseInitialized = false;
+  let isHamHouseReady = world.isReachReady("ham-house");
+  let needsPaddlingRefresh = false;
+  let needsBelleRefresh = false;
+
   /** Add one of the locals, who may be ashore at first. */
   function addLocal(name, model, kind, plan) {
     const route = model && routes.pottering(plan, kind);
@@ -433,16 +430,86 @@ WeirPool.createRiverTraffic = (
       lookIn: 0,
     });
   }
-  const locals = ["paddleboarders", "kayaks"]
-    .flatMap((fleetName) =>
-      LOCALS.plans[fleetName].map((plan, i) => {
-        const isKayak = fleetName === "kayaks";
-        const name = isKayak ? `kayak ${"ab"[i]}` : `paddleboarder ${"cd"[i]}`;
-        const kind = isKayak ? KINDS.kayak : KINDS.paddleboarder;
-        return addLocal(name, fleet.locals?.[fleetName]?.[i], kind, plan);
-      }),
-    )
-    .filter(Boolean);
+
+  /** Build Ham House ferry and local pottering routes against exact 1 m clearance once ham-house is ready. */
+  function initHamHouseTraffic() {
+    if (isHamHouseInitialized) return;
+    isHamHouseInitialized = true;
+    ferryRoutes.outward = fleet.ferry && routes.ferry(true, KINDS.ferry);
+    ferryRoutes.inward = fleet.ferry && routes.ferry(false, KINDS.ferry);
+    if (ferryRoutes.outward) {
+      ferry = addMember("ferry", fleet.ferry, KINDS.ferry, ferryRoutes.outward, {
+        wait: between(FERRY.dwell.twickenham),
+        lookIn: 0,
+        isCrewed: true,
+      });
+    }
+    locals = ["paddleboarders", "kayaks"]
+      .flatMap((fleetName) =>
+        LOCALS.plans[fleetName].map((plan, i) => {
+          const isKayak = fleetName === "kayaks";
+          const name = isKayak ? `kayak ${"ab"[i]}` : `paddleboarder ${"cd"[i]}`;
+          const kind = isKayak ? KINDS.kayak : KINDS.paddleboarder;
+          return addLocal(name, fleet.locals?.[fleetName]?.[i], kind, plan);
+        }),
+      )
+      .filter(Boolean);
+  }
+
+  if (isHamHouseReady) initHamHouseTraffic();
+
+  /** Refresh visiting craft routes against exact 1 m clearance once idle after new reaches become ready. */
+  function flushPendingRouteRefreshes() {
+    if (
+      needsPaddlingRefresh &&
+      (firstModel || secondModel) &&
+      !paddlingVisit.members.some((m) => m.isPresent)
+    ) {
+      paddlingRoutes = [-1, 1].map((side) => routes.paddling(side, KINDS.paddleboarder));
+      needsPaddlingRefresh = false;
+    }
+    if (needsBelleRefresh && belle && !belle.isPresent) {
+      if (belleRoutes) {
+        belleRoutes.inbound = routes.lock(true, KINDS.belle);
+        belleRoutes.outbound = routes.lock(false, KINDS.belle);
+        belle.route = belleRoutes.inbound;
+      } else {
+        belle.route = routes.turning(KINDS.belle);
+      }
+      needsBelleRefresh = false;
+    }
+  }
+
+  /** Activate or schedule refresh of reach-dependent traffic routes once a lower reach reaches fields-ready. */
+  function onReachReady(id) {
+    if (id === "ham-house") {
+      initHamHouseTraffic();
+      isHamHouseReady = true;
+    }
+    needsPaddlingRefresh = true;
+    needsBelleRefresh = true;
+    flushPendingRouteRefreshes();
+  }
+
+  /** Pause/hide reach-local and visiting craft when any reach is evicted, scheduling a route refresh. */
+  function onReachReleased(id) {
+    needsPaddlingRefresh = true;
+    needsBelleRefresh = true;
+    if (id === "ham-house") {
+      isHamHouseReady = false;
+      for (const member of [ferry, ...locals].filter(Boolean)) {
+        member.isPresent = false;
+        member.model.root.visible = false;
+      }
+    }
+    for (const member of [paddler, partner, belle].filter(Boolean)) {
+      if (!member.isPresent) continue;
+      if (WeirPool.reaches.at(member.x, member.z)?.id === id) {
+        member.isPresent = false;
+        member.model.root.visible = false;
+      }
+    }
+  }
 
   const lifeboat = {
     x: 0,
@@ -1364,19 +1431,31 @@ WeirPool.createRiverTraffic = (
     weather.isSunny = isSunny;
     clock += dt;
     recordLifeboat(boat, dt);
+    flushPendingRouteRefreshes();
     manageResidents(isFairWeather);
     manageVisits(dt);
-    if (ferry && !ferry.isPresent) launch(ferry, 0, 0);
-    manageLocals(dt);
+    if (isHamHouseReady) {
+      if (ferry && !ferry.isPresent) launch(ferry, 0, 0);
+      manageLocals(dt);
+    }
     for (const member of members) {
-      if (member === ferry) runFerry(dt, !isOutNow(member));
-      else if (locals.includes(member)) {
-        if (member.isPresent) runLocal(member, dt, !isOutNow(member));
-      } else if (member.isPresent) advance(member, dt, !isOutNow(member));
+      if (member === ferry) {
+        if (isHamHouseReady) runFerry(dt, !isOutNow(member));
+      } else if (locals.includes(member)) {
+        if (isHamHouseReady && member.isPresent) runLocal(member, dt, !isOutNow(member));
+      } else if (member.isPresent) {
+        const reach = WeirPool.reaches.at(member.x, member.z);
+        if (reach && !world.isReachReady(reach.id)) {
+          member.isPresent = false;
+          member.model.root.visible = false;
+          continue;
+        }
+        advance(member, dt, !isOutNow(member));
+      }
       if (member.isPresent) pose(member, dt);
     }
     isFirstUpdate = false;
   }
 
-  return { group, update, craft: members };
+  return { group, update, onReachReady, onReachReleased, craft: members };
 };

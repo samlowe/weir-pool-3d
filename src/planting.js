@@ -699,9 +699,11 @@ WeirPool.planting = (() => {
 
   /** Create the material that all plants share. */
   function createFoliage(chance) {
-    return util.lightBothSides(
+    const map = createFoliageAtlas(chance);
+    map.userData.shared = true;
+    const material = util.lightBothSides(
       new THREE.MeshStandardMaterial({
-        map: createFoliageAtlas(chance),
+        map,
         vertexColors: true,
         alphaTest: 0.38,
         side: THREE.DoubleSide,
@@ -709,6 +711,8 @@ WeirPool.planting = (() => {
         envMapIntensity: 0.8,
       }),
     );
+    material.userData.shared = true;
+    return material;
   }
 
   /**
@@ -721,9 +725,7 @@ WeirPool.planting = (() => {
     const WOOD = "#0f0";
     const BLOCKED = "#f00";
     const [width, depth] = [maxX - minX, maxZ - minZ];
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = depth;
+    const canvas = util.createCanvas(width, depth);
     const context = canvas.getContext("2d", { willReadFrequently: true });
     context.globalCompositeOperation = "lighter";
     context.lineJoin = context.lineCap = "round";

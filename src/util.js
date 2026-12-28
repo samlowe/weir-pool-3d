@@ -141,6 +141,22 @@ WeirPool.util = (() => {
     return samples;
   }
 
+  /** Create a 2D drawing canvas, using OffscreenCanvas when running inside a Web Worker. */
+  function createCanvas(width, height) {
+    if (typeof document !== "undefined") {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      return canvas;
+    }
+    return new OffscreenCanvas(width, height);
+  }
+
+  /** Free a canvas or OffscreenCanvas backing store immediately. */
+  function releaseCanvas(canvas) {
+    if (canvas) canvas.width = canvas.height = 0;
+  }
+
   /**
    * Free a texture's backing canvas or pixel array once Three.js has uploaded it to the graphics card.
    * Only use this on static textures that will not be redrawn or re-uploaded after first draw.
@@ -152,7 +168,11 @@ WeirPool.util = (() => {
       texture.onUpdate = null;
       const { image } = texture;
       if (!image) return;
-      if (image instanceof HTMLCanvasElement) image.width = image.height = 0;
+      const isHtmlCanvas =
+        typeof HTMLCanvasElement !== "undefined" && image instanceof HTMLCanvasElement;
+      const isOffscreen =
+        typeof OffscreenCanvas !== "undefined" && image instanceof OffscreenCanvas;
+      if (isHtmlCanvas || isOffscreen) image.width = image.height = 0;
       else if (image.data) image.data = null;
     };
     return texture;
@@ -201,11 +221,45 @@ WeirPool.util = (() => {
     }
   }
 
+  /**
+   * Dispose all owned GPU geometries, instanced/skinned buffers, non-shared materials and non-shared textures under a root object.
+   * Shared assets tagged with userData.shared = true are left intact.
+   * @param {THREE.Object3D} root Root object or reach group to dispose.
+   */
+  function disposeObject(root) {
+    const disposedGeometries = new Set();
+    const disposedMaterials = new Set();
+    const disposedTextures = new Set();
+    root.traverse((object) => {
+      const geometries =
+        object.userData?.plantLod?.geometries ?? (object.geometry ? [object.geometry] : []);
+      for (const geometry of geometries) {
+        if (geometry && !disposedGeometries.has(geometry)) {
+          disposedGeometries.add(geometry);
+          geometry.dispose();
+        }
+      }
+      if (object.isInstancedMesh) object.dispose();
+      if (object.isSkinnedMesh) object.skeleton?.dispose();
+      const materials = [object.material, object.customDepthMaterial].flat().filter(Boolean);
+      for (const material of materials) {
+        if (disposedMaterials.has(material)) continue;
+        disposedMaterials.add(material);
+        const textures = [material.map, ...(material.userData?.textures ?? [])].filter(Boolean);
+        for (const texture of textures) {
+          if (!texture.userData?.shared && !disposedTextures.has(texture)) {
+            disposedTextures.add(texture);
+            texture.dispose();
+          }
+        }
+        if (!material.userData?.shared) material.dispose();
+      }
+    });
+  }
+
   /** Draw onto a new canvas and wrap it as a colour texture. */
   function canvasTexture(width, height, draw, { repeat = false, color = true } = {}) {
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
+    const canvas = createCanvas(width, height);
     const contextOptions =
       Math.max(width, height) <= 512 ? { willReadFrequently: true } : undefined;
     draw(canvas.getContext("2d", contextOptions), width, height);
@@ -409,9 +463,12 @@ WeirPool.util = (() => {
     distanceToPolyline,
     walkPolyline,
     finishSteps,
+    createCanvas,
+    releaseCanvas,
     releaseAfterUpload,
     keepImage,
     releaseGeometry,
+    disposeObject,
     keepShape,
     canvasTexture,
     mergeParts,

@@ -232,12 +232,14 @@ WeirPool.createDynamics = (craft = [], launch = WeirPool.createLaunch()) => {
    * the slipway by its own give.
    */
   function room(x, z, { relief = lockContact.relief(x, z), slipGive = 0 } = {}) {
+    const barrier = world.barrierAt(x, z);
     return [
       {
         distance: world.clearance(x, z) + relief,
         away: () => world.clearanceDirection(x, z),
       },
       { distance: world.limitRoom(x, z), away: () => world.wayOffLimit },
+      ...(barrier.away ? [{ distance: barrier.distance, away: () => barrier.away }] : []),
       slipwayRoom(x, z, slipGive),
       testReachRoom(x, z),
       lifeboatStopRoom(x, z),

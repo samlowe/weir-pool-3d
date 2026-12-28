@@ -889,9 +889,20 @@ WeirPool.richmondBridge = (() => {
       mesh.castShadow = mesh.receiveShadow = true;
       return mesh;
     });
+    if (globalThis.IS_REACH_WORKER) return still;
     const people = WeirPool.richmondBridgePeople.build(site, pavementAt);
     return [...still, people, WeirPool.richmondBus.build(placement, roadAt)];
   }
 
-  return { build };
+  /** Build the animated bridge actors (people and bus) on the main thread after Worker hydration. */
+  function buildAnimatedActors() {
+    const site = WeirPool.RICHMOND_BRIDGE;
+    const placement = placementOf(site);
+    return [
+      WeirPool.richmondBridgePeople.build(site, pavementAt),
+      WeirPool.richmondBus.build(placement, roadAt),
+    ];
+  }
+
+  return { build, buildAnimatedActors };
 })();

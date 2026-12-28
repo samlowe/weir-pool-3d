@@ -221,9 +221,10 @@ WeirPool.ground = (() => {
    * smooth the edge of a shape a little differently where it runs off the canvas.
    */
   function paintSheet({ minX, maxX, minZ, maxZ }, painting) {
-    const canvas = document.createElement("canvas");
-    canvas.width = (maxX - minX) * PIXELS_PER_METRE;
-    canvas.height = (maxZ - minZ) * PIXELS_PER_METRE;
+    const canvas = util.createCanvas(
+      (maxX - minX) * PIXELS_PER_METRE,
+      (maxZ - minZ) * PIXELS_PER_METRE,
+    );
     paint(
       canvas.getContext("2d", { willReadFrequently: true }),
       painting,
@@ -325,9 +326,10 @@ WeirPool.ground = (() => {
    * @returns {(x: number, z: number, out: number[]) => void} Appends the average linear RGB colour about a point to out.
    */
   function sampleColors({ minX, maxX, minZ, maxZ }, painting) {
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.ceil((maxX - minX) / PLAIN_STEP + 1) * SAMPLES;
-    canvas.height = Math.ceil((maxZ - minZ) / PLAIN_STEP + 1) * SAMPLES;
+    const canvas = util.createCanvas(
+      Math.ceil((maxX - minX) / PLAIN_STEP + 1) * SAMPLES,
+      Math.ceil((maxZ - minZ) / PLAIN_STEP + 1) * SAMPLES,
+    );
     const context = canvas.getContext("2d", { willReadFrequently: true });
     const origin = { minX: minX - PLAIN_STEP / 2, minZ: minZ - PLAIN_STEP / 2 };
     const dryLand = painting.filter(({ isErased }) => !isErased);
@@ -566,6 +568,99 @@ WeirPool.ground = (() => {
     return createGroundMesh(mergeParts(parts), createPlainMaterial({ color: MEADOW }));
   }
 
+  /** Flatten an ordered list of reach layer objects into one painting in river order per layer. */
+  function flattenLayers(reachLayers) {
+    return ["patches", "cover", "paths", "cuts"].flatMap((layer) =>
+      reachLayers.flatMap((layers) => (layers ? layers[layer] : [])),
+    );
+  }
+
+  /** Tell whether two axis-aligned boxes overlap. */
+  const boxesOverlap = (a, b) =>
+    a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ;
+
+  /**
+   * Build the minimal ground layers from a neighbouring reach whose shapes overlap targetBounds (expanded for tile border
+   * and overlap), using only static map metadata so no neighbouring reach design needs to be loaded.
+   * @param {{minX: number, maxX: number, minZ: number, maxZ: number}} targetBounds Bounds of the reach being painted.
+   * @param {object} neighbour Neighbour reach entry from WeirPool.reaches (or null).
+   * @param {object} [options] Optional seam details.
+   * @param {object[]} [options.boundarySteps] Traced boundary bank steps from banks.joinAtCut.
+   * @param {number[][][]} [options.extraCuts] Additional cut outlines touching the seam.
+   * @returns {{patches: object[], cover: object[], paths: object[], cuts: object[]}} Seam layers for neighbour.
+   */
+  function seamLayersFor(targetBounds, neighbour, { boundarySteps = [], extraCuts = [] } = {}) {
+    if (!neighbour) return { patches: [], cover: [], paths: [], cuts: [] };
+    const margin = BORDER + OVERLAP + 2;
+    const padded = {
+      minX: targetBounds.minX - margin,
+      maxX: targetBounds.maxX + margin,
+      minZ: targetBounds.minZ - margin,
+      maxZ: targetBounds.maxZ + margin,
+    };
+    const keep = (shapes) => shapes.filter(({ box }) => boxesOverlap(box, padded));
+    const { toPoints, seededRandom } = util;
+    const { BANK_PROFILES } = world;
+    const slopeCuts = boundarySteps.length
+      ? WeirPool.banks
+          .slopeOutlines([
+            { profile: BANK_PROFILES.tidal, level: LEVELS.tidal, steps: boundarySteps },
+          ])
+          .map((slope) => eraseArea(slope))
+      : [];
+    if (neighbour.id === "weir") {
+      const { bounds } = neighbour;
+      const upstreamDepth = bounds.maxZ - world.DOWNSTREAM_SEAM;
+      const downstreamArea = { ...bounds, maxZ: world.DOWNSTREAM_SEAM };
+      const downstreamPatches = Math.round(
+        (2600 * (downstreamArea.maxZ - downstreamArea.minZ)) / upstreamDepth,
+      );
+      const patches = keep(grassPatches(downstreamArea, downstreamPatches, seededRandom(83)));
+      const cover = keep(MAP_DATA.downstream.woods.map((w) => area(toPoints(w), "#56603a")));
+      const paths = keep(
+        MAP_DATA.downstream.paths.map(({ points, road }) =>
+          line(toPoints(points), road ? "#74736f" : "#b9ac90", road ? 5.5 : 2.4),
+        ),
+      );
+      const cuts = keep([
+        eraseArea(world.downstreamWater),
+        ...slopeCuts,
+        ...extraCuts.map((outline) => eraseArea(outline)),
+      ]);
+      return { patches, cover, paths, cuts };
+    }
+    const { bounds, map, seed } = neighbour;
+    const data = WeirPool.REACH_DATA?.[neighbour.id];
+    const size = (bounds.maxX - bounds.minX) * (bounds.maxZ - bounds.minZ);
+    const patches =
+      seed !== undefined
+        ? keep(grassPatches(bounds, Math.round(size / 470), seededRandom(seed)))
+        : [];
+    const cover = keep([
+      ...(map?.woods ?? []).map((wood) => area(wood, "#56603a")),
+      ...(neighbour.seamCoverLines ?? []).map(({ points, color, width, ends }) =>
+        line(points, color, width, ends),
+      ),
+    ]);
+    const weirPaths = new Set(
+      [...MAP_DATA.paths, ...MAP_DATA.downstream.paths].map(({ points }) => points.join()),
+    );
+    const paths = keep(
+      (data?.paths ?? [])
+        .filter(({ points }) => !weirPaths.has(points.join()))
+        .map(({ points, road }) =>
+          line(toPoints(points), road ? "#74736f" : "#b9ac90", road ? 5.5 : 2.4),
+        ),
+    );
+    const cuts = keep([
+      ...(map ? [eraseArea(map.water, map.islands)] : []),
+      ...(map?.lakes ?? []).map((lake) => eraseArea(lake)),
+      ...slopeCuts,
+      ...extraCuts.map((outline) => eraseArea(outline)),
+    ]);
+    return { patches, cover, paths, cuts };
+  }
+
   return {
     outlineOf,
     grassPatches,
@@ -573,6 +668,8 @@ WeirPool.ground = (() => {
     line,
     eraseArea,
     eraseLine,
+    flattenLayers,
+    seamLayersFor,
     layGround,
     createGround,
     layBatchedGround,

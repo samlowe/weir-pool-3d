@@ -48,10 +48,12 @@
       <p class="title">Teddington Weir Pool</p>
       <p class="message">Loading the 3D scene…</p>
       <button class="retry" type="button" hidden>Try again</button>
+      <button class="cancel" type="button" hidden>Cancel</button>
     </div>
     <script>
       /** Swap the loading spinner for an explanation and a retry button if start-up fails. */
       function showLoadingFailure(event) {
+        if (event.target instanceof HTMLScriptElement && event.target.dataset.lazyReach) return;
         const loading = document.getElementById("loading");
         if (!loading) return;
         const isDownloadFailure = event.target instanceof HTMLScriptElement;
@@ -229,7 +231,6 @@
     <script src="src/map-data/richmond.js"></script>
     <script src="src/map-data/richmond-town.js"></script>
     <script src="src/map-data/richmond-riverside.js"></script>
-    <script src="src/map-data/richmond-hill.js"></script>
     <script src="src/houseboats.js"></script>
     <script src="src/sailing-dinghies.js"></script>
     <script src="src/moorings.js"></script>
@@ -244,8 +245,15 @@
     <script src="src/richmond-moorings.js"></script>
     <script src="src/richmond-back-channel.js"></script>
     <script src="src/reaches.js"></script>
+    <script src="src/reach-manifest.js"></script>
+    <script src="src/reach-loader.js"></script>
+    <script src="src/reach-hydrate.js"></script>
     <script src="src/tiled-field.js"></script>
     <script src="src/clearance-field.js"></script>
+    <script src="src/baked-fields.js"></script>
+    <script src="src/baked-fields/manifest.js"></script>
+    <script src="src/baked-fields/coarse.js"></script>
+    <script src="src/baked-fields/weir.js"></script>
     <script src="src/people.js"></script>
     <script src="src/jointed-figures.js"></script>
     <script src="src/world.js"></script>
@@ -292,64 +300,6 @@
     <script src="src/layered-scenery.js"></script>
     <script src="src/plant-batches.js"></script>
     <script src="src/reach-scenery.js"></script>
-    <script src="src/shaped-banks.js"></script>
-    <script src="src/radnor-school.js"></script>
-    <script src="src/radnor-school-grounds.js"></script>
-    <script src="src/radnor-villa.js"></script>
-    <script src="src/radnor-cross-deep.js"></script>
-    <script src="src/radnor-cross-deep-waterside.js"></script>
-    <script src="src/radnor-landmarks.js"></script>
-    <script src="src/mariners-entrance.js"></script>
-    <script src="src/swan-island-yard.js"></script>
-    <script src="src/radnor-gardens-bank.js"></script>
-    <script src="src/radnor.js"></script>
-    <script src="src/eel-pie-boathouses.js"></script>
-    <script src="src/eel-pie-clubs.js"></script>
-    <script src="src/eel-pie-pubs.js"></script>
-    <script src="src/eel-pie-church-lane.js"></script>
-    <script src="src/eel-pie-wharf.js"></script>
-    <script src="src/eel-pie-ham-side.js"></script>
-    <script src="src/eel-pie-slipway.js"></script>
-    <script src="src/eel-pie-greenery.js"></script>
-    <script src="src/eel-pie-embankment.js"></script>
-    <script src="src/eel-pie-riverside.js"></script>
-    <script src="src/eel-pie-landmarks.js"></script>
-    <script src="src/eel-pie.js"></script>
-    <script src="src/ham-house-front.js"></script>
-    <script src="src/ham-house-estate.js"></script>
-    <script src="src/ham-house-villa.js"></script>
-    <script src="src/ham-house-octagon.js"></script>
-    <script src="src/ham-house-boathouse.js"></script>
-    <script src="src/ham-house-marble-hill.js"></script>
-    <script src="src/ham-house-slip.js"></script>
-    <script src="src/ham-house-ice-cream-van.js"></script>
-    <script src="src/ham-house-bank.js"></script>
-    <script src="src/ham-house-ferry-steps.js"></script>
-    <script src="src/ham-house-car-park.js"></script>
-    <script src="src/ham-house-gardens-bank.js"></script>
-    <script src="src/ham-house.js"></script>
-    <script src="src/river-lane-bank.js"></script>
-    <script src="src/river-lane.js"></script>
-    <script src="src/petersham-coffee.js"></script>
-    <script src="src/petersham-meadows.js"></script>
-    <script src="src/petersham.js"></script>
-    <script src="src/richmond-hill.js"></script>
-    <script src="src/star-and-garter.js"></script>
-    <script src="src/richmond-bus.js"></script>
-    <script src="src/richmond-bridge-people.js"></script>
-    <script src="src/richmond-bridge.js"></script>
-    <script src="src/richmond-tower-house.js"></script>
-    <script src="src/richmond-canoe-club.js"></script>
-    <script src="src/car-models.js"></script>
-    <script src="src/standing-fowl.js"></script>
-    <script src="src/richmond-draw-dock.js"></script>
-    <script src="src/richmond-waterfront.js"></script>
-    <script src="src/richmond-boathouses.js"></script>
-    <script src="src/richmond-approaches.js"></script>
-    <script src="src/richmond-lock.js"></script>
-    <script src="src/richmond-cholmondeley.js"></script>
-    <script src="src/richmond-riverside.js"></script>
-    <script src="src/richmond.js"></script>
     <script src="src/landscape.js"></script>
     <script src="src/yarmouth-belle.js"></script>
     <script src="src/rowing-boats.js"></script>

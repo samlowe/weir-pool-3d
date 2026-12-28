@@ -1,6 +1,7 @@
 /*
  * Numbers known for every metre of the river, kept as square tiles. Each tile has a border of one cell copied from its
- * neighbours, so that a value between cells never needs a second tile.
+ * neighbours, so that a value between cells never needs a second tile. Supports per-reach insertion, lookup, export,
+ * and eviction.
  */
 WeirPool.createTiledField = (() => {
   const { tiles, util } = WeirPool;
@@ -28,47 +29,90 @@ WeirPool.createTiledField = (() => {
   }
 
   /**
-   * Create a field that is filled in reach by reach.
+   * Create a field that is filled in and evicted reach by reach.
    * @param {number} channels How many numbers are kept for each cell.
    */
   return (channels) => {
     const parts = [];
 
+    /** Insert pre-cut tiles for a reach, replacing any existing entry with the same id. */
+    function addTiles(id, { area, columns, rows, minX, minZ }, tileEntries) {
+      if (id) remove(id);
+      if (!tileEntries.length) return;
+      const first = {
+        column: Math.min(...tileEntries.map(([column]) => column)),
+        row: Math.min(...tileEntries.map(([, row]) => row)),
+      };
+      const across = Math.max(...tileEntries.map(([column]) => column)) - first.column + 1;
+      const down = Math.max(...tileEntries.map(([, row]) => row)) - first.row + 1;
+      const kept = Array.from({ length: across * down });
+      for (const [column, row, values] of tileEntries)
+        kept[(row - first.row) * across + column - first.column] = values;
+      const start = tiles.boundsOf(first);
+      parts.push({
+        id,
+        area,
+        kept,
+        first,
+        across,
+        columns,
+        rows,
+        minX,
+        minZ,
+        eastOfTiles: minX - start.minX,
+        southOfTiles: minZ - start.minZ,
+      });
+    }
+
     /**
      * Cut a reach's grid into tiles and keep them. The grid itself is not kept.
      * @param {object} grid The reach's values, row by row, in cells a metre wide.
-     * @param {Float32Array} grid.values All channels of the first cell, then of the next, and so on.
-     * @param {number} grid.columns Cells from west to east.
-     * @param {number} grid.rows Cells from north to south.
-     * @param {number} grid.minX Its west edge, a whole number of metres.
-     * @param {number} grid.minZ Its north edge, a whole number of metres.
-     * @param {{minX: number, maxX: number, minZ: number, maxZ: number}} area The positions that this reach answers for, unless an
-     *   earlier one does. Those past the grid's edge take the value there.
+     * @param {{minX: number, maxX: number, minZ: number, maxZ: number}} area The positions that this reach answers for.
      * @param {Array<{column: number, row: number}>} wanted The tiles to keep.
+     * @param {string} [id] Optional reach identifier for lookup, export, and eviction.
      */
-    function add(grid, area, wanted) {
-      const [columns, rows] = ["column", "row"].map((axis) => wanted.map((tile) => tile[axis]));
-      const first = { column: Math.min(...columns), row: Math.min(...rows) };
-      const across = Math.max(...columns) - first.column + 1;
-      const kept = Array.from({ length: across * (Math.max(...rows) - first.row + 1) });
-      for (const tile of wanted)
-        kept[(tile.row - first.row) * across + tile.column - first.column] = cutTile(
-          grid,
-          channels,
-          tile,
-        );
-      const start = tiles.boundsOf(first);
-      parts.push({
-        area,
-        kept,
-        across,
-        columns: grid.columns,
-        rows: grid.rows,
-        minX: grid.minX,
-        minZ: grid.minZ,
-        eastOfTiles: grid.minX - start.minX,
-        southOfTiles: grid.minZ - start.minZ,
-      });
+    function add(grid, area, wanted, id = null) {
+      const tileEntries = wanted.map((tile) => [
+        tile.column,
+        tile.row,
+        cutTile(grid, channels, tile),
+      ]);
+      addTiles(
+        id,
+        { area, columns: grid.columns, rows: grid.rows, minX: grid.minX, minZ: grid.minZ },
+        tileEntries,
+      );
+    }
+
+    /** Tell whether tiles for a reach id are currently loaded. */
+    const has = (id) => parts.some((part) => part.id === id);
+
+    /** Remove a reach's stored tiles so its CPU memory is freed on eviction. */
+    function remove(id) {
+      for (let i = parts.length - 1; i >= 0; i--) {
+        if (parts[i].id === id) parts.splice(i, 1);
+      }
+    }
+
+    /** Export a reach's stored tiles and grid metadata for baking. */
+    function exportPart(id) {
+      const part = parts.find((each) => each.id === id);
+      if (!part) return null;
+      const tileEntries = [];
+      for (let i = 0; i < part.kept.length; i++) {
+        const values = part.kept[i];
+        if (!values) continue;
+        const column = part.first.column + (i % part.across);
+        const row = part.first.row + Math.floor(i / part.across);
+        tileEntries.push([column, row, values]);
+      }
+      return {
+        columns: part.columns,
+        rows: part.rows,
+        minX: part.minX,
+        minZ: part.minZ,
+        tiles: tileEntries,
+      };
     }
 
     /** Find the reach that answers for a position. */
@@ -127,6 +171,6 @@ WeirPool.createTiledField = (() => {
       return part.kept[down * part.across + across];
     }
 
-    return { add, read, tileAt };
+    return { add, addTiles, has, remove, exportPart, read, tileAt };
   };
 })();

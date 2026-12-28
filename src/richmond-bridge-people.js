@@ -376,5 +376,10 @@ WeirPool.richmondBridgePeople = (() => {
    */
   const update = (moment) => animate?.(moment);
 
-  return { build, update };
+  /** Release the animation closure when the richmond reach is unloaded. */
+  function dispose() {
+    animate = null;
+  }
+
+  return { build, update, dispose };
 })();

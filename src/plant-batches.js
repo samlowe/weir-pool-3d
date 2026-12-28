@@ -82,6 +82,7 @@ WeirPool.plantBatches = (() => {
   /** Create the materials for the picture and for shadows. */
   function createMaterials(foliage, texture) {
     const picture = foliage.clone();
+    delete picture.userData.shared;
     picture.userData.textures = [texture];
     picture.onBeforeCompile = (shader, renderer) => {
       foliage.onBeforeCompile(shader, renderer);
@@ -148,9 +149,14 @@ WeirPool.plantBatches = (() => {
       const { boundingSphere } = lodModels[model][0];
       mesh.boundingSphere.union(boundingSphere.clone().applyMatrix4(matrix));
     });
+    const shadowedCount = plants.filter(({ isShadowed }) => isShadowed).length;
     mesh.userData.plantLod = { geometries: lodGeometries, current: 0 };
+    mesh.userData.plantBatch = {
+      shadowedCount,
+      modelTexture: materials.picture.userData.textures[0],
+    };
     mesh.customDepthMaterial = materials.shadow;
-    limitShadows(mesh, plants.filter(({ isShadowed }) => isShadowed).length);
+    limitShadows(mesh, shadowedCount);
     return mesh;
   }
 
@@ -194,5 +200,5 @@ WeirPool.plantBatches = (() => {
     return [...batches.values()].map((plants) => createBatch(plants, lodModels, starts, materials));
   }
 
-  return { gather, setLod };
+  return { gather, setLod, createMaterials, limitShadows };
 })();

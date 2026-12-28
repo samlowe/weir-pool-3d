@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <title>Bake clearance and current fields</title>
+    <style>
+      body {
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+        max-width: 780px;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      button {
+        font: inherit;
+        padding: 0.45rem 0.9rem;
+        margin-right: 0.5rem;
+      }
+      pre {
+        background: #f5f5f5;
+        padding: 1rem;
+        overflow: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Bake per-reach clearance &amp; current fields</h1>
+    <p>
+      Computes exact clearances, as-if-last planting clearances, coarse grid, and 100-cumec river
+      flow patterns, then emits per-reach files for <code>src/baked-fields/</code>.
+    </p>
+    <p>
+      <button id="bake" type="button">Bake all files</button>
+      <button id="check" type="button">Check against existing files</button>
+    </p>
+    <pre id="log">Loading game scripts…</pre>
+    <script src="bake-fields.js"></script>
+  </body>
+</html>

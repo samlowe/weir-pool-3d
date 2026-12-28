@@ -73,15 +73,19 @@
   /** Time in each frame to spend on building the reaches that are not needed yet: the least, in milliseconds, and share of a slow frame. */
   const BUILDING_TIME = { least: 5, share: 0.2 };
   /** Metres past the haze to have reaches ready, as the camera may be some way from the boat. */
-  const BUILDING_MARGIN = 150;
+  const BUILDING_MARGIN = 250;
+  /** Metres past the haze within which reaches must be fields-ready (protected simulation window). */
+  const SIMULATE_MARGIN = 400;
   /** Metres past the haze within which upcoming reaches are pre-built incrementally between frames. */
-  const PRELOAD_MARGIN = 450;
+  const PRELOAD_MARGIN = 550;
+  /** Metres past the haze beyond which reaches are evicted (450 m hysteresis past PRELOAD_MARGIN). */
+  const EVICT_MARGIN = 1000;
   /** Metres around the boat within which shadow casters behind the camera stay visible so their shadows do not pop. */
   const SHADOW_KEEP_RADIUS = 140;
   /** Share of the haze distance beyond which scenery is omitted from rippled water reflections. */
-  const REFLECTION_HAZE_SHARE = 0.75;
-  /** Effective-distance thresholds (metres at 50 deg FOV) for 3-tier foliage LOD with hysteresis. */
-  const LOD_THRESHOLDS = { enter1: 150, exit1: 135, enter2: 380, exit2: 360, reflection2: 200 };
+  const REFLECTION_HAZE_SHARE = 1.0;
+  /** Effective-distance thresholds (metres at 50 deg FOV) for foliage LOD with hysteresis (both main view and reflections avoid visible mid-range swaps). */
+  const LOD_THRESHOLDS = { enter1: 700, exit1: 650, reflection2: 700 };
   const TAN_HALF_BASE_FOV = Math.tan(THREE.MathUtils.degToRad(25));
   /** Squared boat displacement (metres^2) that forces a shadow refresh under 30 Hz shadow cadence. */
   const SHADOW_MOVE_LIMIT_SQ = 3 * 3;
@@ -89,7 +93,15 @@
   /** Ordered quality tiers from full quality (0) to minimum (5), degrading cheap levers before viewport scale. */
   const QUALITY_TIERS = [
     {
-      reflectionEdge: 512,
+      reflectionEdge: 768,
+      reflectionInterval: 1,
+      shadowPixels: 2048,
+      shadowInterval: 1,
+      lodScale: 1.0,
+      scale: 1.0,
+    },
+    {
+      reflectionEdge: 640,
       reflectionInterval: 1,
       shadowPixels: 2048,
       shadowInterval: 1,
@@ -98,42 +110,34 @@
     },
     {
       reflectionEdge: 512,
-      reflectionInterval: 2,
-      shadowPixels: 2048,
-      shadowInterval: 1,
-      lodScale: 0.85,
+      reflectionInterval: 1,
+      shadowPixels: 1024,
+      shadowInterval: 2,
+      lodScale: 0.95,
       scale: 1.0,
     },
     {
-      reflectionEdge: 384,
-      reflectionInterval: 2,
+      reflectionEdge: 512,
+      reflectionInterval: 1,
       shadowPixels: 1024,
       shadowInterval: 2,
-      lodScale: 0.7,
-      scale: 1.0,
-    },
-    {
-      reflectionEdge: 384,
-      reflectionInterval: 2,
-      shadowPixels: 1024,
-      shadowInterval: 2,
-      lodScale: 0.7,
+      lodScale: 0.9,
       scale: 0.85,
     },
     {
-      reflectionEdge: 384,
-      reflectionInterval: 2,
+      reflectionEdge: 512,
+      reflectionInterval: 1,
       shadowPixels: 1024,
       shadowInterval: 2,
-      lodScale: 0.6,
+      lodScale: 0.85,
       scale: 0.7,
     },
     {
-      reflectionEdge: 320,
-      reflectionInterval: 2,
+      reflectionEdge: 448,
+      reflectionInterval: 1,
       shadowPixels: 1024,
       shadowInterval: 2,
-      lodScale: 0.55,
+      lodScale: 0.8,
       scale: isHiDpi ? 0.55 : 0.45,
     },
   ];
@@ -203,8 +207,15 @@
   addToScene([structures.group, traffic.group, wildlife.group, slipway.group]);
   addToScene(unreflectedActors, { isReflected: false });
   const reachBuilder = WeirPool.createReachBuilder({
-    fillReach: water.fillReach,
+    claimReach: water.claimReach,
+    releaseReach: water.releaseReach,
+    tileCountFor: water.tileCountFor,
+    freeSlotCount: water.freeSlotCount,
+    isClaimed: water.isClaimed,
+    addReachSurface: water.addReachSurface,
+    onReachReady: (id) => traffic.onReachReady(id),
     addScenery: addReach,
+    removeReach,
   });
   const fixedScenery = [structures.group];
   for (const createScenery of [
@@ -220,9 +231,12 @@
     WeirPool.createBoatTestReach,
     WeirPool.createMallardPlace,
     WeirPool.createLockIslands,
-    () => WeirPool.createLandscape({ postpone: reachBuilder.postpone }),
+    () => {
+      const landscape = WeirPool.createLandscape({ postpone: reachBuilder.postpone });
+      if (landscape.userData.shared) reachBuilder.initWorker(landscape.userData.shared);
+      return landscape;
+    },
     WeirPool.createObelisk,
-    ...(WeirPool.createRadnor ? [WeirPool.createRadnor] : []),
   ]) {
     const scenery = createScenery();
     addToScene([scenery]);
@@ -249,7 +263,11 @@
   let shadowDirty = true;
   const lastShadowFocus = new THREE.Vector2(NaN, NaN);
   const pendingUploads = [];
+  const residentReaches = new Map();
   const uploadedTextures = new WeakSet();
+  let travelId = 0;
+  let isCommitting = false;
+  let isTravelPaused = false;
   let shownView = "";
   let shownStatus = "";
   let shownKnots = 0;
@@ -286,20 +304,23 @@
   }
 
   /** Register a reach already added to the scene for culling, reflection refresh, and geometry release. */
-  function registerReach(scenery) {
-    hazyScenery.push(...findHazyScenery([scenery]));
+  function registerReach(scenery, id) {
+    const groups = findHazyScenery([scenery]);
+    hazyScenery.push(...groups);
+    if (id) residentReaches.set(id, { scenery, groups });
     water.invalidateReflection();
+    shadowDirty = true;
     scenery.traverse((object) => object.geometry && WeirPool.util.releaseGeometry(object));
   }
 
   /** Add a reach's scenery to the scene immediately, registering it for culling and releasing CPU geometry. */
-  function addReachNow(scenery) {
+  function addReachNow(scenery, id) {
     addToScene([scenery]);
-    registerReach(scenery);
+    registerReach(scenery, id);
   }
 
   /** Collect un-uploaded GPU textures and one representative mesh per unique material for paced reach staging. */
-  function enqueueReach(scenery) {
+  function enqueueReach(scenery, id) {
     const textures = [];
     const seenTextures = new Set();
     const meshes = [];
@@ -323,13 +344,41 @@
         }
       }
     });
-    pendingUploads.push({ scenery, textures, meshes, texIndex: 0, meshIndex: 0 });
+    pendingUploads.push({ id, scenery, textures, meshes, texIndex: 0, meshIndex: 0 });
   }
 
   /** Add a reach's scenery immediately when built synchronously, or stage its GPU uploads across frames. */
-  function addReach(scenery, { immediate = false } = {}) {
-    if (immediate) addReachNow(scenery);
-    else enqueueReach(scenery);
+  function addReach(scenery, { immediate = false, id } = {}) {
+    if (immediate) addReachNow(scenery, id);
+    else enqueueReach(scenery, id);
+  }
+
+  /** Unconditionally tear down a reach's staged/resident scenery, tidal surface, pool slots, and local actors. */
+  function removeReach(id) {
+    for (let i = pendingUploads.length - 1; i >= 0; i--) {
+      if (pendingUploads[i].id !== id) continue;
+      const [entry] = pendingUploads.splice(i, 1);
+      WeirPool.util.disposeObject(entry.scenery);
+    }
+    const resident = residentReaches.get(id);
+    if (resident) {
+      scene.remove(resident.scenery);
+      for (const group of resident.groups) {
+        const index = hazyScenery.indexOf(group);
+        if (index >= 0) hazyScenery.splice(index, 1);
+      }
+      WeirPool.util.disposeObject(resident.scenery);
+      residentReaches.delete(id);
+      if (id === "richmond") WeirPool.richmondBridgePeople?.dispose?.();
+    }
+    water.removeReachSurface(id);
+    water.releaseReach(id);
+    traffic.onReachReleased(id);
+    WeirPool.world.releaseReach(id);
+    riverFlow.releaseReach(id);
+    if (!WeirPool.bakedFields?.keepRaw && WeirPool.BAKED_FIELDS) delete WeirPool.BAKED_FIELDS[id];
+    water.invalidateReflection();
+    shadowDirty = true;
   }
 
   /** Advance the front staged reach by uploading one texture or compiling up to two representative materials. */
@@ -359,13 +408,10 @@
     }
     pendingUploads.shift();
     scene.add(entry.scenery);
-    registerReach(entry.scenery);
+    registerReach(entry.scenery, entry.id);
+    if (entry.id) reachBuilder.markResident(entry.id);
     return true;
   }
-
-  /** Distance from a point to a reach bounding box in metres. */
-  const distanceToBounds = ({ minX, maxX, minZ, maxZ }, { x, z }) =>
-    Math.hypot(x - WeirPool.util.clamp(x, minX, maxX), z - WeirPool.util.clamp(z, minZ, maxZ));
 
   /** Immediately finalize any staged reaches matching predicate, returning whether any were flushed. */
   function flushPendingUploads(predicate = () => true) {
@@ -373,7 +419,8 @@
     for (let i = pendingUploads.length - 1; i >= 0; i--) {
       if (!predicate(pendingUploads[i])) continue;
       const [entry] = pendingUploads.splice(i, 1);
-      addReachNow(entry.scenery);
+      addReachNow(entry.scenery, entry.id);
+      if (entry.id) reachBuilder.markResident(entry.id);
       flushed = true;
     }
     return flushed;
@@ -382,40 +429,31 @@
   /** Find how far from the boat the reaches have to be ready, in metres. */
   const buildingReach = () => scene.fog.far + BUILDING_MARGIN;
 
+  /** Find how far from the boat reaches must stay fields-ready (protected simulation window). */
+  const simulateReach = () => scene.fog.far + SIMULATE_MARGIN;
+
   /** Find how far from the boat upcoming reaches are pre-built incrementally, in metres. */
   const preloadReach = () => scene.fog.far + PRELOAD_MARGIN;
 
-  /**
-   * Make sure of the reaches that may be in sight of the boat, which may have been put down anywhere.
-   * @returns {boolean} Whether any reach had to be built or flushed synchronously.
-   */
-  function finishReachesInSight() {
-    const reach = buildingReach();
-    const didFlush = flushPendingUploads(
-      ({ scenery }) =>
-        !scenery.userData.bounds || distanceToBounds(scenery.userData.bounds, boat) < reach,
-    );
-    if (reachBuilder.isReadyNear(boat, reach)) return didFlush;
-    reachBuilder.finishNear(boat, reach);
-    return true;
-  }
+  /** Find how far from the boat reaches are evicted, in metres. */
+  const evictReach = () => scene.fog.far + EVICT_MARGIN;
 
   /**
-   * Get on with staging GPU uploads or building upcoming reaches within the preload horizon.
+   * Get on with staging GPU uploads, evicting far reaches, or building upcoming reaches within the preload horizon.
    * @returns {boolean} Whether any upload or reach-building work ran on this frame.
    */
   function buildReachesAhead(elapsed) {
     let didWork = stepPendingUploads();
-    if (!didWork && !reachBuilder.isFinished()) {
+    if (!didWork) {
       didWork = reachBuilder.work(
         boat,
         Math.max(BUILDING_TIME.least, Math.min(elapsed, 250) * BUILDING_TIME.share),
-        preloadReach(),
+        {
+          preloadRadius: preloadReach(),
+          simulateRadius: simulateReach(),
+          evictRadius: evictReach(),
+        },
       );
-    }
-    if (reachBuilder.isFinished() && !pendingUploads.length && reflectionStandIn) {
-      reflectionStandIn.dispose();
-      reflectionStandIn = null;
     }
     return didWork;
   }
@@ -476,9 +514,7 @@
     }
     let next = plantLod.current;
     if (effectiveDist < LOD_THRESHOLDS.exit1 * lodScale) next = 0;
-    else if (effectiveDist > LOD_THRESHOLDS.enter2 * lodScale) next = 2;
-    else if (next === 0 && effectiveDist > LOD_THRESHOLDS.enter1 * lodScale) next = 1;
-    else if (next === 2 && effectiveDist < LOD_THRESHOLDS.exit2 * lodScale) next = 1;
+    else if (effectiveDist > LOD_THRESHOLDS.enter1 * lodScale) next = 1;
     plantLod.current = next;
     WeirPool.plantBatches.setLod(piece, next);
   }
@@ -618,23 +654,111 @@
     return true;
   }
 
-  /** Go to a place chosen from the menu, saying so if the river there has to be built first. */
-  function travelTo(place) {
-    if (place.isLaunch || reachBuilder.isReadyNear(place, buildingReach())) {
+  /** Go to a place chosen from the menu using Prepare -> Commit -> Rollback with a non-supersedable Commit lock. */
+  async function travelTo(place) {
+    if (isCommitting) return;
+    if (place.isLaunch) {
+      travelId++;
+      isTravelPaused = false;
+      loading.remove();
+      reachBuilder.finishNear(dynamics.start, buildingReach(), {
+        simulateRadius: simulateReach(),
+        evictRadius: evictReach(),
+      });
       flushPendingUploads();
       goTo(place);
       return;
     }
+    if (reachBuilder.isReadyNear(place, buildingReach(), simulateReach())) {
+      travelId++;
+      isTravelPaused = false;
+      loading.remove();
+      flushPendingUploads();
+      const placed =
+        goTo(place) ||
+        (() => {
+          const reach = WeirPool.reaches.at(place.x, place.z);
+          const fallback = reach?.course?.[0];
+          return Boolean(fallback && goTo({ x: fallback[0], z: fallback[1] }));
+        })();
+      if (placed) reachBuilder.evictFar(place, evictReach());
+      return;
+    }
+    const myId = ++travelId;
+    const originPose = { x: boat.x, z: boat.z, heading: boat.heading };
+    isTravelPaused = true;
     showInterruption(`Getting ${place.name} ready…`, { isWaiting: true, canRetry: false });
-    requestAnimationFrame(() =>
-      setTimeout(() => {
-        if (renderer.getContext().isContextLost()) return;
-        reachBuilder.finishNear(place, buildingReach());
-        flushPendingUploads();
-        goTo(place);
-        loading.remove();
-      }),
-    );
+    try {
+      await reachBuilder.prepareAssetsNear(place, simulateReach());
+    } catch (error) {
+      console.warn(`Could not prepare ${place.name}:`, error.message);
+      if (myId !== travelId || renderer.getContext().isContextLost()) return;
+      showInterruption(`Couldn't load ${place.name}. Check your connection and try again.`, {
+        isWaiting: false,
+        canRetry: true,
+        onRetry: () => travelTo(place),
+        onCancel: () => {
+          travelId++;
+          isTravelPaused = false;
+          loading.remove();
+        },
+      });
+      return;
+    }
+    if (myId !== travelId || renderer.getContext().isContextLost()) return;
+    const placeMenu = element("place");
+    isCommitting = true;
+    placeMenu.disabled = true;
+    let canResume = false;
+    /** Restore the origin window on Commit failure or failed placement. */
+    const restoreOrigin = async () => {
+      await reachBuilder.prepareAssetsNear(originPose, simulateReach());
+      reachBuilder.finishNear(originPose, buildingReach(), {
+        simulateRadius: simulateReach(),
+        evictRadius: evictReach(),
+      });
+      flushPendingUploads();
+    };
+    try {
+      reachBuilder.finishNear(place, buildingReach(), {
+        simulateRadius: simulateReach(),
+        evictRadius: evictReach(),
+      });
+      flushPendingUploads();
+      if (goTo(place)) {
+        canResume = true;
+      } else {
+        const reach = WeirPool.reaches.at(place.x, place.z);
+        const fallback = reach?.course?.[0];
+        if (fallback && goTo({ x: fallback[0], z: fallback[1] })) {
+          canResume = true;
+        } else {
+          await restoreOrigin();
+          canResume = true;
+        }
+      }
+    } catch (error) {
+      console.error(`Failed to travel to ${place.name}:`, error);
+      if (!renderer.getContext().isContextLost()) {
+        try {
+          await restoreOrigin();
+          canResume = true;
+        } catch (rollbackError) {
+          console.error("Failed to restore origin after travel error:", rollbackError);
+          showInterruption("Couldn't move to that part of the river. Try reloading the page.", {
+            isWaiting: false,
+            canRetry: true,
+          });
+        }
+      }
+    } finally {
+      isCommitting = false;
+      placeMenu.disabled = false;
+    }
+    if (canResume && !renderer.getContext().isContextLost()) {
+      isTravelPaused = false;
+      loading.remove();
+    }
   }
 
   /** Press or release a driving key, taking the helm if the autopilot has it. */
@@ -924,16 +1048,15 @@
     const elapsed = Math.max(0, now - lastFrame);
     lastFrame = now;
     if (!options.has("fixed") && !didBuildLastFrame) adaptQuality(elapsed, elapsed / 1000);
-    const dt = isPaused ? 0 : Math.min(elapsed / 1000, MAX_FRAME);
+    const dt = isPaused || isTravelPaused ? 0 : Math.min(elapsed / 1000, MAX_FRAME);
     simulate(dt);
-    const didFinishInSight = finishReachesInSight();
     water.advanceWake(boat, dt, traffic.craft);
     lifeboat.root.position.set(boat.x, boat.y, boat.z);
     lifeboat.root.rotation.set(boat.pitch, boat.heading, boat.roll);
     lifeboat.animate(boat, time, dt);
     slipway.update(time, dt, boat, launch);
     footbridgePeople.update({ time, dt, boat });
-    WeirPool.richmondBridgePeople.update({ time, dt, boat });
+    WeirPool.richmondBridgePeople?.update({ time, dt, boat });
     lockPeople.update({ time, dt, boat });
     pontoonWatcher.update({ time, dt, boat });
     lifeboat.crew[0].person.visible = !cameras.hidesHelm();
@@ -968,7 +1091,7 @@
     refreshView();
     refreshStatus(dt);
     refreshSpeed();
-    didBuildLastFrame = didFinishInSight || buildReachesAhead(elapsed);
+    didBuildLastFrame = !isTravelPaused && buildReachesAhead(elapsed);
   }
 
   /** Describe the trip as it stands in the terms of the page address, with autopilot added if that is driving. */
@@ -987,11 +1110,21 @@
     return trip;
   }
 
-  /** Cover the scene, which can no longer be drawn, with the loading screen and a message. */
-  function showInterruption(message, { isWaiting, canRetry }) {
+  /** Cover the scene with the loading screen and message, wiring managed Retry and optional Cancel handlers. */
+  function showInterruption(
+    message,
+    { isWaiting, canRetry, onRetry = () => location.reload(), onCancel = null },
+  ) {
     loading.querySelector(".spinner").hidden = !isWaiting;
     loading.querySelector(".message").textContent = message;
-    loading.querySelector(".retry").hidden = !canRetry;
+    const retry = loading.querySelector(".retry");
+    retry.hidden = !canRetry;
+    retry.onclick = canRetry ? onRetry : null;
+    const cancel = loading.querySelector(".cancel");
+    if (cancel) {
+      cancel.hidden = !onCancel;
+      cancel.onclick = onCancel;
+    }
     canvas.after(loading);
   }
 
@@ -1015,7 +1148,6 @@
 
   /** Carry on from the same place in a fresh page if the browser drops the scene's graphics, once it can draw again. */
   function reloadAfterContextLoss() {
-    loading.querySelector(".retry").addEventListener("click", () => location.reload());
     canvas.addEventListener("webglcontextlost", () => {
       WeirPool.resume.keep(describeTrip());
       renderer.setAnimationLoop(null);
@@ -1035,31 +1167,56 @@
     renderer.setAnimationLoop(frame);
   }
 
-  bindControls();
-  reloadAfterContextLoss();
-  window.addEventListener("resize", resize);
-  resize();
-  const addressedPlace = places.fromAddress(options);
-  const isPlaced = addressedPlace !== undefined && goTo(addressedPlace);
-  if (isPlaced && options.get("autopilot") === "on") setAutopilot(true);
-  const skip = places.readNumber(options, "skip") ?? 0;
-  if (options.has("fixed") || skip > 0) reachBuilder.finishAll();
-  if (!isPlaced && skip > 0) skipAhead(Math.min(skip, LONGEST_SKIP));
-  if (options.has("view")) cameras.select(options.get("view"));
-  WeirPool.debug = {
-    scene,
-    sky,
-    water,
-    boat,
-    dynamics,
-    launch,
-    traffic,
-    wildlife,
-    renderer,
-    camera,
-    frame,
-    adaptQuality,
-    qualityTier: () => tierIndex,
-  };
-  renderer.setAnimationLoop(revealFirstFrame);
+  /** Load initial reaches near the starting or deep-linked place, then reveal the first frame. */
+  async function start() {
+    bindControls();
+    reloadAfterContextLoss();
+    window.addEventListener("resize", resize);
+    window.addEventListener("online", () => reachBuilder.retryFailed(boat, preloadReach()));
+    resize();
+    const addressedPlace = places.fromAddress(options);
+    const target = addressedPlace && !addressedPlace.isLaunch ? addressedPlace : boat;
+    const skip = places.readNumber(options, "skip") ?? 0;
+    if (options.has("allReaches")) {
+      await reachBuilder.prepareAssetsNear(target, Infinity);
+      reachBuilder.finishAll();
+    } else {
+      await reachBuilder.prepareAssetsNear(target, simulateReach());
+      reachBuilder.finishNear(target, buildingReach(), {
+        simulateRadius: simulateReach(),
+        evictRadius: evictReach(),
+      });
+    }
+    flushPendingUploads();
+    const isPlaced = addressedPlace !== undefined && goTo(addressedPlace);
+    if (isPlaced && options.get("autopilot") === "on") setAutopilot(true);
+    if (!isPlaced && skip > 0) skipAhead(Math.min(skip, LONGEST_SKIP));
+    if (options.has("view")) cameras.select(options.get("view"));
+    WeirPool.debug = {
+      scene,
+      sky,
+      water,
+      boat,
+      dynamics,
+      launch,
+      traffic,
+      wildlife,
+      renderer,
+      camera,
+      frame,
+      adaptQuality,
+      reachBuilder,
+      travelTo,
+      qualityTier: () => tierIndex,
+    };
+    renderer.setAnimationLoop(revealFirstFrame);
+  }
+
+  start().catch((error) => {
+    console.error("Failed to start 3D scene:", error);
+    showInterruption("Couldn't finish loading. Check your connection and try again.", {
+      isWaiting: false,
+      canRetry: true,
+    });
+  });
 })();

@@ -2,9 +2,8 @@
  * The river's flow over the weir and down the tidal river: how fast the water runs at each place for a flow in cumecs
  * (cubic metres a second).
  *
- * The pattern is worked out once, reach by reach, by src/reach-flow.js. It runs fast in deep midstream and in narrows and
- * slowly by the banks, and goes round pontoons and moored boats, leaving slack water behind them. Only its speed then
- * changes with the flow. The weir's reach is worked out at once, and the rest when they are asked for, as few visitors need them all at first.
+ * Uses per-reach pre-baked current fields when valid against BAKED_MANIFEST, falling back to runtime PDE solving
+ * (src/reach-flow.js) from the nearest valid upstream predecessor whenever any reach is missing or stale.
  */
 WeirPool.riverFlow = (() => {
   const { world, util, tiles } = WeirPool;
@@ -36,10 +35,10 @@ WeirPool.riverFlow = (() => {
   /** Wave height multiplier added for each m/s of current. */
   const CHOP_PER_SPEED = 0.5;
 
-  /** Every position, for the reach that also answers for the river past its end. */
-  const EVERYWHERE = { minX: -Infinity, maxX: Infinity, minZ: -Infinity, maxZ: Infinity };
-
   const weirBox = tiles.grow(tiles.around(world.weir), INFLOW.to);
+  const allReaches = WeirPool.reaches.all();
+  const lastReach = allReaches[allReaches.length - 1];
+  const weirBounds = allReaches[0].bounds;
 
   /** Find how much of the flow over the weir joins the river at a position: that at its foot, by how hard it discharges there. */
   function weirInflowAt(x, z) {
@@ -117,54 +116,156 @@ WeirPool.riverFlow = (() => {
     });
   }
 
-  /** The velocities in m/s at the flow they are worked out for, with x and z for each cell. Reaches not worked out yet have none. */
+  /** Describe deterministic flow-solver inputs for a reach for manifest fingerprinting. */
+  function flowInputsFor(id) {
+    const reach = WeirPool.reaches.find(id);
+    if (id === "weir") {
+      const weirSamples = [];
+      for (let along = 0; along <= world.weirLength; along += 1)
+        weirSamples.push(Math.round(world.weirStrength(along) * 1e4));
+      return {
+        weir: world.weir,
+        weirSamples,
+        obstacles: world.bakingInfo.testReachObstacles,
+        PATTERN_FLOW,
+        OBSTACLE_MARGIN,
+        INFLOW,
+        ROUGH_WATER,
+      };
+    }
+    return {
+      bounds: reach.bounds,
+      cuts: reach.map.cuts,
+      PATTERN_FLOW,
+      LOWER_ACCURACY,
+    };
+  }
+
+  /** Run the full all-reach boot manifest scan (~6 ms total, zero rasterisation). */
+  if (WeirPool.bakedFields) {
+    WeirPool.bakedFields.scanManifest(world.bakingInfo.measuredReaches, flowInputsFor);
+  }
+
+  /** The velocities in m/s at the flow they are worked out for, with x and z for each cell. Reaches not loaded have none. */
   const pattern = WeirPool.createTiledField(2);
-  /** Their average where the last reach ends, for the river beyond, or none until that reach is worked out. */
+  /** Their average where the last reach ends, for the river beyond. */
   const outflow = { x: 0, z: 0 };
-  /** The ids of the reaches worked out so far. */
-  const solved = new Set();
+  /** Outflow profiles leaving each reach, kept for single-reach runtime fallback and baking. */
+  const leavingProfiles = new Map();
 
-  /**
-   * Work out the pattern of the current, reach by reach downstream. What was measured of each reach is let go once it has been used.
-   * @yields {undefined} Wherever the work may be broken off, which includes the end of each reach.
-   */
-  function* solveReaches() {
-    const reaches = WeirPool.reaches.all();
-    const last = reaches[reaches.length - 1];
-    let above = null;
-    for (const reach of reaches) {
-      const raster = world.takeRaster(reach.id);
-      yield;
-      above = yield* WeirPool.solveReachFlow(
-        above ? describeLowerReach(raster, reach, above.leaving) : describeWeirReach(raster),
+  /** Solve a single reach's flow at runtime given its upstream leaving Map, storing its leaving profile and optionally its tiles. */
+  function* solveSingleReach(reach, arriving, { storeTiles = true } = {}) {
+    const raster = world.takeRaster(reach.id);
+    yield;
+    const solved = yield* WeirPool.solveReachFlow(
+      arriving ? describeLowerReach(raster, reach, arriving) : describeWeirReach(raster),
+    );
+    const { velocities } = solved;
+    if (storeTiles) {
+      pattern.add(velocities, reach.bounds, tilesWithCurrent(velocities), reach.id);
+      if (reach === lastReach) Object.assign(outflow, solved.outflow);
+      WeirPool.bakedFields?.recordSource(
+        reach.id,
+        "current",
+        WeirPool.BAKED_FIELDS?.[reach.id] ? "worked out (stale)" : "worked out",
       );
-      const { velocities } = above;
-      pattern.add(
-        velocities,
-        reach === last ? EVERYWHERE : reach.bounds,
-        tilesWithCurrent(velocities),
-      );
-      if (reach === last) Object.assign(outflow, above.outflow);
-      solved.add(reach.id);
-      yield;
     }
+    leavingProfiles.set(reach.id, solved.leaving);
+    yield;
   }
 
-  const solving = solveReaches();
+  /** Try loading a reach's current tiles and leaving profile from its pre-baked payload. */
+  function tryLoadBaked(reach, reachIndex, { storeTiles = true } = {}) {
+    const bakedFields = WeirPool.bakedFields;
+    const prevId = reachIndex > 0 ? allReaches[reachIndex - 1].id : null;
+    const baked = WeirPool.BAKED_FIELDS?.[reach.id];
+    if (!bakedFields?.isCurrentValid(reach.id, reachIndex, prevId, baked)) return false;
+    const expectedLeavingHash = WeirPool.BAKED_MANIFEST?.reaches?.[reach.id]?.leavingHash;
+    if (!bakedFields.isValidLeaving(baked.leaving, expectedLeavingHash)) {
+      console.warn(`Malformed baked leaving profile for ${reach.id}, recomputing.`);
+      return false;
+    }
+    if (storeTiles) {
+      try {
+        const span = tiles.SIZE + 2;
+        const { columns, rows, minX, minZ, tiles: encoded } = baked.current;
+        const decoded = encoded.map(([col, row, text]) => [
+          col,
+          row,
+          bakedFields.decodeCurrent(text, span, span),
+        ]);
+        pattern.addTiles(reach.id, { area: reach.bounds, columns, rows, minX, minZ }, decoded);
+        if (reach === lastReach && baked.outflow) Object.assign(outflow, baked.outflow);
+        bakedFields.recordSource(reach.id, "current", "baked");
+      } catch (error) {
+        console.warn(`Malformed baked current for ${reach.id}, recomputing:`, error.message);
+        return false;
+      }
+    }
+    leavingProfiles.set(reach.id, new Map(baked.leaving));
+    return true;
+  }
+
+  /** Find a validated leaving profile for an upstream reach from memory or its loaded bake payload. */
+  function validLeavingFor(reachIndex) {
+    const reach = allReaches[reachIndex];
+    if (leavingProfiles.has(reach.id)) return leavingProfiles.get(reach.id);
+    const bakedFields = WeirPool.bakedFields;
+    const prevId = reachIndex > 0 ? allReaches[reachIndex - 1].id : null;
+    const baked = WeirPool.BAKED_FIELDS?.[reach.id];
+    const expectedHash = WeirPool.BAKED_MANIFEST?.reaches?.[reach.id]?.leavingHash;
+    if (
+      bakedFields?.isCurrentValid(reach.id, reachIndex, prevId, baked) &&
+      bakedFields.isValidLeaving(baked.leaving, expectedHash)
+    ) {
+      const map = new Map(baked.leaving);
+      leavingProfiles.set(reach.id, map);
+      return map;
+    }
+    return null;
+  }
 
   /**
-   * Work out the pattern a step at a time as far down as a reach. Several callers may take turns, as they share the work.
+   * Ensure a reach's current tiles are loaded, decoding from baked data when valid or solving from the nearest
+   * valid upstream predecessor otherwise.
    * @param {string} id The reach's id.
-   * @yields {undefined} Wherever the work may be broken off.
+   * @yields {undefined} Between runtime solve steps if fallback is required.
    */
-  function* solveDownTo(id) {
-    while (!solved.has(id)) {
-      solving.next();
-      yield;
+  function* ensureReach(id) {
+    if (pattern.has(id)) return;
+    const targetIndex = allReaches.findIndex((reach) => reach.id === id);
+    if (targetIndex < 0) return;
+    const target = allReaches[targetIndex];
+    if (tryLoadBaked(target, targetIndex)) return;
+    let startIndex = targetIndex;
+    let arriving = null;
+    while (startIndex > 0) {
+      arriving = validLeavingFor(startIndex - 1);
+      if (arriving) break;
+      startIndex--;
+    }
+    for (let i = startIndex; i <= targetIndex; i++) {
+      const reach = allReaches[i];
+      if (i < targetIndex && leavingProfiles.has(reach.id)) {
+        arriving = leavingProfiles.get(reach.id);
+        continue;
+      }
+      if (i < targetIndex && tryLoadBaked(reach, i, { storeTiles: false })) {
+        arriving = leavingProfiles.get(reach.id);
+        continue;
+      }
+      yield* solveSingleReach(reach, arriving, { storeTiles: i === targetIndex });
+      arriving = leavingProfiles.get(reach.id);
     }
   }
 
-  util.finishSteps(solveDownTo("weir"));
+  /** Release a lower reach's current tiles from RAM on eviction. */
+  function releaseReach(id) {
+    if (id === "weir") return;
+    pattern.remove(id);
+  }
+
+  util.finishSteps(ensureReach("weir"));
   let cumecs = FLOW.usual;
 
   /** Find how fast the river runs now, as a multiple of the pattern's speeds. */
@@ -184,7 +285,11 @@ WeirPool.riverFlow = (() => {
    */
   function streamAt(x, z) {
     const speed = scale();
-    return { x: speed * (pattern.read(x, z, 0) ?? 0), z: speed * (pattern.read(x, z, 1) ?? 0) };
+    const vx = pattern.read(x, z, 0);
+    if (vx !== undefined) return { x: speed * vx, z: speed * (pattern.read(x, z, 1) ?? 0) };
+    if (z < weirBounds.minZ && !WeirPool.reaches.at(x, z))
+      return { x: speed * outflow.x, z: speed * outflow.z };
+    return { x: 0, z: 0 };
   }
 
   /**
@@ -219,7 +324,14 @@ WeirPool.riverFlow = (() => {
     CHOP_PER_SPEED,
     pattern,
     outflow,
-    solveDownTo,
+    ensureReach,
+    releaseReach,
+    solveDownTo: ensureReach,
+    bakingInfo: {
+      flowInputsFor,
+      leavingProfiles,
+      exportCurrent: pattern.exportPart,
+    },
     cumecs: () => cumecs,
     setCumecs,
     scale,

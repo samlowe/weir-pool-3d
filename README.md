@@ -158,7 +158,9 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/map-data/`: one file for each reach further downstream, generated from OpenStreetMap by `tools/build_reach_data.py`
 - `src/reaches.js`, `src/tiles.js`: the stretches that the river is described in, and the squares that its fields and ground are stored in
 - `src/clearance-field.js`, `src/tiled-field.js`, `src/reach-flow.js`, `src/water-field.js`: room to the nearest bank, the current in each reach, and both as textures for the water
-- `src/reach-builder.js`: builds the reaches out of sight a little at a time once the first picture is up, so that a longer river loads no slower
+- `src/reach-builder.js`, `src/reach-manifest.js`, `src/reach-loader.js`: bounded-window reach streaming, eviction, and lazy script/bake loading
+- `src/reach-worker.js`, `src/reach-hydrate.js`: off-thread procedural reach building in a Web Worker with transferable buffers and `file://` main-thread fallback
+- `src/baked-fields.js`, `src/baked-fields/`, `tools/bake-fields.html`: per-reach pre-baked clearance and river-flow fields, validated at boot against `manifest.js`
 - `src/reach-scenery.js`, `src/ground.js`, `src/banks.js`, `src/planting.js`, `src/ordinary-buildings.js`: the land, river banks, plants and plain buildings
 - `src/layered-scenery.js`, `src/plant-batches.js`: merging of the scenery and plants past Mallard Place, so that they are quick to draw
 - `tools/world-check.html`, `tools/world-check.js`: a page that measures the world, to compare before and after a change
@@ -168,6 +170,8 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 
 Playing needs nothing installed. To format and lint changed files, run `npm install` once and then `npm run check`, or
 `npm run check -- <file>` for particular files. The tools' versions are fixed in `package.json`, so they always agree.
+
+For how reach streaming, lazy script/bake dependencies, the Web Worker builder, and adding new river reaches work, see [docs/streaming-and-reaches.md](docs/streaming-and-reaches.md). If anything in the river's outlines, moorings, obstacles, or flow constants changes, run **Check** (and **Bake** if needed) in `tools/bake-fields.html` before merging to `main`.
 
 ## Licence and credits
 

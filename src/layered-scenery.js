@@ -32,6 +32,7 @@ WeirPool.layeredScenery = (() => {
   DUMMY_LAYER.minFilter = THREE.LinearFilter;
   DUMMY_LAYER.magFilter = THREE.LinearFilter;
   DUMMY_LAYER.generateMipmaps = false;
+  DUMMY_LAYER.userData.shared = true;
   DUMMY_LAYER.needsUpdate = true;
 
   /** Replace some text in a shader, which must be there. */
@@ -115,8 +116,7 @@ WeirPool.layeredScenery = (() => {
   /** Put canvases into one texture of square layers, repeating smaller ones across theirs, or return the shared dummy when empty. */
   function* createLayers(images, size) {
     if (!images.length) return DUMMY_LAYER;
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = size;
+    const canvas = WeirPool.util.createCanvas(size, size);
     const context = canvas.getContext("2d", { willReadFrequently: true });
     context.imageSmoothingEnabled = false;
     const data = new Uint8Array(size * size * 4 * images.length);
@@ -146,6 +146,7 @@ WeirPool.layeredScenery = (() => {
     material.userData.textures = [layers, layersSmall].filter(
       (texture) => texture && texture !== DUMMY_LAYER,
     );
+    material.userData.layered = { isBucketed, smallCount, layers, layersSmall };
     material.onBeforeCompile = (shader) => {
       shader.uniforms.layers = { value: layers };
       if (isBucketed) {
@@ -486,5 +487,12 @@ WeirPool.layeredScenery = (() => {
     return mesh;
   }
 
-  return { gather, gatherInSteps, createGroundMesh };
+  return {
+    gather,
+    gatherInSteps,
+    createGroundMesh,
+    createMaterial,
+    createLayerTexture,
+    DUMMY_LAYER,
+  };
 })();

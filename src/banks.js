@@ -115,6 +115,76 @@ WeirPool.banks = (() => {
       }
   }
 
+  /**
+   * Trace only the edges of a neighbouring water outline that touch a shared reach cut and join them to steps.
+   * Allows a reach to join its bank slopes cleanly at a cut without tracing or loading the neighbouring reach's design.
+   * @param {object[]} steps Steps of the reach being built.
+   * @param {number[][]} neighbourOutline Water polygon of the neighbouring reach (or stub).
+   * @param {object} options Cut and bank classification options.
+   * @param {Array<{edge: number}>} [options.cuts] Cut edges on neighbourOutline.
+   * @param {{minX: number, maxX: number, minZ: number, maxZ: number}} [options.limits] Optional bounding limits.
+   * @param {(x: number, z: number) => boolean} options.isWater Water test covering the cut.
+   * @param {(i: number, x: number, z: number) => boolean} [options.isWalledAt] Whether a boundary edge is walled.
+   * @param {number[][]} options.cutPoints Two [x, z] endpoints of the shared cut.
+   * @returns {object[]} The traced boundary steps from neighbourOutline (for seam slope outlines).
+   */
+  function joinAtCut(
+    steps,
+    neighbourOutline,
+    { cuts = [], limits = NOWHERE, isWater, isWalledAt = () => false, cutPoints },
+  ) {
+    const landSide = windingOf(neighbourOutline);
+    const cutEdges = new Set(cuts.map(({ edge }) => edge));
+    const isOnLimit = (x, z) =>
+      x < limits.minX + 1 || x > limits.maxX - 1 || z < limits.minZ + 1 || z > limits.maxZ - 1;
+    const isNearCut = (x, z) => cutPoints.some(([cx, cz]) => Math.hypot(x - cx, z - cz) < 16);
+    const boundarySteps = [];
+    neighbourOutline.forEach(([ax, az], i) => {
+      const [bx, bz] = neighbourOutline[(i + 1) % neighbourOutline.length];
+      if (!isNearCut(ax, az) && !isNearCut(bx, bz)) return;
+      const length = Math.hypot(bx - ax, bz - az);
+      if (length < 1e-3) return;
+      const [outX, outZ] = [((bz - az) / length) * landSide, (-(bx - ax) / length) * landSide];
+      const count = Math.max(1, Math.round(length / 4));
+      for (let s = 0; s < count; s++) {
+        const [x0, z0, x1, z1] = [
+          lerp(ax, bx, s / count),
+          lerp(az, bz, s / count),
+          lerp(ax, bx, (s + 1) / count),
+          lerp(az, bz, (s + 1) / count),
+        ];
+        const [mx, mz] = [(x0 + x1) / 2, (z0 + z1) / 2];
+        const isOpen =
+          cutEdges.has(i) ||
+          isOnLimit(mx, mz) ||
+          isWater(mx + outX * LOOK_BEHIND, mz + outZ * LOOK_BEHIND);
+        const kind = isOpen ? "open" : isWalledAt(i, mx, mz) ? "wall" : "earth";
+        boundarySteps.push({
+          x0,
+          z0,
+          x1,
+          z1,
+          outX,
+          outZ,
+          start: kind === "earth" ? [outX, outZ] : [0, 0],
+          end: kind === "earth" ? [outX, outZ] : [0, 0],
+          kind,
+          along: 0,
+          length: length / count,
+        });
+      }
+    });
+    for (let i = 0; i < boundarySteps.length; i++) {
+      const step = boundarySteps[i];
+      const next = boundarySteps.find(
+        (other) => other !== step && Math.hypot(step.x1 - other.x0, step.z1 - other.z0) < 0.01,
+      );
+      if (next) joinSteps(step, next);
+    }
+    joinReaches(steps, boundarySteps);
+    return boundarySteps;
+  }
+
   /** Outline the ground that earth slopes take the place of, a piece for each step, to be erased from the painted ground. */
   function slopeOutlines(banks) {
     return banks
@@ -180,20 +250,21 @@ WeirPool.banks = (() => {
    * @returns {{wall: THREE.Material, earth: THREE.Material, coping: THREE.Material}} The materials.
    */
   function createMaterials(chance) {
-    const [wall, earth] = [createWallTexture, createMudTexture].map(
-      (createTexture) =>
-        new THREE.MeshStandardMaterial({
-          map: WeirPool.util.keepImage(createTexture(chance)),
-          roughness: 0.95,
-          side: THREE.DoubleSide,
-          envMapIntensity: 0.5,
-        }),
-    );
-    return {
-      wall,
-      earth,
-      coping: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
-    };
+    const [wall, earth] = [createWallTexture, createMudTexture].map((createTexture) => {
+      const map = WeirPool.util.keepImage(createTexture(chance));
+      map.userData.shared = true;
+      const material = new THREE.MeshStandardMaterial({
+        map,
+        roughness: 0.95,
+        side: THREE.DoubleSide,
+        envMapIntensity: 0.5,
+      });
+      material.userData.shared = true;
+      return material;
+    });
+    const coping = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+    coping.userData.shared = true;
+    return { wall, earth, coping };
   }
 
   /** Append one strip of quads between matching rows of points. */
@@ -286,5 +357,5 @@ WeirPool.banks = (() => {
     return meshes;
   }
 
-  return { traceBank, joinReaches, slopeOutlines, createMaterials, createMeshes };
+  return { traceBank, joinReaches, joinAtCut, slopeOutlines, createMaterials, createMeshes };
 })();

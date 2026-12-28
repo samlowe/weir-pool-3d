@@ -1,16 +1,18 @@
 /*
  * What the river's shaders need to know about each place, on the graphics card: the clearance, the shallows off the beach
- * and the pattern of the current. The parts of the map near water are stored as tiles, one to a layer of a texture. Those of the weir's
- * reach are filled in at once, and the rest reach by reach once the current there is known.
+ * and the pattern of the current. Active reaches claim layers from a fixed-size rolling pool so GPU memory and WebGL 2 array
+ * layers stay bounded regardless of total river length.
  */
 WeirPool.createWaterField = (renderer) => {
-  const { world, tiles, reaches, riverFlow, footbridgeBeach } = WeirPool;
+  const { world, tiles, reaches, riverFlow, footbridgeBeach, util } = WeirPool;
   const { outflow } = riverFlow;
   /** Cells of a metre along the side of a layer. Its border of one cell is shared with the tiles around it. */
   const SPAN = tiles.SIZE + 2;
   const CHANNELS = 4;
   /** Numbers in a layer. */
   const LAYER_LENGTH = SPAN * SPAN * CHANNELS;
+  /** Fixed rolling layer pool size (well below WebGL 2's 256-layer minimum while holding the 7-reach S-bend). */
+  const POOL_LAYERS = 160;
   /**
    * Metres past the downstream end of the last reach to have tiles for. The lifeboat's wake carries on up to 160 m from it, and it
    * has to stop short of the end.
@@ -20,6 +22,12 @@ WeirPool.createWaterField = (renderer) => {
   const NO_LAYER = 255;
 
   const lockArea = tiles.grow(tiles.around(world.lockPools.flatMap(({ outline }) => outline)), 4);
+  const allReaches = reaches.all();
+  const lastReachId = allReaches[allReaches.length - 1].id;
+  const pastEnd = tiles.grow(tiles.around(world.beyondCut), BEYOND_REACH);
+
+  /** Key a grid tile uniquely by its column and row. */
+  const tileKey = ({ column, row }) => `${column}:${row}`;
 
   /** Tell whether a position is strictly inside a rectangle. */
   const isInside = ({ minX, maxX, minZ, maxZ }, x, z) =>
@@ -28,21 +36,22 @@ WeirPool.createWaterField = (renderer) => {
   /** Tell whether a position is past the end of the last reach. The land between reaches counts too, but has no current either way. */
   const isBeyond = (x, z) => z < reaches.find("weir").bounds.minZ && !reaches.at(x, z);
 
-  /** List the tiles needed: those of each reach that are near water, and those just past the end of the last one. */
-  function listTiles() {
-    const isInReach = (tile) => {
-      const { minX, minZ } = tiles.boundsOf(tile);
-      return reaches.at(minX, minZ) !== undefined;
-    };
-    const pastEnd = tiles.grow(tiles.around(world.beyondCut), BEYOND_REACH);
-    return [
-      ...reaches
-        .all()
-        .flatMap(({ bounds }) => tiles.neededIn(bounds, { waters: world.tidalWaters })),
-      ...tiles
-        .neededIn(pastEnd, { waters: [world.beyondWater] })
-        .filter((tile) => !isInReach(tile)),
-    ];
+  /** Tell whether a tile lies inside any defined reach. */
+  function isInAnyReach(tile) {
+    const { minX, minZ } = tiles.boundsOf(tile);
+    return reaches.at(minX, minZ) !== undefined;
+  }
+
+  /** Precompute the exact set of tiles owned by each reach (1:1 tile ownership). */
+  const tilesByReach = new Map();
+  for (const reach of allReaches) {
+    const owned = tiles.neededIn(reach.bounds, { waters: world.tidalWaters });
+    if (reach.id === lastReachId) {
+      owned.push(
+        ...tiles.neededIn(pastEnd, { waters: [world.beyondWater] }).filter((t) => !isInAnyReach(t)),
+      );
+    }
+    tilesByReach.set(reach.id, owned);
   }
 
   /** Write what is stored for a place: clearance or the like, shallows, and the pattern's current east and south in m/s. */
@@ -93,87 +102,129 @@ WeirPool.createWaterField = (renderer) => {
       }
   }
 
-  /** Create a texture with a layer for each tile, so that ripples stop at banks and boats and go with the current. */
-  function createTileTexture(wanted) {
-    const values = new Uint16Array(LAYER_LENGTH * wanted.length);
-    wanted.forEach((tile, layer) => {
-      if (reachOf(tile) === 0)
-        writeLayer(tile, values.subarray(layer * LAYER_LENGTH, (layer + 1) * LAYER_LENGTH));
-    });
-    const texture = new THREE.DataArrayTexture(values, SPAN, SPAN, wanted.length);
+  /** Create the fixed-size rolling array texture and allocate it on the GPU immediately. */
+  function createPoolTexture() {
+    const values = new Uint16Array(LAYER_LENGTH * POOL_LAYERS);
+    const texture = new THREE.DataArrayTexture(values, SPAN, SPAN, POOL_LAYERS);
     texture.format = THREE.RGBAFormat;
     texture.type = THREE.HalfFloatType;
     texture.magFilter = texture.minFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
-    return WeirPool.util.releaseAfterUpload(texture);
+    util.releaseAfterUpload(texture);
+    renderer.initTexture(texture);
+    return texture;
   }
 
   /**
-   * Make a small texture that gives the layer of each square of the grid.
-   * @returns {{index: THREE.DataTexture, area: THREE.Vector4}} The texture, and what it covers: its north-west corner in metres,
-   *   and its columns and rows.
+   * Make the small index texture covering every defined reach's tile grid, initialized to NO_LAYER.
+   * @returns {{index: THREE.DataTexture, indexBytes: Uint8Array, first: {column: number, row: number}, across: number, area: THREE.Vector4}}
    */
-  function createIndexTexture(wanted) {
-    const [columns, rows] = ["column", "row"].map((axis) => wanted.map((tile) => tile[axis]));
+  function createIndexTexture() {
+    const allTiles = [...tilesByReach.values()].flat();
+    const [columns, rows] = ["column", "row"].map((axis) => allTiles.map((tile) => tile[axis]));
     const first = { column: Math.min(...columns), row: Math.min(...rows) };
     const across = Math.max(...columns) - first.column + 1;
     const down = Math.max(...rows) - first.row + 1;
-    const layers = new Uint8Array(across * down).fill(NO_LAYER);
-    wanted.forEach(({ column, row }, layer) => {
-      layers[(row - first.row) * across + column - first.column] = layer;
-    });
-    const index = new THREE.DataTexture(layers, across, down, THREE.RedFormat);
+    const indexBytes = new Uint8Array(across * down).fill(NO_LAYER);
+    const index = new THREE.DataTexture(indexBytes, across, down, THREE.RedFormat);
     index.unpackAlignment = 1;
     index.needsUpdate = true;
     const { minX, minZ } = tiles.boundsOf(first);
-    return { index, area: new THREE.Vector4(minX, minZ, across, down) };
+    return { index, indexBytes, first, across, area: new THREE.Vector4(minX, minZ, across, down) };
   }
 
-  /** Find the place in the list of reaches of the one that a tile is in. Those past the end go with the last. */
-  function reachOf(tile) {
-    const { minX, minZ } = tiles.boundsOf(tile);
-    const listed = reaches.all();
-    const reach = reaches.at(minX, minZ);
-    return reach ? listed.indexOf(reach) : listed.length - 1;
-  }
-
-  const wanted = listTiles();
-  const { index, area } = createIndexTexture(wanted);
-  const fieldTiles = createTileTexture(wanted);
+  const { index, indexBytes, first, across, area } = createIndexTexture();
+  const fieldTiles = createPoolTexture();
   const beyondCurrent = new THREE.Vector2();
+  const freeSlots = Array.from({ length: POOL_LAYERS }, (_, i) => POOL_LAYERS - 1 - i);
+  const tileToSlot = new Map();
+  const reachSlots = new Map();
+  const patchValues = new Uint16Array(LAYER_LENGTH);
+  const patchTexture = new THREE.DataTexture(
+    patchValues,
+    SPAN,
+    SPAN,
+    THREE.RGBAFormat,
+    THREE.HalfFloatType,
+  );
+  const patchCorner = new THREE.Box3(new THREE.Vector3(), new THREE.Vector3(SPAN - 1, SPAN - 1, 0));
+
+  /** Upload one tile's HalfFloat data into a specific layer of the rolling pool texture. */
+  function uploadLayer(tile, slot) {
+    writeLayer(tile, patchValues);
+    renderer.copyTextureToTexture3D(
+      patchCorner,
+      new THREE.Vector3(0, 0, slot),
+      patchTexture,
+      fieldTiles,
+    );
+  }
 
   /**
-   * Fill in the layers of a reach, once its current is known, and again those of the reaches above it whose borders reach into it.
+   * Claim pool layers for a reach, upload them one layer per yield, and refresh touching border tiles of any adjacent
+   * already-claimed reaches (both upstream and downstream).
    * @param {string} id The reach's id.
-   * @yields {undefined} After each layer.
+   * @yields {undefined} After each uploaded or refreshed layer.
    */
-  function* fillReach(id) {
+  function* claimReach(id) {
     const reach = reaches.find(id);
-    const place = reaches.all().indexOf(reach);
-    const { minX, maxX, minZ, maxZ } = tiles.grow(reach.bounds, 1);
-    const isTouched = (tile) => {
-      const square = tiles.boundsOf(tile);
-      const isBeside =
-        square.minX < maxX && square.maxX > minX && square.minZ < maxZ && square.maxZ > minZ;
-      return reachOf(tile) === place || (reachOf(tile) < place && isBeside);
-    };
-    const corner = new THREE.Box3(new THREE.Vector3(), new THREE.Vector3(SPAN - 1, SPAN - 1, 0));
-    for (const [layer, tile] of wanted.entries()) {
-      if (!isTouched(tile)) continue;
-      const values = new Uint16Array(LAYER_LENGTH);
-      writeLayer(tile, values);
-      const patch = new THREE.DataTexture(
-        values,
-        SPAN,
-        SPAN,
-        THREE.RGBAFormat,
-        THREE.HalfFloatType,
-      );
-      renderer.copyTextureToTexture3D(corner, new THREE.Vector3(0, 0, layer), patch, fieldTiles);
-      yield;
+    if (!reach) return;
+    const wanted = tilesByReach.get(id) ?? [];
+    if (!reachSlots.has(id)) {
+      const claimed = [];
+      reachSlots.set(id, claimed);
+      let didWarnShortage = false;
+      for (const tile of wanted) {
+        const key = tileKey(tile);
+        if (tileToSlot.has(key)) continue;
+        if (!freeSlots.length) {
+          if (!didWarnShortage) {
+            console.error(`waterField pool exhausted (${POOL_LAYERS} layers) while claiming ${id}`);
+            didWarnShortage = true;
+          }
+          continue;
+        }
+        const slot = freeSlots.pop();
+        uploadLayer(tile, slot);
+        tileToSlot.set(key, slot);
+        indexBytes[(tile.row - first.row) * across + tile.column - first.column] = slot;
+        claimed.push({ tile, key, slot });
+        yield;
+      }
+      index.needsUpdate = true;
     }
-    beyondCurrent.set(outflow.x, outflow.z);
+    const { minX, maxX, minZ, maxZ } = tiles.grow(reach.bounds, 1);
+    for (const [otherId, entries] of reachSlots.entries()) {
+      if (otherId === id) continue;
+      for (const { tile, slot } of entries) {
+        const square = tiles.boundsOf(tile);
+        const isBeside =
+          square.minX < maxX && square.maxX > minX && square.minZ < maxZ && square.maxZ > minZ;
+        if (!isBeside) continue;
+        uploadLayer(tile, slot);
+        yield;
+      }
+    }
+    if (id === lastReachId) beyondCurrent.set(outflow.x, outflow.z);
   }
+
+  /**
+   * Release all rolling-pool layers owned by a reach and clear their entries in tileIndex.
+   * @param {string} id The reach's id.
+   */
+  function releaseReach(id) {
+    const entries = reachSlots.get(id);
+    if (!entries) return;
+    for (const { tile, key, slot } of entries) {
+      indexBytes[(tile.row - first.row) * across + tile.column - first.column] = NO_LAYER;
+      tileToSlot.delete(key);
+      freeSlots.push(slot);
+    }
+    reachSlots.delete(id);
+    index.needsUpdate = true;
+  }
+
+  util.finishSteps(claimReach("weir"));
 
   return {
     /** What a material that uses the shader code needs among its uniforms. */
@@ -183,7 +234,17 @@ WeirPool.createWaterField = (renderer) => {
       tileGrid: { value: area },
       outflow: { value: beyondCurrent },
     },
-    fillReach,
+    claimReach,
+    fillReach: claimReach,
+    releaseReach,
+    /** Number of tiles owned by a reach. */
+    tileCountFor: (id) => tilesByReach.get(id)?.length ?? 0,
+    /** Number of free layers currently available in the rolling pool. */
+    freeSlotCount: () => freeSlots.length,
+    /** Number of layers currently claimed across active reaches. */
+    activeSlotCount: () => POOL_LAYERS - freeSlots.length,
+    /** Whether a reach currently holds layers in the rolling pool. */
+    isClaimed: (id) => reachSlots.has(id),
     /**
      * Shader code for a function fieldAt, which gives the clearance, shallows and pattern of the current at a map position.
      * All water that is drawn has tiles, but for the far end of the river past the last reach. So where there are none it

@@ -115,9 +115,10 @@ WeirPool.petershamMeadows = (() => {
   let raster;
   /** Draw the pasture on a small canvas, to be stretched softly over the ground. */
   function createRaster() {
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.ceil((box.maxX - box.minX) / PIXEL);
-    canvas.height = Math.ceil((box.maxZ - box.minZ) / PIXEL);
+    const canvas = WeirPool.util.createCanvas(
+      Math.ceil((box.maxX - box.minX) / PIXEL),
+      Math.ceil((box.maxZ - box.minZ) / PIXEL),
+    );
     const context = canvas.getContext("2d", { willReadFrequently: true });
     const image = context.createImageData(canvas.width, canvas.height);
     const random = seededRandom(4941305);

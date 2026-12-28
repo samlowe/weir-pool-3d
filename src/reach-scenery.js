@@ -32,16 +32,17 @@
 WeirPool.reachDesigns = {};
 
 /**
- * Work out the banks and the painted ground of a reach, and get ready to build it. The two steps are apart because the banks and the
- * ground must meet those of its neighbours.
+ * Work out the banks and the painted ground of a reach, and build it independently of distant reaches.
  * @param {object} reach From src/reaches.js, with its map.
- * @param {(x: number, z: number) => boolean} isWater Whether a point is in water, in any reach. Not called until traceBanks is.
+ * @param {(x: number, z: number) => boolean} [overrideIsWater] Optional water test override.
  * @returns {object} The lakes and banks, and functions to trace the banks, describe the painting and build the scenery.
  */
-WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
+WeirPool.createReachScenery = (reach, overrideIsWater) => {
+  const { id, bounds, map, drawObstacles } = reach;
   const {
     world,
     util,
+    reaches,
     banks: riverBanks,
     ground,
     planting,
@@ -52,6 +53,35 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
   const { LEVELS, BANK_PROFILES } = world;
   const { toPoints, seededRandom, clamp, lerp, closestOnPolyline, pointInPolygon, mergeParts } =
     util;
+  const allReaches = reaches.all();
+  const reachIndex = allReaches.findIndex((each) => each.id === id);
+  const upstreamReach = reachIndex > 0 ? allReaches[reachIndex - 1] : null;
+  const downstreamReach =
+    reachIndex >= 0 && reachIndex < allReaches.length - 1 ? allReaches[reachIndex + 1] : null;
+
+  /** Build a reach-local water test covering only this reach, its immediate neighbours, and its own stub (for traceBanksToPlant). */
+  function createLocalIsWater() {
+    const localWaters = [map.water, ...lakes];
+    const localIslands = [...map.islands];
+    if (map.stub) {
+      localWaters.push(map.stub.water);
+      localIslands.push(...map.stub.islands);
+    }
+    for (const neighbour of [upstreamReach, downstreamReach]) {
+      if (!neighbour) continue;
+      if (neighbour.id === "weir") {
+        localWaters.push(world.tidalWater, world.downstreamWater, world.upperWater, ...world.locks);
+      } else if (neighbour.map) {
+        localWaters.push(neighbour.map.water, ...(neighbour.map.lakes ?? []));
+        localIslands.push(...neighbour.map.islands);
+      }
+    }
+    return (x, z) =>
+      localWaters.some((polygon) => pointInPolygon(x, z, polygon)) &&
+      !localIslands.some((island) => pointInPolygon(x, z, island));
+  }
+
+  let isWater = overrideIsWater ?? null;
   /** Square metres of grass to each patch of another green, as in the weir's reach. */
   const PATCH_AREA = 470;
   /** Metres that a lake is kept inside the reach's bounds, to leave room for its bank. */
@@ -80,6 +110,7 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
         clamp(z, bounds.minZ + LAKE_MARGIN, bounds.maxZ - LAKE_MARGIN),
       ]),
   );
+  isWater ??= createLocalIsWater();
   const banks = [];
   /** Boats are left out unless the reach marks where they are, or others would sail through them. */
   const isMoored = design.moorBoats && drawObstacles;
@@ -262,18 +293,90 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
     return mesh;
   }
 
+  /** Build an isWalledAt predicate for a neighbour's cut edge using cutWalled metadata from reaches.js. */
+  function cutWalledFor(neighbour, direction) {
+    const ends = neighbour?.cutWalled?.[direction];
+    if (!ends) return () => false;
+    const [leftWalled, rightWalled] = ends;
+    if (leftWalled === rightWalled) return () => leftWalled;
+    if (neighbour.id === "weir") {
+      return (i, x, z) => WeirPool.strawberryValeBank.isUpstreamPiling(x, z);
+    }
+    const downEdge =
+      neighbour.map.cuts.find((cut) => cut.direction === "downstream")?.edge ?? Infinity;
+    return (i) => (i < downEdge ? leftWalled : rightWalled);
+  }
+
   /**
-   * Build the scenery a step at a time, once the banks have been traced and joined to the neighbours'.
-   * @param {object} shared What all reaches are made with.
-   * @param {object[]} shared.painting Shapes to paint the ground with, in order, from every reach's layers.
-   * @param {Array<number[][]>} shared.waters Outlines of all the water, near which the ground needs painting.
-   * @param {object} shared.bankMaterials From createMaterials in src/banks.js.
-   * @param {object} shared.species From createSpecies in src/planting.js.
-   * @param {THREE.Material} shared.foliage From createFoliage there.
+   * Build the scenery a step at a time, tracing banks and assembling local ground layers with immediate-neighbour seam strips
+   * in strict river order.
+   * @param {object} shared Shared rendering assets (bankMaterials, species, foliage).
    * @yields {undefined} After each piece of work.
    * @returns {THREE.Group} All of it, named after the reach, with the reach's bounds in its userData.
    */
-  function* build({ painting, waters, bankMaterials, species, foliage }) {
+  function* build({ bankMaterials, species, foliage }) {
+    traceBanks();
+    const upstreamCut = map.cuts.find((cut) => cut.direction === "upstream");
+    const downstreamCut = map.cuts.find((cut) => cut.direction === "downstream");
+    let upstreamSteps = [];
+    let downstreamSteps = [];
+    if (upstreamReach && upstreamCut) {
+      const outline = upstreamReach.id === "weir" ? world.downstreamWater : upstreamReach.map.water;
+      upstreamSteps = riverBanks.joinAtCut(banks[0].steps, outline, {
+        cuts: upstreamReach.map?.cuts ?? [],
+        limits: upstreamReach.id === "weir" ? upstreamReach.bounds : undefined,
+        isWater,
+        isWalledAt: cutWalledFor(upstreamReach, "downstream"),
+        cutPoints: upstreamCut.points,
+      });
+    }
+    if (downstreamCut) {
+      const outline = downstreamReach ? downstreamReach.map.water : map.stub.water;
+      const cuts = downstreamReach ? downstreamReach.map.cuts : map.stub.cuts;
+      const isWalledAt = downstreamReach
+        ? cutWalledFor(downstreamReach, "upstream")
+        : design.isStubWalledAt;
+      downstreamSteps = riverBanks.joinAtCut(banks[0].steps, outline, {
+        cuts,
+        isWater,
+        isWalledAt,
+        cutPoints: downstreamCut.points,
+      });
+    }
+    const upstreamExtraCuts =
+      upstreamReach?.id === "weir" ? WeirPool.strawberryValeBank.upstreamGroundCuts : [];
+    const upstreamSeam = ground.seamLayersFor(bounds, upstreamReach, {
+      boundarySteps: upstreamSteps,
+      extraCuts: upstreamExtraCuts,
+    });
+    const downstreamSeam = downstreamReach
+      ? ground.seamLayersFor(bounds, downstreamReach, { boundarySteps: downstreamSteps })
+      : {
+          patches: [],
+          cover: [],
+          paths: [],
+          cuts: [
+            ground.eraseArea(map.stub.water, map.stub.islands),
+            ...riverBanks
+              .slopeOutlines([
+                { profile: BANK_PROFILES.tidal, level: LEVELS.tidal, steps: downstreamSteps },
+              ])
+              .map((slope) => ground.eraseArea(slope)),
+          ],
+        };
+    const ownLayers = describeLayers();
+    const painting = ground.flattenLayers([upstreamSeam, ownLayers, downstreamSeam]);
+    const localWaters = [
+      map.water,
+      ...lakes,
+      ...(upstreamReach?.id === "weir"
+        ? [world.downstreamWater]
+        : upstreamReach?.map
+          ? [upstreamReach.map.water]
+          : []),
+      ...(downstreamReach?.map ? [downstreamReach.map.water] : [map.stub.water]),
+    ];
+
     const group = new THREE.Group();
     group.name = `${id}-reach`;
     group.userData.bounds = bounds;
@@ -281,7 +384,7 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
     const isContinued = true;
     const land = yield* ground.layBatchedGround({
       bounds,
-      waters,
+      waters: localWaters,
       extraGround,
       painting,
       isContinued,

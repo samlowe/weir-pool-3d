@@ -22,10 +22,10 @@ WeirPool.createWater = (renderer, sky) => {
   /** Metres that waves may move the surface, at most, when finding whether it is in view. */
   const WAVE_ALLOWANCE = 2;
   /** Longest side in pixels of the reflection image, since ripples and smear soften finer detail. */
-  const MAX_REFLECTION_EDGE = 512;
-  /** Maximum camera movement (metres) and quaternion dot floor (~1.8 deg across yaw/pitch/roll) before forcing a cached reflection refresh. */
-  const REFLECTION_MOVE_LIMIT_SQ = 1.5 * 1.5;
-  const REFLECTION_QUAT_DOT_MIN = 0.99987;
+  const MAX_REFLECTION_EDGE = 768;
+  /** Stationary-only camera tolerances for reusing a cached reflection (any movement forces a fresh render to prevent parallax jitter). */
+  const REFLECTION_MOVE_LIMIT_SQ = 1e-6;
+  const REFLECTION_QUAT_DOT_MIN = 0.99999999;
   /**
    * Wakes of other craft, by the first word of their names, at their usual speed in m/s: half the hull's beam, height of
    * the wave crests, how far they reach astern and how much they spread per metre of it, and the froth left behind (0 to 1).
@@ -523,7 +523,7 @@ WeirPool.createWater = (renderer, sky) => {
   function createReflection() {
     const target = new THREE.WebGLRenderTarget(1, 1, {
       type: THREE.HalfFloatType,
-      samples: 0,
+      samples: Math.min(4, renderer.capabilities.maxSamples || 0),
     });
     const camera = new THREE.PerspectiveCamera();
     const matrix = new THREE.Matrix4();
@@ -603,7 +603,7 @@ WeirPool.createWater = (renderer, sky) => {
       if (
         !isDirty &&
         framesSince < interval &&
-        Math.abs(viewer.fov - lastFov) <= Math.max(0.15, lastFov * 0.02) &&
+        Math.abs(viewer.fov - lastFov) <= 1e-4 &&
         viewerPosition.distanceToSquared(lastPos) < REFLECTION_MOVE_LIMIT_SQ &&
         Math.abs(lastQuat.dot(viewerRotation)) > REFLECTION_QUAT_DOT_MIN
       ) {
@@ -1101,11 +1101,32 @@ WeirPool.createWater = (renderer, sky) => {
 
   const calmMaterial = createWaterMaterial();
   const tidalMaterial = createWaterMaterial({ TIDAL: 1, BANKS: 1 });
+  tidalMaterial.userData.shared = true;
   const tidal = new THREE.Group();
-  tidal.add(
-    ...WeirPool.reaches.all().map(({ bounds }) => createTidalSurface(bounds, tidalMaterial)),
-    createFlatSurface(world.beyondWater, LEVELS.tidal, createWaterMaterial({ TIDAL: 1 })),
-  );
+  const reachSurfaces = new Map();
+
+  /** Build and attach a reach's tidal water surface mesh once its clearance field is ready. */
+  function addReachSurface(id) {
+    if (reachSurfaces.has(id)) return;
+    const reach = WeirPool.reaches.find(id);
+    if (!reach) return;
+    const mesh = createTidalSurface(reach.bounds, tidalMaterial);
+    mesh.name = `${id}-water`;
+    reachSurfaces.set(id, mesh);
+    tidal.add(mesh);
+  }
+
+  /** Remove and dispose a lower reach's tidal water surface mesh on eviction. */
+  function removeReachSurface(id) {
+    const mesh = reachSurfaces.get(id);
+    if (!mesh) return;
+    tidal.remove(mesh);
+    mesh.geometry.dispose();
+    reachSurfaces.delete(id);
+  }
+
+  addReachSurface("weir");
+  tidal.add(createFlatSurface(world.beyondWater, LEVELS.tidal, createWaterMaterial({ TIDAL: 1 })));
   const group = new THREE.Group();
   group.add(
     tidal,
@@ -1138,6 +1159,14 @@ WeirPool.createWater = (renderer, sky) => {
     invalidateReflection: reflection.invalidate,
     advanceWake: wake.update,
     liftBoat: wake.lift,
-    fillReach: field.fillReach,
+    fillReach: field.claimReach,
+    claimReach: field.claimReach,
+    releaseReach: field.releaseReach,
+    tileCountFor: field.tileCountFor,
+    freeSlotCount: field.freeSlotCount,
+    activeSlotCount: field.activeSlotCount,
+    isClaimed: field.isClaimed,
+    addReachSurface,
+    removeReachSurface,
   };
 };
