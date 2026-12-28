@@ -250,25 +250,46 @@ WeirPool.richmondCholmondeley = (() => {
     }
   }
 
-  /** Board the foot of the bank with dark timber piles by the railway bridge. */
+  /** Board the foot of the bank with dark timber piles by the railway bridge, leaving a way through for the steps. */
   function campShedding(kit) {
     const map = kit.createFrame([0, 0], [1, 0]);
-    const [[ax, az], [bx, bz]] = edge;
-    const wall = kit.createWall(map, [ax, -az], [bx, -bz]);
-    const [foot, top] = [-ground - 1, -ground + 0.65];
-    kit.addBar(wall, [0, wall.length], [foot, top], [-0.12, 0.12], 0x463d33);
-    for (let along = 0.5; along < wall.length; along += 1.6)
+    const reachOfBridge = util.frameBetween(edge[0], edge[1]);
+    const [a, b] = edge.map(([x, z]) => [
+      x - reachOfBridge.dirZ * 0.35,
+      z + reachOfBridge.dirX * 0.35,
+    ]);
+    const wall = kit.createWall(map, [a[0], -a[1]], [b[0], -b[1]]);
+    const [foot, top] = [-ground - 1, -ground + 0.6];
+    const steps = Math.hypot(STEPS[0] - edge[0][0], STEPS[1] - edge[0][1]);
+    for (const span of [
+      [0, steps - 1.8],
+      [steps + 1.8, wall.length],
+    ])
+      kit.addBar(wall, span, [foot, top], [-0.12, 0.12], 0x463d33);
+    for (let along = 0.5; along < wall.length; along += 1.6) {
+      if (Math.abs(along - steps) < 2) continue;
       kit.addBar(wall, [along, along + 0.28], [foot, top + 0.18], [-0.24, 0.24], 0x35302a);
+    }
+  }
+
+  /** Height of the natural bank so many metres inland of the water's edge, or out in the river if that is negative. */
+  function bankHeightAt(inland) {
+    const profile = WeirPool.world.BANK_PROFILES.tidal;
+    const next = profile.findIndex(([at]) => at <= inland);
+    if (next === 0) return profile[0][1];
+    if (next < 0) return profile.at(-1)[1];
+    const [[landward, high], [riverward, low]] = [profile[next - 1], profile[next]];
+    return util.lerp(low, high, (inland - riverward) / (landward - riverward));
   }
 
   /** Build the stone steps from the walk down the bank into the water, between low cheeks. */
   function waterSteps(kit) {
     const { surfaces } = kit;
     const frame = kit.createFrame(STEPS, [0.857, 0.517]);
-    const [count, going, foot] = [9, 0.42, -ground - 1];
+    const [count, going, rise, foot] = [9, 0.42, 0.22, -ground - 1];
     for (let i = 0; i < count; i++) {
-      const v = -3.4 + i * going;
-      const top = -2.45 + (i * 2.53) / (count - 1);
+      const v = -1.2 + i * going;
+      const top = bankHeightAt(v + going / 2) + rise - ground;
       kit.addMass(frame, [-1.4, 1.4, v, v + going], [foot, top], surfaces.plain, 0xaaa18c);
       for (const u of [-1.7, 1.4])
         kit.addMass(frame, [u, u + 0.3, v, v + going], [foot, top + 0.3], surfaces.plain, 0x7d7565);
@@ -323,7 +344,8 @@ WeirPool.richmondCholmondeley = (() => {
     const { besideLine } = WeirPool.moorings;
     const plants = [];
     for (let along = 1; along < 270; along += 0.75) {
-      const { x, z } = besideLine(edge, along, 0.3 + random() * 2.2, 0.2);
+      const inland = 0.1 + random() * 2.2;
+      const { x, z } = besideLine(edge, along, -inland, 0.2);
       if (Math.hypot(x - STEPS[0], z - STEPS[1]) < 3.4) continue;
       const pick = random();
       const isShrub = pick < 0.55 || random() < 0.4;
@@ -331,7 +353,9 @@ WeirPool.richmondCholmondeley = (() => {
       if (pick < 0.18) tint = [0.87, 0.24, 0.36];
       else if (pick < 0.46) tint = [0.06, 0.38, 0.27];
       const height = 0.8 + random() * 1.1;
-      plants.push(grow([isShrub ? "shrub" : "reeds", x, z, height, 1.5, ground - 0.9, tint]));
+      plants.push(
+        grow([isShrub ? "shrub" : "reeds", x, z, height, 1.5, bankHeightAt(inland) - 0.1, tint]),
+      );
     }
     return plants;
   }

@@ -1179,13 +1179,17 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     });
   }
 
+  /** Whether the Surrey edge is the towpath's earth bank, from level with the lock up to the planted bank at Asgill House. */
+  const isTowpathBank = (x) => x > 285 && x <= 485;
+
   return {
     seed: 1812,
     pieceAt: (x) => (x > 730 ? 0 : x > 520 ? 1 : x > 315 ? 2 : 3),
     isWalledAt: (i, x, z) =>
       util.distanceToPolyline(x, z, walk) < 4 ||
       (i > reach.map.cuts.find((cut) => cut.direction === "downstream").edge &&
-        !cholmondeley.isPlantedBank(x)),
+        !cholmondeley.isPlantedBank(x) &&
+        !isTowpathBank(x)),
     isWallBuiltAt: () => false,
     isIslandWalledAt: () => false,
     isIslandWallBuiltAt: () => false,

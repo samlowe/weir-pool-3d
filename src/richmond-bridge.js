@@ -412,7 +412,8 @@ WeirPool.richmondBridge = (() => {
   }
 
   /**
-   * Add a band of a blunt cutwater, or a slope of its cap or a ledge, between two half ovals.
+   * Add a band of a blunt cutwater, or a slope of its cap or a ledge, between two half ovals. A band or slope is closed at the back,
+   * as a cutwater can be broader than its pier, and would else be seen into from under an arch.
    * @param {number[]} low [half length along the bridge, distance out from the face, height] of the lower edge.
    * @param {number[]} high The same of the upper edge.
    * @param {number} [squareness] Below 1 for a blunter plan than an oval.
@@ -439,6 +440,11 @@ WeirPool.richmondBridge = (() => {
         const [a, b] = isLedge ? [low, high] : [between(cuts[k - 1]), between(cuts[k])];
         faces.quad([at(i, a), at(i + 1, a), at(i + 1, b), at(i, b)], outward, color);
       }
+    }
+    if (isLedge) return;
+    for (let k = 1; k < cuts.length; k++) {
+      const [a, b] = [between(cuts[k - 1]), between(cuts[k])];
+      faces.quad([at(0, a), at(sides, a), at(sides, b), at(0, b)], [0, 0, -side], color);
     }
   }
 
@@ -770,8 +776,10 @@ WeirPool.richmondBridge = (() => {
     /** Sweep the slab and both upstands between consecutive deck sections. */
     function slab(a, b, left, right, low, high, color) {
       const section = ([s, o, y]) => [
-        [s + left, y + low, o], [s + right, y + low, o],
-        [s + right, y + high, o], [s + left, y + high, o],
+        [s + left, y + low, o],
+        [s + right, y + low, o],
+        [s + right, y + high, o],
+        [s + left, y + high, o],
       ];
       paint.block(section(a), section(b), color);
     }
@@ -784,14 +792,25 @@ WeirPool.richmondBridge = (() => {
       slab(a, b, -halfWidth, halfWidth, -0.32, 0, PAINT.paving);
       for (const side of [-1, 1]) {
         const edge = side * rail;
-        const at = (u, h) => [lerp(a[0], b[0], u) + edge, lerp(a[2], b[2], u) + h, lerp(a[1], b[1], u)];
+        const at = (u, h) => [
+          lerp(a[0], b[0], u) + edge,
+          lerp(a[2], b[2], u) + h,
+          lerp(a[1], b[1], u),
+        ];
         slab(a, b, edge - 0.09, edge + 0.09, 0, 0.18, STONE.shade);
         for (const h of [0.21, 1.12]) bar(at(0, h), at(1, h), 0.039);
         for (let j = i === 1 ? 0 : 1; j <= panels; j++)
           bar(at(j / panels, 0.16), at(j / panels, 1.12), 0.037);
-        for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
+        for (const [u, v] of [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 0],
+          [1, 1],
+          [0, 1],
+        ]) {
           positions.push(...at(u, 0.21 + v * 0.91));
-          uvs.push(u * length / 0.09, v * 10);
+          uvs.push((u * length) / 0.09, v * 10);
         }
       }
     }
@@ -800,18 +819,30 @@ WeirPool.richmondBridge = (() => {
     }
 
     // One repeating wire cell keeps the handrails transparent without hundreds of individual bars.
-    const map = canvasTexture(32, 32, (ctx) => {
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, 32, 2);
-      ctx.fillRect(0, 0, 2, 32);
-    }, { repeat: true });
+    const map = canvasTexture(
+      32,
+      32,
+      (ctx) => {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, 32, 2);
+        ctx.fillRect(0, 0, 2, 32);
+      },
+      { repeat: true },
+    );
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
     geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
     geometry.computeVertexNormals();
-    const fence = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-      map, color: PAINT.iron, side: THREE.DoubleSide, transparent: true, depthWrite: false,
-    }));
+    const fence = new THREE.Mesh(
+      geometry,
+      new THREE.MeshStandardMaterial({
+        map,
+        color: PAINT.iron,
+        side: THREE.DoubleSide,
+        transparent: true,
+        depthWrite: false,
+      }),
+    );
     fence.name = "richmond-bridge-surrey-mesh";
     return fence;
   }
