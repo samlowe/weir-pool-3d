@@ -72,7 +72,6 @@ WeirPool.richmondBridge = (() => {
     paving: 0x9d978a,
     iron: 0x1c2022,
     glass: 0xd9d6bd,
-    busRed: 0xb3151b,
     window: 0x27333d,
     tyre: 0x151515,
     cars: [0x2d4f7c, 0xc9c9c4],
@@ -690,20 +689,6 @@ WeirPool.richmondBridge = (() => {
     }));
   }
 
-  /** A red double-decker, side on to the river. */
-  function busParts(s, o) {
-    const panes = [];
-    for (const y of [1.85, 3.35])
-      for (let x = -4; x <= 4; x += 1.33) panes.push([1.1, 0.75, 2.58, x, y, 0, PAINT.window]);
-    const wheels = [-3.3, 3.2].map((x) => [1, 0.9, 2.56, x, 0.47, 0, PAINT.tyre]);
-    return onRoad(s, o, [
-      [10.6, 3.95, 2.5, 0, 2.4, 0, PAINT.busRed],
-      [10.3, 0.14, 2.3, 0, 4.44, 0, PAINT.busRed],
-      ...panes,
-      ...wheels,
-    ]);
-  }
-
   /** A small saloon car. */
   function carParts(s, o, color) {
     return onRoad(s, o, [
@@ -860,8 +845,8 @@ WeirPool.richmondBridge = (() => {
 
   /**
    * Build the bridge.
-   * @returns {THREE.Object3D[]} The stonework, the road with its lamps and traffic, balusters and walkway mesh; nothing if the
-   *   reach has not said where the bridge stands.
+   * @returns {THREE.Object3D[]} The stonework, the road with its lamps and cars, balusters, walkway mesh and the moving bus;
+   *   nothing if the reach has not said where the bridge stands.
    */
   function build() {
     const site = WeirPool.RICHMOND_BRIDGE;
@@ -891,7 +876,6 @@ WeirPool.richmondBridge = (() => {
       ...PIER_DIES.flatMap(({ s }) =>
         [-1, 1].flatMap((side) => lampParts(s, side > 0 ? HALF_WIDTH + 0.35 : 0.15 - HALF_WIDTH)),
       ),
-      ...busParts(69, -1.6),
       ...carParts(45, 1.6, PAINT.cars[0]),
       ...carParts(103, 1.6, PAINT.cars[1]),
       ...walkerParts(random),
@@ -914,11 +898,12 @@ WeirPool.richmondBridge = (() => {
     masonry.name = "richmond-bridge-stone";
     fittings.name = "richmond-bridge-fittings";
     balusters.name = "richmond-bridge-balusters";
-    return [masonry, fittings, balusters, fence].map((mesh) => {
+    const still = [masonry, fittings, balusters, fence].map((mesh) => {
       mesh.applyMatrix4(placement);
       mesh.castShadow = mesh.receiveShadow = true;
       return mesh;
     });
+    return [...still, WeirPool.richmondBus.build(placement, roadAt)];
   }
 
   return { build };

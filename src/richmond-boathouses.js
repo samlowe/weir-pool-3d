@@ -6,7 +6,7 @@
  * gathered by colour into parts for one mesh, but for three painted signs.
  */
 WeirPool.richmondBoathouses = (() => {
-  const { pontoons, world, richmondMoorings: moorings, util } = WeirPool;
+  const { pontoons, world, richmondMoorings: moorings, racingKayaks, util } = WeirPool;
   const { boxAt, canvasTexture, pointInPolygon, rodBetween, seededRandom, toPoints } = util;
   const { ground: GROUND, tidal: TIDAL } = world.LEVELS;
   const DECK = pontoons.DECK_HEIGHT;
@@ -1105,30 +1105,133 @@ WeirPool.richmondBoathouses = (() => {
     );
   }
 
-  /** Build a hire skiff with its seats, the back board that the sitter leans on and a pair of oars. */
-  function addSkiff(skiff) {
-    const front = addHull(skiff, { hull: skiff.paint ?? 0x8a5a2e, deck: 0xa8763f, free: 0.45 });
-    const { length, half } = skiff;
-    for (const share of [0.18, 0.45, 0.68])
-      addBlock(
-        front,
-        [share * length, share * length + 0.25],
-        [0.4, 0.46],
-        [-half * 0.9, half * 0.9],
-        PAINT.cream,
-      );
-    addBlock(front, [0.1, 0.18], [0.4, 0.82], [-half * 0.55, half * 0.55], PAINT.varnish);
+  /** A hire skiff's cross-sections from stern to bow: [share of its length, share of its half beam, gunwale, keel]. */
+  const SKIFF_LINES = [
+    [0, 0.56, 0.58, 0.14],
+    [0.12, 0.83, 0.5, 0.03],
+    [0.3, 0.98, 0.44, 0],
+    [0.52, 1, 0.43, 0],
+    [0.7, 0.87, 0.46, 0],
+    [0.85, 0.58, 0.53, 0.04],
+    [0.95, 0.26, 0.61, 0.12],
+    [1, 0.03, 0.67, 0.2],
+  ];
+  /** Height of a skiff's floorboards above her keel, which keeps them clear of the river. */
+  const SKIFF_FLOOR = 0.2;
+
+  /** Plank a skiff's hull inside and out from one cross-section to the next, with a rail on top and floorboards in the bottom. */
+  function addSkiffPlanks(front, from, to, paint) {
     for (const side of [-1, 1]) {
-      const v = side * half * 0.45;
-      addBlock(front, [0.5, length * 0.7], [0.47, 0.52], [v - 0.03, v + 0.03], PAINT.cream);
-      addBlock(
-        front,
-        [length * 0.7, length * 0.82],
-        [0.47, 0.5],
-        [v - 0.09, v + 0.09],
-        PAINT.varnish,
+      /** Face a plank out from the boat's side, or in to it, between two [half beam, height] edges at each cross-section. */
+      const plank = (low, high, color, isInside = false) => {
+        const corners = [
+          front.at(from.u, low(from)[1], side * low(from)[0]),
+          front.at(to.u, low(to)[1], side * low(to)[0]),
+          front.at(to.u, high(to)[1], side * high(to)[0]),
+          front.at(from.u, high(from)[1], side * high(from)[0]),
+        ];
+        addFace(side > 0 === isInside ? corners : corners.reverse(), color);
+      };
+      const keel = ({ wide, rise }) => [wide * 0.6, rise];
+      const bilge = ({ wide, sheer, rise }) => [wide * 0.92, rise + (sheer - rise) * 0.45];
+      const strake = ({ wide, sheer }) => [wide * 0.98, sheer - 0.11];
+      const gunwale = ({ wide, sheer }) => [wide, sheer];
+      const rail = ({ wide, sheer }) => [Math.max(0, wide - 0.07), sheer];
+      const floor = ({ wide, rise }) => [wide * 0.74, Math.max(SKIFF_FLOOR, rise)];
+      plank(keel, bilge, 0x70451f);
+      plank(bilge, strake, 0x9a6530);
+      plank(strake, gunwale, paint);
+      plank(floor, rail, 0x8d5c2c, true);
+      addFace(
+        [
+          front.at(from.u, from.sheer, side * rail(from)[0]),
+          front.at(to.u, to.sheer, side * rail(to)[0]),
+          front.at(to.u, to.sheer, side * to.wide),
+          front.at(from.u, from.sheer, side * from.wide),
+        ][side > 0 ? "slice" : "reverse"](),
+        0xc89a5b,
+      );
+      const boards = [from, to].map((section) => [section.u, ...floor(section)]);
+      const [[u0, w0, y0], [u1, w1, y1]] = boards;
+      addUpward(front.at(u0, y0, 0), front.at(u1, y1, 0), front.at(u1, y1, side * w1), 0xb08050);
+      addUpward(
+        front.at(u0, y0, 0),
+        front.at(u1, y1, side * w1),
+        front.at(u0, y0, side * w0),
+        0xb08050,
       );
     }
+  }
+
+  /** Fit a skiff out with her thwarts, the sitter's back board, rowlocks and a pair of oars laid along the seats. */
+  function addSkiffFittings(front, length, half) {
+    const across = (share, spread, heights, color, breadth = 0.24) =>
+      addBlock(
+        front,
+        [share * length, share * length + breadth],
+        heights,
+        [-half * spread, half * spread],
+        color,
+      );
+    across(0.15, 0.76, [0.31, 0.37], PAINT.varnish, 0.5);
+    for (const share of [0.42, 0.62]) across(share, 0.86, [0.32, 0.37], 0xd9bd8c);
+    const u = 0.13 * length;
+    const back = [
+      [-0.5, 0.36],
+      [0.5, 0.36],
+      [0.55, 0.74],
+      [0.3, 0.86],
+      [-0.3, 0.86],
+      [-0.55, 0.74],
+    ].map(([v, y]) => front.at(u, y, v * half));
+    addFace(back, PAINT.varnish);
+    addFace(back.toReversed(), PAINT.varnish);
+    for (const side of [-1, 1]) {
+      for (const share of [0.37, 0.57])
+        addBlock(
+          front,
+          [share * length, share * length + 0.09],
+          [0.42, 0.55],
+          [side * half * 0.97 - 0.035, side * half * 0.97 + 0.035],
+          PAINT.iron,
+        );
+      const v = side * half * 0.36;
+      addBlock(
+        front,
+        [0.24 * length, 0.72 * length],
+        [0.375, 0.415],
+        [v - 0.03, v + 0.03],
+        0xe2c794,
+      );
+      addBlock(front, [0.72 * length, 0.84 * length], [0.38, 0.4], [v - 0.08, v + 0.08], 0xe2c794);
+    }
+  }
+
+  /** Build a hire skiff: an open varnished boat, pointed at the bow, with a narrow stern and a coloured top plank. */
+  function addSkiff({ x, z, angle, length, half, paint = 0x5d3517 }) {
+    const [dx, dz] = [Math.sin(angle), Math.cos(angle)];
+    const front = frontBetween(
+      [x - (dx * length) / 2, z - (dz * length) / 2],
+      [x + (dx * length) / 2, z + (dz * length) / 2],
+      TIDAL - 0.1,
+    );
+    const sections = SKIFF_LINES.map(([share, wide, sheer, rise]) => ({
+      u: share * length,
+      wide: wide * half,
+      sheer,
+      rise,
+    }));
+    sections.slice(1).forEach((to, i) => addSkiffPlanks(front, sections[i], to, paint));
+    const [{ wide, sheer, rise }] = sections;
+    const transom = [
+      [-wide * 0.6, rise],
+      [wide * 0.6, rise],
+      [wide, sheer],
+      [-wide, sheer],
+    ].map(([v, y]) => front.at(0, y, v));
+    addFace(transom, 0x70451f);
+    addFace(transom.toReversed(), 0x8d5c2c);
+    addSkiffFittings(front, length, half);
   }
 
   /** Box-built parts that are not faces, filled while listParts runs. */
@@ -1137,7 +1240,7 @@ WeirPool.richmondBoathouses = (() => {
   /**
    * Build one of the canoe club's low pontoons of plastic blocks, with racing kayaks on it.
    * @param {{line: number[][], halfWidth: number}} stage Its two ends, the upstream one first, and half its width.
-   * @param {Array<Array<number>>} kayaks Each by metres along and across the pontoon, its skew and its colour.
+   * @param {Array<Array<number>>} kayaks Each by metres along and across the pontoon, its skew and its livery.
    * @returns {object} The front that its blocks are laid out on, v being towards the bank.
    */
   function addBlockPontoon({ line: [from, to], halfWidth }, kayaks) {
@@ -1160,125 +1263,27 @@ WeirPool.richmondBoathouses = (() => {
         [v - 0.03, v + 0.03],
         PAINT.lead,
       );
-    for (const [u, v, angle, color] of kayaks) {
-      const [x, , z] = front.at(u, 0, v);
-      addHull(
-        { x, z, angle: front.angle + angle, length: 5.2, half: 0.27 },
-        { hull: color, deck: color, free: 0.24, foot: TIDAL + top + 0.02 },
-      );
+    for (const [u, v, angle, livery] of kayaks) {
+      const [x, y, z] = front.at(u, top + 0.02, v);
+      parts.push(...racingKayaks.parts({ x, y, z, angle: front.angle + angle, livery }));
     }
     return front;
   }
 
-  /** Build the canoe club's two pontoons, the ramp down to the upstream one and the kayak that two are carrying on it. */
+  /** Build the canoe club's two pontoons with their racing kayaks, and the ramp down to the upstream one. */
   function addClubStages() {
     const { canoeClub, canoeClubBeyond } = moorings.stages;
     const front = addBlockPontoon(canoeClub, [
-      [4, -0.4, 0.03, PAINT.red],
-      [5.5, 0.5, -0.02, PAINT.orange],
-      [15.5, -0.5, 0.05, PAINT.white],
-      [17, 0.3, 0, PAINT.yellow],
+      [4, -0.4, 0.03, "red"],
+      [5.5, 0.5, -0.02, "yellow"],
+      [15.5, -0.5, 0.05, "black"],
+      [17, 0.3, 0, "blue"],
     ]);
     addClubRamp(front, canoeClub.halfWidth, CLUB_DECK);
-    const [x, , z] = front.at(CARRIED.along, 0, CARRIED.across);
-    addHull(
-      { x, z, angle: front.angle, length: 5.2, half: 0.27 },
-      { hull: PAINT.red, deck: PAINT.white, free: 0.26, foot: TIDAL + CLUB_DECK + 0.66 },
-    );
     addBlockPontoon(canoeClubBeyond, [
-      [5, -0.3, 0.1, PAINT.orange],
-      [9, 0.4, -0.12, PAINT.yellow],
+      [5, -0.3, 0.1, "black"],
+      [9, 0.4, -0.12, "yellow"],
     ]);
-  }
-
-  /** Where the carried kayak's middle is on the upstream pontoon, in metres along and towards the bank. */
-  const CARRIED = { along: 10.5, across: -0.45 };
-  const [RED_TOP, BLUE_TOP] = [0xc4261c, 0x1f55a8];
-
-  /**
-   * The paddlers on the club's pontoons: which one, metres along and towards the bank, quarter turns from facing downstream
-   * (1 is towards the bank), the colour of the top, and what the hands do.
-   */
-  const PADDLERS = [
-    ["canoeClub", CARRIED.along - 1.3, CARRIED.across + 0.36, 0, RED_TOP, "carrying"],
-    ["canoeClub", CARRIED.along + 1.3, CARRIED.across + 0.36, 0, BLUE_TOP, "carrying"],
-    ["canoeClub", 7.4, -0.1, -1, BLUE_TOP, "paddle"],
-    ["canoeClub", 18.6, -0.3, 1, RED_TOP, "standing"],
-    ["canoeClubBeyond", 3, 0.2, -1, RED_TOP, "paddle"],
-  ];
-  /** Where each hand grips, the left first, from the middle of a figure's feet. */
-  const GRIPS = {
-    carrying: [
-      [0.24, 0.84, 0.06],
-      [-0.3, 0.86, 0.04],
-    ],
-    paddle: [
-      [0.24, 0.84, 0.06],
-      [-0.34, 1.2, 0.2],
-    ],
-    standing: [
-      [0.25, 0.84, 0.05],
-      [-0.25, 0.84, 0.05],
-    ],
-  };
-  const HIP_HEIGHT = 0.93;
-
-  /** Stand the paddlers, as one mesh, and give the upright paddles to those who hold one. */
-  function buildPaddlers() {
-    const { createRig, addFigure, hangHand, settle, BODY } = WeirPool.figures;
-    const rig = createRig();
-    const centre = moorings.stages.canoeClub.line[1];
-    const paddles = [];
-    const people = PADDLERS.map(([stage, along, across, turns, top, doing]) => {
-      const [from, to] = moorings.stages[stage].line;
-      const front = frontBetween(to, from, TIDAL + CLUB_DECK);
-      const [x, y, z] = front.at(along, 0, across);
-      const angle = front.angle + (turns * Math.PI) / 2;
-      const base = new THREE.Matrix4()
-        .makeRotationY(angle)
-        .setPosition(x - centre[0], y, z - centre[1]);
-      const person = addFigure(rig, {
-        base,
-        look: { top, sleeve: 0.55, bottoms: 0x23272e, leg: 1, vest: null },
-      });
-      if (doing === "paddle") paddles.push({ base, bone: addPaddle(rig) });
-      return { ...person, doing };
-    });
-    const mesh = rig.finish(20);
-    for (const person of people) {
-      settle(person, { y: HIP_HEIGHT });
-      person.pose.feet.forEach((foot, i) => {
-        const side = i ? -1 : 1;
-        foot.ankle.set(side * 0.13, BODY.ankle, side * 0.05);
-        foot.knee.set(side * 0.18, 0.1, 1);
-      });
-      person.pose.hands.forEach((hand, i) => {
-        hand.grip.set(...GRIPS[person.doing][i]);
-        hand.elbow.set(i ? -0.6 : 0.6, -0.2, -0.6);
-        hangHand(hand, i);
-      });
-      person.solve();
-    }
-    const axes = [0, 1, 2].map((i) => new THREE.Vector3().setComponent(i, 1));
-    for (const { bone, base } of paddles) rig.placeBone(bone, base, new THREE.Vector3(), ...axes);
-    rig.commit();
-    mesh.position.set(centre[0], 0, centre[1]);
-    mesh.name = "richmond-paddlers";
-    mesh.userData.staysApart = true;
-    return mesh;
-  }
-
-  /** Add an upright paddle where a figure's right hand is, on a bone of its own, and return that. */
-  function addPaddle(rig) {
-    const bone = rig.addBone();
-    const shaft = util.rodBetween([-0.37, 0, 0.22], [-0.37, 1.75, 0.22], 0.022, 6);
-    rig.addPart(shaft, bone, PAINT.iron);
-    rig.addPart(
-      new THREE.BoxGeometry(0.2, 0.46, 0.03).translate(-0.37, 1.95, 0.22),
-      bone,
-      PAINT.white,
-    );
-    return bone;
   }
 
   /** Slope a concrete ramp with a dark gangway from the top of the bank down to the club's pontoon. */
@@ -1321,7 +1326,7 @@ WeirPool.richmondBoathouses = (() => {
     }
   }
 
-  /** Build the inflatable and the long red double canoe lying off the club's pontoon. */
+  /** Build the inflatable and the two racing doubles lying off the club's pontoon. */
   function addClubCraft() {
     const front = frontBetween(...moorings.stages.canoeClub.line.slice().reverse(), TIDAL);
     const place = (u, v, length, half) => {
@@ -1335,8 +1340,18 @@ WeirPool.richmondBoathouses = (() => {
       geometry: boxAt(0.35, 0.6, 0.35, x, TIDAL + 0.6, z, front.angle),
       color: PAINT.iron,
     });
-    for (const v of [-2.5, -3.3])
-      addHull(place(12, v, 7.4, 0.34), { hull: PAINT.red, deck: PAINT.red, free: 0.42 });
+    moorings.clubKayaks.forEach(({ x, z, angle, length }, i) =>
+      parts.push(
+        ...racingKayaks.parts({
+          x,
+          y: TIDAL - 0.02,
+          z,
+          angle,
+          length,
+          livery: ["red", "yellow"][i],
+        }),
+      ),
+    );
   }
 
   /** Build a pontoon at the river's level, with piles. */
@@ -1558,7 +1573,6 @@ WeirPool.richmondBoathouses = (() => {
   /** Photographic estimates in the bridge frame, bounded by the two mapped shoreline segments. */
   const bridge = WeirPool.RICHMOND_BRIDGE;
   const steps = frontBetween(bridge.at(121.89, 24.43), bridge.at(118.32, 62.34), TIDAL);
-  const slip = frontBetween(bridge.at(14, 21), bridge.at(34, 21), TIDAL);
   const flightDepth = 5.6;
 
   /** Leave a small overlap under the surrounding ground at each end of the cut. */
@@ -1576,47 +1590,8 @@ WeirPool.richmondBoathouses = (() => {
 
   const groundCuts = [
     footprint(steps, 0, steps.length, -0.5, flightDepth),
-    footprint(slip, 0, 20, 0, 12),
+    WeirPool.richmondDrawDock.footprint,
   ];
-
-  /** The draw dock drops between stone cheeks, with a dark apron below the tide mark. */
-  function addDrawDock() {
-    const road = frontBetween(bridge.at(14, 21), bridge.at(14, 9));
-    addBlock(road, [0, 12], [-0.3, 0.035], [-0.15, 13], 0x655f54);
-    const level = (u) => GROUND + 0.035 - u * 0.15;
-    for (let i = 0; i < 10; i++) {
-      const u = i * 2;
-      const shade = i >= 8 ? 0x504f41 : i === 7 ? 0x776e5c : 0x998e7c;
-      addSlope(slip, [u, level(u)], [u + 2, level(u + 2)], [0, 12], shade);
-      addSlope(slip, [u, level(u) + 0.008], [u + 0.05, level(u + 0.05) + 0.008], [0, 12], 0x534e44);
-    }
-    for (const [v, end] of [
-      [0, 20],
-      [12, 18],
-    ]) {
-      const top = v ? 3.1 : 3.55;
-      addBlock(slip, [-0.2, end], [-1, 0.85], [v - 0.45, v + 0.45], 0x454635);
-      addBlock(slip, [-0.2, end], [0.85, top], [v - 0.42, v + 0.42], 0x756c58);
-      addBlock(slip, [-0.2, end], [top, top + 0.16], [v - 0.5, v + 0.5], 0xaca28a);
-    }
-    const wall = frontBetween(bridge.at(36, 34), bridge.at(34, 21));
-    addBlock(wall, [0, wall.length], [-0.6, 0.95], [0, 0.85], 0x414434);
-    addBlock(wall, [0, wall.length], [0.95, 2.94], [0.08, 0.85], 0x736b55);
-    addBlock(wall, [0, wall.length], [2.94, 3.08], [0, 0.9], 0x9c947d);
-    for (const [u, color] of [
-      [2, 0x343943],
-      [5, 0xc5c2b7],
-      [9.5, 0x637384],
-    ]) {
-      addBlock(road, [u - 0.9, u + 0.9], [0.35, 0.94], [1, 5.2], color);
-      addBlock(road, [u - 0.82, u + 0.82], [0.94, 1.48], [2, 4.6], PAINT.glass, color);
-      for (const side of [-0.68, 0.68]) {
-        const tyre = [u + side - 0.13, u + side + 0.13];
-        for (const v of [1.5, 4.3]) addBlock(road, tyre, [0.03, 0.58], [v, v + 0.6], 0x262728);
-        addRect(road, tyre, [0.68, 0.85], 0.98, PAINT.cream);
-      }
-    }
-  }
 
   /** Broad landing steps with staggered paving joints and a wet lower course. */
   function addLandingSteps() {
@@ -1741,7 +1716,7 @@ WeirPool.richmondBoathouses = (() => {
     addSteins();
     addGaucho();
     addGauchoTerrace();
-    addDrawDock();
+    parts.push(...WeirPool.richmondDrawDock.listParts());
     addLandingSteps();
     addBridgeCafe();
     addClubStages();
@@ -1849,7 +1824,10 @@ WeirPool.richmondBoathouses = (() => {
   }
 
   /** Build what has a material of its own: the painted signs and the paddlers. */
-  const build = () => [...buildSigns(), buildPaddlers()];
+  const build = () => [
+    ...buildSigns(),
+    WeirPool.richmondCanoeClub.build({ deck: TIDAL + CLUB_DECK, frontBetween }),
+  ];
 
   /** Gather the hire boats and buoys below the bridge separately for the next reach. */
   function riversideParts() {

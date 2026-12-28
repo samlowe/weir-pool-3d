@@ -7,6 +7,7 @@ WeirPool.eelPieLandmarks = (() => {
     ...WeirPool.EEL_PIE_CLUB_IDS,
     ...WeirPool.EEL_PIE_SWAN_IDS,
     ...WeirPool.EEL_PIE_BARMY_ARMS_IDS,
+    ...WeirPool.EEL_PIE_CHURCH_LANE_IDS,
     ...WeirPool.EEL_PIE_WHARF_IDS,
     392359870,
   ];
@@ -89,6 +90,7 @@ WeirPool.eelPieLandmarks = (() => {
       WeirPool.addEelPieClubs,
       WeirPool.addEelPieSwan,
       WeirPool.addEelPieBarmyArms,
+      WeirPool.addEelPieChurchLane,
       WeirPool.addEelPieWharf,
       WeirPool.addEelPieHamSide,
     ]) {

@@ -181,12 +181,24 @@ WeirPool.richmondMoorings = (() => {
     return outlineOf(boat, halfWidth);
   }
 
+  /** The racing doubles lying off the canoe club's upstream pontoon. */
+  const clubKayaks = [2.5, 3.3].map((out) => {
+    const length = WeirPool.racingKayaks.LENGTH.double;
+    const line = [...stages.canoeClub.line].reverse();
+    return {
+      ...besideLine(line, 12 - length / 2, out, length),
+      half: WeirPool.racingKayaks.BEAM / 2,
+    };
+  });
+
   /** Draw all that is afloat in black on a sheet from src/clearance-field.js. */
   function draw({ context, trace }) {
     context.fillStyle = "#000";
     for (const outline of [
       ...outlinesOf(boats, houseboats),
-      ...[...launches, ...barges, ...skiffs].map((craft) => outlineOf(craft, craft.half)),
+      ...[...launches, ...barges, ...skiffs, ...clubKayaks].map((craft) =>
+        outlineOf(craft, craft.half),
+      ),
       ...Object.values(stages).map(stageOutline),
     ]) {
       trace(outline);
@@ -201,6 +213,7 @@ WeirPool.richmondMoorings = (() => {
     launches,
     barges,
     skiffs,
+    clubKayaks,
     stages,
     platform,
     lowerGangway,
@@ -368,8 +381,9 @@ WeirPool.riversideMoorings = (() => {
     [841, -3179],
     [805, -3198],
   ];
+  /** The second and third are rafted off the end of the Peggy Jean, as her gangway crosses their places. */
   const skiffs = [9, 16, 24, 36, 43, 51, 67, 76, 89, 96, 111, 124].map((along, i) => ({
-    ...besideLine(bank, along, -5 - (i % 3), 5.3),
+    ...(WeirPool.peggyJean.rafts[i - 1] ?? besideLine(bank, along, -5 - (i % 3), 5.3)),
     half: 0.73,
     paint: [0x266966, 0xb54131, 0x254473, 0xb67936, 0xe1d7b9][i % 5],
   }));

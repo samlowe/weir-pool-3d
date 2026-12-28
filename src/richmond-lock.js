@@ -618,9 +618,38 @@ WeirPool.richmondLock = (() => {
       for (const h of [3.25, 3.82]) block(-60, 15.28, h, 13.3, 0.07, 0.07, cream);
     }
 
-    /** The floating landing and the stepped divider at the opposite bank's slipway. */
+    /** The boat rollers: a low hump just clear of the water, with steps up its middle and a divider along one side. */
+    function boatRollers() {
+      const { slip } = crossings;
+      const [crest, foot, thickness] = [0.45, -0.45, 0.4];
+      const middle = (slip.from + slip.to) / 2;
+      const run = (slip.to - slip.from) / 2;
+      const surface = (t) => util.lerp(crest, foot, Math.abs(t - middle) / run);
+      const tilt = Math.atan2(crest - foot, run);
+      for (const side of [-1, 1]) {
+        const slope = new THREE.BoxGeometry(Math.hypot(run, crest - foot), thickness, slip.width)
+          .rotateZ(-side * tilt)
+          .rotateY(frame.angle - Math.PI)
+          .translate(...at(slip.s, middle + (side * run) / 2, (crest + foot - thickness) / 2));
+        parts.push({ geometry: slope, color: 0xa99c80 });
+      }
+      const edge = slip.width / 2;
+      for (let t = slip.from + 0.5; t < slip.to; t += 1) {
+        const y = surface(t);
+        for (const [from, to] of [
+          [-edge + 0.6, -0.8],
+          [0.8, edge - 1.4],
+        ])
+          rod(at(slip.s + from, t, y + 0.03), at(slip.s + to, t, y + 0.03), 0.09, iron, 8);
+        block(slip.s, t, (y + 0.1 + foot) / 2, 1.05, 1, y + 0.1 - foot, stone);
+      }
+      block(-35.15, middle, -0.05, 1.14, 13, 1.1, 0x745945);
+      block(-35.15, middle, 0.56, 1.28, 13, 0.12, stone);
+    }
+
+    /** The floating landing across from the rollers, and the machinery housings above the piers. */
     function waterside() {
-      const { landing, slip } = crossings;
+      const { landing } = crossings;
       const length = landing.to - landing.from;
       const mid = (landing.from + landing.to) / 2;
       block(landing.s, mid, 0.19, landing.width, length, 0.56, timber);
@@ -629,18 +658,6 @@ WeirPool.richmondLock = (() => {
         block(landing.s - landing.width / 2, t, 0.26, 0.21, 0.36, 0.72, iron);
         block(landing.s + 0.8, t, 0.66, 0.18, 0.24, 0.2, bronze);
       }
-      const run = slip.to - slip.from;
-      const slope = new THREE.BoxGeometry(Math.hypot(run, 2.9), 0.65, slip.width)
-        .rotateZ(-Math.atan2(2.9, run))
-        .rotateY(frame.angle - Math.PI)
-        .translate(...at(slip.s, (slip.to + slip.from) / 2, 0.86));
-      parts.push({ geometry: slope, color: 0xa99c80 });
-      for (let i = 0; i < 25; i++) {
-        const h = 3.04 - i * 0.113;
-        block(slip.s, slip.from + i + 0.5, h / 2, 1.05, 1, h, stone);
-      }
-      block(-35.15, 9.5, 0.87, 1.14, 19, 2.86, 0x745945);
-      block(-35.15, 9.5, 2.35, 1.28, 19, 0.15, stone);
       for (const s of supports.slice(1, -1)) {
         block(s, 0, deck + 0.13, 2.6, 6.35, 0.26, stone);
         block(s, 0, deck + 0.54, 1.83, 3.4, 0.65, sage);
@@ -742,6 +759,7 @@ WeirPool.richmondLock = (() => {
 
     chamberFixtures();
     machinery();
+    boatRollers();
     waterside();
     ironwork();
     terrace();

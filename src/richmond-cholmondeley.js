@@ -1,7 +1,7 @@
 /*
  * The Surrey bank from Friars Lane to the railway bridge: Asgill House, the white gazebo, the garden walls and hedges behind
- * Cholmondeley Walk, and the planted bank in front of it. Places are from OpenStreetMap; the looks and heights are judged from
- * photographs taken from the river and from above.
+ * Cholmondeley Walk, and the planted bank in front of it, which carries on below the towpath to near the lock. Places are from
+ * OpenStreetMap; the looks and heights are judged from photographs taken from the river and from above.
  */
 WeirPool.richmondCholmondeley = (() => {
   const { util, world } = WeirPool;
@@ -24,6 +24,8 @@ WeirPool.richmondCholmondeley = (() => {
     [540, -3335.7],
     [733.2, -3241.3],
   ];
+  /** The water's edge below the towpath, from near the lock to where the walk's begins. */
+  const towpathEdge = [[285, -3575.6], [415, -3423], edge[0]];
   /** The stretch of x over which the Surrey bank is planted rather than walled. */
   const BANK = { from: 485, to: 745 };
   /** Where the steps go down to the water below Asgill House. */
@@ -250,24 +252,23 @@ WeirPool.richmondCholmondeley = (() => {
     }
   }
 
-  /** Board the foot of the bank with dark timber piles by the railway bridge, leaving a way through for the steps. */
-  function campShedding(kit) {
+  /** Edge the foot of the bank from one point to another with boards on dark timber posts, leaving a way through at any gap. */
+  function campShedding(kit, from, to, gap) {
     const map = kit.createFrame([0, 0], [1, 0]);
-    const reachOfBridge = util.frameBetween(edge[0], edge[1]);
-    const [a, b] = edge.map(([x, z]) => [
-      x - reachOfBridge.dirZ * 0.35,
-      z + reachOfBridge.dirX * 0.35,
-    ]);
+    const reach = util.frameBetween(from, to);
+    const [a, b] = [from, to].map(([x, z]) => [x - reach.dirZ * 0.35, z + reach.dirX * 0.35]);
     const wall = kit.createWall(map, [a[0], -a[1]], [b[0], -b[1]]);
     const [foot, top] = [-ground - 1, -ground + 0.6];
-    const steps = Math.hypot(STEPS[0] - edge[0][0], STEPS[1] - edge[0][1]);
-    for (const span of [
-      [0, steps - 1.8],
-      [steps + 1.8, wall.length],
-    ])
-      kit.addBar(wall, span, [foot, top], [-0.12, 0.12], 0x463d33);
+    const open = gap ? Math.hypot(gap[0] - from[0], gap[1] - from[1]) : -10;
+    const spans = gap
+      ? [
+          [0, open - 1.8],
+          [open + 1.8, wall.length],
+        ]
+      : [[0, wall.length]];
+    for (const span of spans) kit.addBar(wall, span, [foot, top], [-0.12, 0.12], 0x463d33);
     for (let along = 0.5; along < wall.length; along += 1.6) {
-      if (Math.abs(along - steps) < 2) continue;
+      if (Math.abs(along - open) < 2) continue;
       kit.addBar(wall, [along, along + 0.28], [foot, top + 0.18], [-0.24, 0.24], 0x35302a);
     }
   }
@@ -316,7 +317,9 @@ WeirPool.richmondCholmondeley = (() => {
     asgillHouse(kit);
     gazebo(kit);
     gardenWalls(kit);
-    campShedding(kit);
+    campShedding(kit, edge[0], edge[1], STEPS);
+    for (let i = 1; i < towpathEdge.length; i++)
+      campShedding(kit, towpathEdge[i - 1], towpathEdge[i]);
     waterSteps(kit);
     benches(kit);
   }
@@ -339,24 +342,67 @@ WeirPool.richmondCholmondeley = (() => {
     );
   }
 
-  /** Grow the weeds along the water, rough and tall, going russet in places and with loosestrife among them. */
-  function bankPlants(grow, random) {
+  /**
+   * Grow the weeds along a stretch of the water's edge, rough and tall, going russet in places and with loosestrife among them.
+   * @param {object} stretch The line of the edge, how far along it to go, the metres between plants and their least and most height.
+   */
+  function bankPlants(grow, random, { line, length, spacing, heights: [least, most] }) {
     const { besideLine } = WeirPool.moorings;
     const plants = [];
-    for (let along = 1; along < 270; along += 0.75) {
+    for (let along = 1; along < length; along += spacing) {
       const inland = 0.1 + random() * 2.2;
-      const { x, z } = besideLine(edge, along, -inland, 0.2);
+      const { x, z } = besideLine(line, along, -inland, 0.2);
       if (Math.hypot(x - STEPS[0], z - STEPS[1]) < 3.4) continue;
       const pick = random();
       const isShrub = pick < 0.55 || random() < 0.4;
       let tint;
       if (pick < 0.18) tint = [0.87, 0.24, 0.36];
       else if (pick < 0.46) tint = [0.06, 0.38, 0.27];
-      const height = 0.8 + random() * 1.1;
+      const height = util.lerp(least, most, random());
       plants.push(
         grow([isShrub ? "shrub" : "reeds", x, z, height, 1.5, bankHeightAt(inland) - 0.1, tint]),
       );
     }
+    return plants;
+  }
+
+  /** Fringe a stretch with low tufts right down to the water, so that no bare slope shows. */
+  function waterFringe(grow, random, line, length) {
+    const { besideLine } = WeirPool.moorings;
+    const plants = [];
+    for (let along = 0.6; along < length; along += 0.55) {
+      const inland = random() * 0.8 - 0.1;
+      const { x, z } = besideLine(line, along, -inland, 0.2);
+      if (Math.hypot(x - STEPS[0], z - STEPS[1]) < 3.4) continue;
+      const species = random() < 0.65 ? "reeds" : "shrub";
+      const height = 0.45 + random() * 0.55;
+      plants.push(grow([species, x, z, height, 1.3, bankHeightAt(inland) - 0.15]));
+    }
+    return plants;
+  }
+
+  /** Stand small trees along the top of the bank below the towpath, and bigger ones beyond it, clear of the bridges and paths. */
+  function towpathTrees(grow, random, length) {
+    const { besideLine } = WeirPool.moorings;
+    const paths = data.paths.map(({ points }) => util.toPoints(points));
+    const bridges = WeirPool.richmondCrossings.all.map(({ point, width }) => ({
+      line: [point(-90, 0), point(90, 0)],
+      room: width / 2 + 6,
+    }));
+    const isClear = (x, z) =>
+      paths.every((path) => util.distanceToPolyline(x, z, path) > 2.5) &&
+      bridges.every(({ line, room }) => util.distanceToPolyline(x, z, line) > room);
+    const plants = [];
+    const stand = (spacing, [near, far], [least, most], species) => {
+      for (let along = 2; along < length; along += spacing * (0.6 + random() * 0.8)) {
+        const { x, z } = besideLine(towpathEdge, along, -util.lerp(near, far, random()), 0.2);
+        const kind = species[Math.floor(random() * species.length)];
+        const height = util.lerp(least, most, random());
+        if (isClear(x, z)) plants.push(grow([kind, x, z, height, height * 0.85, ground - 0.3]));
+      }
+    };
+    stand(9, [2.2, 4], [3.5, 7], ["ash", "shrub", "ash", "shrub", "willow"]);
+    stand(5.5, [11, 24], [9, 16], ["oak", "ash"]);
     return plants;
   }
 
@@ -399,7 +445,23 @@ WeirPool.richmondCholmondeley = (() => {
     ].map(([species, x, z, height, breadth, tint]) =>
       grow([species, x, z, height, breadth, ground - (z < -3360 ? 0.1 : 0.7), tint]),
     );
-    plants.push(...conicalTrees(grow), ...bankPlants(grow, random), ...treeBelt(grow, random));
+    const walkStretch = { line: edge, length: 270, spacing: 0.75, heights: [0.8, 1.9] };
+    const towpathLength = towpathEdge
+      .slice(1)
+      .reduce((sum, to, i) => sum + util.frameBetween(towpathEdge[i], to).length, 0);
+    const towpathStretch = {
+      line: towpathEdge,
+      length: towpathLength,
+      spacing: 0.5,
+      heights: [0.9, 2.5],
+    };
+    plants.push(...conicalTrees(grow), ...treeBelt(grow, random));
+    for (const stretch of [walkStretch, towpathStretch])
+      plants.push(
+        ...bankPlants(grow, random, stretch),
+        ...waterFringe(grow, random, stretch.line, stretch.length),
+      );
+    plants.push(...towpathTrees(grow, random, towpathLength));
     for (const { kind, points } of data.barriers) {
       if (kind !== "hedge") continue;
       const line = util.toPoints(points);

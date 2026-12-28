@@ -46,6 +46,8 @@ WeirPool.reaches = (() => {
    *   downstream, if not the centre line in its map data.
    * @param {number[][]} [reach.onward] The middle of the channel that craft take past the reach's downstream end, as far as where
    *   they come and go while this is the last reach: further than anyone at the limit would notice them.
+   * @param {(pier: number[][]) => boolean} [reach.isPierLeftOut] Tells whether a mapped pier is left out, being one that nothing
+   *   is drawn for, so that it stands in no one's way.
    * @param {number[][]} [reach.narrows] Places on the course or past it, such as a bridge's arch, where the passenger boat leaves her
    *   lane for the middle of the channel.
    * @param {{minX: number, maxX: number, minZ: number, maxZ: number}} [reach.chartArea] What the minimap may show of the reach and
@@ -66,7 +68,8 @@ WeirPool.reaches = (() => {
     const map = readMap(data);
     const { neighbour } = map.cuts.find(({ direction }) => direction === "upstream");
     if (!listed.some(({ id }) => id === neighbour)) return;
-    listed.push({ bounds: data.bounds, map, course: map.centreLine, ...reach });
+    const piers = map.piers.filter((pier) => !reach.isPierLeftOut?.(pier));
+    listed.push({ bounds: data.bounds, map: { ...map, piers }, course: map.centreLine, ...reach });
   };
 
   /** Tell whether a reach holds a position. The edge between two belongs to the one further east or south, as with tiles. */
@@ -421,6 +424,8 @@ WeirPool.defineReach({
   ],
   /* The bridge's centre arch. */
   narrows: [WeirPool.RICHMOND_BRIDGE.at(77)],
+  /* The two lines of the Peggy Jean's pontoon below the bridge, which src/peggy-jean.js draws and puts in the way itself. */
+  isPierLeftOut: ([[x, z]]) => x > 880 && x < 905 && z < -3090,
   /** Draw the bridge's piers, thicker than they are so that no part of a hull gets into them, and the boats moored about them. */
   drawObstacles(sheet) {
     const { context, trace } = sheet;
@@ -474,5 +479,6 @@ WeirPool.defineReach({
   drawObstacles(sheet) {
     WeirPool.riversideMoorings.draw(sheet);
     WeirPool.richmondCrossings.draw(sheet);
+    WeirPool.peggyJean.draw(sheet);
   },
 });

@@ -24,6 +24,14 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
    * looks that they had.
    */
   const { SUNK } = WeirPool.radnorCrossDeep;
+  /** An old brick building of two floors, as those about the churchyard look from the river. */
+  const OLD_TERRACE = {
+    levels: 2,
+    builtLevels: 2,
+    isOld: true,
+    isRendered: false,
+    hasBalconies: false,
+  };
   /** What OpenStreetMap leaves out about some buildings, by their ids there. Heights are judged by eye from what each is. */
   const BUILDING_FACTS = {
     1151924462: { builtLevels: 2, isOld: true, isRendered: false, hasBalconies: false },
@@ -39,7 +47,12 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
       landmark: undefined,
       hasBalconies: false,
     },
-    630613719: { levels: 3, isOld: true, isRendered: false, hasBalconies: false },
+    630613716: OLD_TERRACE,
+    630613717: OLD_TERRACE,
+    631392379: OLD_TERRACE,
+    855330176: OLD_TERRACE,
+    855330178: OLD_TERRACE,
+    960900970: OLD_TERRACE,
   };
 
   /** Ground to paint, as [x, z] outlines: the Embankment, York House's gardens, the island's yards, and the Richmond Yacht Club's lawn. */
@@ -206,6 +219,16 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
 
   const listPlants = () => TREES;
 
+  /** The trees of the churchyard, kept apart so that all others look as they did before these were planted. */
+  const CHURCHYARD_TREES = [
+    ["oak", -373.5, -1871, 15, 13],
+    ["ash", -358.5, -1868, 12, 8],
+    ["ash", -346, -1870, 9, 3.5],
+    ["willow", -343, -1866, 10, 8],
+    ["cedar", -327, -1874, 15, 13],
+    ["oak", -320, -1868, 11, 10],
+  ].map(growTree);
+
   /** The overgrown bank down from the Twickenham Yacht Club, and the climbers on the garden wall beside it. */
   const LOW_BANK = [
     [-154.6, -1861.1],
@@ -292,7 +315,11 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
     describeBuildings,
     listPlants,
     listOvergrowth,
-    listAddedPlants: () => [...eelPieGreenery.listAddedPlants(), ...eelPieRiverside.listPlants()],
+    listAddedPlants: () => [
+      ...eelPieGreenery.listAddedPlants(),
+      ...eelPieRiverside.listPlants(),
+      ...CHURCHYARD_TREES,
+    ],
     moorBoats: () => [
       ...WeirPool.cruisers.moor(eelPieMoorings.cruisers),
       WeirPool.houseboats.moor(eelPieMoorings.houseboats),

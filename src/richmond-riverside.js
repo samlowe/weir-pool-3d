@@ -1251,6 +1251,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     ],
     moorBoats: () => [
       ...WeirPool.cruisers.moor(WeirPool.riversideMoorings.boats),
+      ...WeirPool.peggyJean.moor(),
       WeirPool.houseboats.moor(WeirPool.riversideMoorings.houseboats),
     ],
     buildLandmarks: buildFront,
