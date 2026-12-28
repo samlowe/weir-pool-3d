@@ -11,18 +11,25 @@ WeirPool.plantBatches = (() => {
   const SIZE_LIMITS = [200, 800];
   const TEXELS = 3;
   const TEXTURE_WIDTH = 768;
+  /** Width in metres of each spatial plant-batch cell for tight LOD and frustum culling. */
+  const CELL_SIZE = 150;
+
+  /** Map a world point to its 150 m spatial cell key. */
+  const cellAt = (x, z) => `${Math.floor(x / CELL_SIZE)}:${Math.floor(z / CELL_SIZE)}`;
 
   /** Put models into a texture: for each corner its position, normal and colour, with its texture coordinates beside the first two. */
   function createModelTexture(models) {
-    const starts = [];
+    const starts = new Map();
     let count = 0;
-    for (const { attributes } of models) {
-      starts.push(count);
-      count += attributes.position.count;
+    for (const model of models) {
+      starts.set(model, count);
+      count += model.attributes.position.count;
     }
     const height = Math.ceil((count * TEXELS) / TEXTURE_WIDTH);
     const data = new Float32Array(TEXTURE_WIDTH * height * 4);
-    models.forEach(({ attributes: { position, normal, uv, color } }, model) => {
+    for (const model of models) {
+      const start = starts.get(model);
+      const { position, normal, uv, color } = model.attributes;
       for (let i = 0; i < position.count; i++)
         data.set(
           [
@@ -30,9 +37,9 @@ WeirPool.plantBatches = (() => {
             [normal.getX(i), normal.getY(i), normal.getZ(i), uv.getY(i)],
             [color.getX(i), color.getY(i), color.getZ(i), 1],
           ].flat(),
-          (starts[model] + i) * TEXELS * 4,
+          (start + i) * TEXELS * 4,
         );
-    });
+    }
     const texture = new THREE.DataTexture(
       data,
       TEXTURE_WIDTH,
@@ -75,6 +82,7 @@ WeirPool.plantBatches = (() => {
   /** Create the materials for the picture and for shadows. */
   function createMaterials(foliage, texture) {
     const picture = foliage.clone();
+    picture.userData.textures = [texture];
     picture.onBeforeCompile = (shader, renderer) => {
       foliage.onBeforeCompile(shader, renderer);
       readModels(shader, texture, false);
@@ -104,54 +112,87 @@ WeirPool.plantBatches = (() => {
     mesh.onAfterShadow = () => (mesh.count = count);
   }
 
-  /** Draw plants with models of a like size in one mesh, those that cast shadows first. */
-  function createBatch(members, models, starts, materials) {
-    const plants = [...members].sort((a, b) => b.isShadowed - a.isShadowed);
-    const corners = Math.max(...plants.map(({ model }) => models[model].attributes.position.count));
+  /** Build a dummy geometry and per-instance model pointer attribute for one LOD level of a batch. */
+  function createLodGeometry(plants, lodModels, starts, level) {
+    const corners = Math.max(
+      ...plants.map(({ model }) => lodModels[model][level].attributes.position.count),
+    );
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute(
       "position",
       new THREE.Uint8BufferAttribute(new Uint8Array(corners * 3), 3),
     );
-    const mesh = new THREE.InstancedMesh(geometry, materials.picture, plants.length);
     const choices = new Float32Array(plants.length * 3);
-    mesh.boundingSphere = new THREE.Sphere().makeEmpty();
-    plants.forEach(({ matrix, color, model, isShadowed }, i) => {
-      mesh.setMatrixAt(i, matrix);
-      mesh.setColorAt(i, color);
-      const { attributes, boundingSphere } = models[model];
-      choices.set([starts[model], attributes.position.count, isShadowed ? 1 : 0], i * 3);
-      mesh.boundingSphere.union(boundingSphere.clone().applyMatrix4(matrix));
+    plants.forEach(({ model, isShadowed }, i) => {
+      const lodGeometry = lodModels[model][level];
+      choices.set(
+        [starts.get(lodGeometry), lodGeometry.attributes.position.count, isShadowed ? 1 : 0],
+        i * 3,
+      );
     });
     geometry.setAttribute("plantModel", new THREE.InstancedBufferAttribute(choices, 3));
+    return geometry;
+  }
+
+  /** Draw plants with models of a like size in one mesh with 3 swappable LOD geometries, those that cast shadows first. */
+  function createBatch(members, lodModels, starts, materials) {
+    const plants = [...members].sort((a, b) => b.isShadowed - a.isShadowed);
+    const lodGeometries = [0, 1, 2].map((level) =>
+      createLodGeometry(plants, lodModels, starts, level),
+    );
+    const mesh = new THREE.InstancedMesh(lodGeometries[0], materials.picture, plants.length);
+    mesh.boundingSphere = new THREE.Sphere().makeEmpty();
+    plants.forEach(({ matrix, color, model }, i) => {
+      mesh.setMatrixAt(i, matrix);
+      mesh.setColorAt(i, color);
+      const { boundingSphere } = lodModels[model][0];
+      mesh.boundingSphere.union(boundingSphere.clone().applyMatrix4(matrix));
+    });
+    mesh.userData.plantLod = { geometries: lodGeometries, current: 0 };
     mesh.customDepthMaterial = materials.shadow;
     limitShadows(mesh, plants.filter(({ isShadowed }) => isShadowed).length);
     return mesh;
   }
 
   /**
+   * Swap a plant batch's active geometry to the requested LOD level (0 = full, 1 = mid, 2 = far).
+   * @param {THREE.InstancedMesh} mesh A batch returned by gather().
+   * @param {number} lod Target LOD index (0, 1, or 2).
+   */
+  function setLod(mesh, lod) {
+    const target = mesh.userData.plantLod?.geometries[lod];
+    if (target && mesh.geometry !== target) mesh.geometry = target;
+  }
+
+  /**
    * Gather instanced plants into up to three meshes for each cell of the map: of small plants, of trees and of giant trees.
    * @param {THREE.InstancedMesh[]} meshes From createPlants in src/planting.js.
-   * @param {(x: number, z: number) => number} cellAt Number of the cell that a point is in, so that those out of sight are left out.
-   * @returns {THREE.InstancedMesh[]} The same plants, looking the same.
+   * @param {(x: number, z: number) => string|number} [cellKeyAt] Cell key for a point so unseen cells are culled; defaults to 150 m grid.
+   * @returns {THREE.InstancedMesh[]} The same plants, with 3-tier LOD support.
    */
-  function gather(meshes, cellAt) {
+  function gather(meshes, cellKeyAt = cellAt) {
     if (!meshes.length) return [];
     const models = [...new Set(meshes.map(({ geometry }) => geometry))];
+    const lodModels = models.map((model) => [
+      model,
+      model.userData.lods?.[0] ?? model,
+      model.userData.lods?.[1] ?? model,
+    ]);
     for (const model of models) model.computeBoundingSphere();
-    const { texture, starts } = createModelTexture(models);
+    const allGeometries = [...new Set(lodModels.flat())];
+    const { texture, starts } = createModelTexture(allGeometries);
     const materials = createMaterials(meshes[0].material, texture);
     const batches = new Map();
     for (const plant of listPlants(meshes, models)) {
       const { elements } = plant.matrix;
       const corners = models[plant.model].attributes.position.count;
       const sizeClass = SIZE_LIMITS.filter((limit) => corners > limit).length;
-      const key = `${cellAt(elements[12], elements[14])}:${sizeClass}`;
+      const key = `${cellKeyAt(elements[12], elements[14])}:${sizeClass}`;
       if (!batches.has(key)) batches.set(key, []);
       batches.get(key).push(plant);
     }
-    return [...batches.values()].map((plants) => createBatch(plants, models, starts, materials));
+    return [...batches.values()].map((plants) => createBatch(plants, lodModels, starts, materials));
   }
 
-  return { gather };
+  return { gather, setLod };
 })();

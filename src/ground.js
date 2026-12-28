@@ -312,9 +312,17 @@ WeirPool.ground = (() => {
     return createGroundMesh(geometry, createGroundMaterial({ map, alphaTest: 0.5 }));
   }
 
+  /** Precomputed sRGB byte to linear float lookup table for fast plain-ground colour averaging. */
+  const SRGB_TO_LINEAR = Float32Array.from({ length: 256 }, (_, i) => {
+    const s = i / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  /** Plain-land squares processed per generator step in createPlainSquaresInSteps. */
+  const PLAIN_SQUARES_PER_STEP = 8;
+
   /**
    * Paint a rectangle coarsely, to find roughly what colour the ground would be anywhere in it.
-   * @returns {(x: number, z: number) => THREE.Color} Gives the average colour of the ground about a point, as if there were no water.
+   * @returns {(x: number, z: number, out: number[]) => void} Appends the average linear RGB colour about a point to out.
    */
   function sampleColors({ minX, maxX, minZ, maxZ }, painting) {
     const canvas = document.createElement("canvas");
@@ -325,28 +333,36 @@ WeirPool.ground = (() => {
     const dryLand = painting.filter(({ isErased }) => !isErased);
     paint(context, dryLand, origin, SAMPLES / PLAIN_STEP);
     const { data, width } = context.getImageData(0, 0, canvas.width, canvas.height);
-    const sample = new THREE.Color();
-    return (x, z) => {
+    releaseCanvas(canvas);
+    const invSamplesSq = 1 / (SAMPLES * SAMPLES);
+    return (x, z, out) => {
       const column = Math.floor((x - origin.minX) / PLAIN_STEP) * SAMPLES;
       const row = Math.floor((z - origin.minZ) / PLAIN_STEP) * SAMPLES;
-      const average = new THREE.Color(0, 0, 0);
-      for (let i = 0; i < SAMPLES * SAMPLES; i++) {
-        const pixel = (row + Math.floor(i / SAMPLES)) * width + column + (i % SAMPLES);
-        const [red, green, blue] = data.subarray(pixel * 4, pixel * 4 + 3);
-        average.add(sample.setRGB(red / 255, green / 255, blue / 255, THREE.SRGBColorSpace));
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      for (let dy = 0; dy < SAMPLES; dy++) {
+        const rowBase = (row + dy) * width + column;
+        for (let dx = 0; dx < SAMPLES; dx++) {
+          const offset = (rowBase + dx) * 4;
+          r += SRGB_TO_LINEAR[data[offset]];
+          g += SRGB_TO_LINEAR[data[offset + 1]];
+          b += SRGB_TO_LINEAR[data[offset + 2]];
+        }
       }
-      return average.multiplyScalar(1 / SAMPLES ** 2);
+      out.push(r * invSamplesSq, g * invSamplesSq, b * invSamplesSq);
     };
   }
 
-  /** Lay flat squares with no texture, coloured roughly as they would have been painted. */
-  function createPlainSquares(squares, bounds, painting) {
-    const colorAt = sampleColors(bounds, painting);
+  /** Lay flat squares with no texture, coloured roughly as they would have been painted, yielding periodically. */
+  function* createPlainSquaresInSteps(squares, bounds, painting) {
+    const pushColorAt = sampleColors(bounds, painting);
+    yield;
     /** Find how far to push a point out, to overlap the next square, from its number and that of the last. */
     const overlapAt = (i, last) => (i === 0 ? -OVERLAP : i === last ? OVERLAP : 0);
     const [positions, normals, colors, indices] = [[], [], [], []];
-    for (const square of squares) {
-      const { minX, maxX, minZ, maxZ } = partWithin(square, bounds);
+    for (let s = 0; s < squares.length; s++) {
+      const { minX, maxX, minZ, maxZ } = partWithin(squares[s], bounds);
       const columns = Math.ceil((maxX - minX) / PLAIN_STEP);
       const rows = Math.ceil((maxZ - minZ) / PLAIN_STEP);
       const first = positions.length / 3;
@@ -356,12 +372,13 @@ WeirPool.ground = (() => {
           const z = Math.min(minZ + row * PLAIN_STEP, maxZ);
           positions.push(x + overlapAt(column, columns), LEVELS.ground, z + overlapAt(row, rows));
           normals.push(0, 1, 0);
-          colors.push(...colorAt(x, z).toArray());
+          pushColorAt(x, z, colors);
           if (row === rows || column === columns) continue;
           const corner = first + row * (columns + 1) + column;
           const below = corner + columns + 1;
           indices.push(corner, below, corner + 1, below, below + 1, corner + 1);
         }
+      if ((s + 1) % PLAIN_SQUARES_PER_STEP === 0) yield;
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
@@ -370,6 +387,10 @@ WeirPool.ground = (() => {
     geometry.setIndex(indices);
     return createGroundMesh(geometry, createPlainMaterial({ vertexColors: true }));
   }
+
+  /** Lay flat squares at once, given and returning the same as createPlainSquaresInSteps. */
+  const createPlainSquares = (squares, bounds, painting) =>
+    WeirPool.util.finishSteps(createPlainSquaresInSteps(squares, bounds, painting));
 
   /**
    * Lay the ground of a reach: painted tiles near water, cut away over it, and plain land in the squares between.
@@ -507,7 +528,7 @@ WeirPool.ground = (() => {
       const batched = WeirPool.layeredScenery.createGroundMesh(quads, layerData, tilePixels, name);
       if (batched) meshes.push(batched);
     }
-    if (plain.length) meshes.push(createPlainSquares(plain, bounds, painting));
+    if (plain.length) meshes.push(yield* createPlainSquaresInSteps(plain, bounds, painting));
     return meshes;
   }
 

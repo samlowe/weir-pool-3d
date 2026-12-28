@@ -10,8 +10,8 @@
  */
 WeirPool.createSky = (renderer, scene, firstCondition) => {
   const SHADOW_REACH = 48;
-  const SHADOW_PIXELS = 2048;
   const SUN_DISTANCE = 140;
+  let shadowPixels = 2048;
   const CLOUD_TEXTURE = { width: 512, height: 256 };
   const CLOUD_BAKE_INTERVAL = 0.25;
   const UP = new THREE.Vector3(0, 1, 0);
@@ -176,7 +176,7 @@ WeirPool.createSky = (renderer, scene, firstCondition) => {
 
   const sun = new THREE.DirectionalLight();
   sun.castShadow = true;
-  sun.shadow.mapSize.set(SHADOW_PIXELS, SHADOW_PIXELS);
+  sun.shadow.mapSize.set(shadowPixels, shadowPixels);
   Object.assign(sun.shadow.camera, {
     left: -SHADOW_REACH,
     right: SHADOW_REACH,
@@ -224,9 +224,21 @@ WeirPool.createSky = (renderer, scene, firstCondition) => {
   const across = new THREE.Vector3();
   const along = new THREE.Vector3();
 
+  /**
+   * Resize the directional shadow map when quality tiers change, reallocating its render target.
+   * @param {number} pixels Width and height of the square shadow map in pixels.
+   */
+  function setShadowResolution(pixels) {
+    if (pixels === shadowPixels) return;
+    shadowPixels = pixels;
+    sun.shadow.mapSize.set(pixels, pixels);
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+  }
+
   /** Centre the shadow map on a point, moving in whole shadow pixels so that shadow edges do not shimmer. */
   function aimShadows(focus) {
-    const grid = (SHADOW_REACH * 2) / SHADOW_PIXELS;
+    const grid = (SHADOW_REACH * 2) / shadowPixels;
     const { position } = sun.target;
     position.set(focus.x, 0, focus.z);
     across.crossVectors(UP, sunDirection).normalize();
@@ -263,6 +275,7 @@ WeirPool.createSky = (renderer, scene, firstCondition) => {
     glsl,
     apply,
     update,
+    setShadowResolution,
     /** Whether it is daylight and good weather, when rowers and pleasure craft go out. */
     isFairWeather: () => current.isFairWeather,
     /** Whether the sun is out, when paddleboarders go out too. */

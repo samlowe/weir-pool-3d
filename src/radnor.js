@@ -531,14 +531,15 @@ WeirPool.reachDesigns.radnor = (() => {
       ]),
       WeirPool.houseboats.moor(WeirPool.radnorMoorings.houseboats),
     ],
-    buildLandmarks: () => [
-      WeirPool.radnorLandmarks.build(),
-      buildSchoolWall(),
-      radnorGardensBank.build(),
-      strawberryValeBank.buildRadnor(),
-      marinersEntrance.build(),
-      WeirPool.swanIslandYard.build(),
-    ],
+    /** Build Radnor's landmarks one at a time so background streaming can yield between them. */
+    *buildLandmarks() {
+      yield WeirPool.radnorLandmarks.build();
+      yield buildSchoolWall();
+      yield radnorGardensBank.build();
+      yield strawberryValeBank.buildRadnor();
+      yield marinersEntrance.build();
+      yield WeirPool.swanIslandYard.build();
+    },
     listAddedPlants: () => [...radnorCrossDeep.listPlants(), ...radnorVilla.listPlants()],
     listParts: () => [
       ...pierParts(),

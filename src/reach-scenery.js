@@ -262,10 +262,6 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
     return mesh;
   }
 
-  /** Find which quarter of the reach a point is in. */
-  const quarterAt = (x, z) =>
-    (x < (bounds.minX + bounds.maxX) / 2 ? 0 : 1) + (z < (bounds.minZ + bounds.maxZ) / 2 ? 0 : 2);
-
   /**
    * Build the scenery a step at a time, once the banks have been traced and joined to the neighbours'.
    * @param {object} shared What all reaches are made with.
@@ -306,7 +302,7 @@ WeirPool.createReachScenery = ({ id, bounds, map, drawObstacles }, isWater) => {
     if (isMoored) built.push(...design.moorBoats());
     yield;
     group.add(...land);
-    group.add(...plantBatches.gather(plants, quarterAt));
+    group.add(...plantBatches.gather(plants));
     yield;
     const pieces = { name: `${id}-scenery`, pieceAt: design.pieceAt };
     group.add(...(yield* layeredScenery.gatherInSteps(built, pieces)));

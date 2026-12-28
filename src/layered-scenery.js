@@ -23,6 +23,16 @@ WeirPool.layeredScenery = (() => {
   const MOST_LAYERS = 256;
   /** The most corners that an index of two bytes can tell apart, as its last value is reserved. */
   const MOST_SHORT_INDEXED = 65535;
+  /** Maximum texture side length routed to the smaller resolution bucket to avoid 4x upscaling. */
+  const SMALL_LAYER_SIZE = 256;
+  /** Corners deduplicated per generator step in findCopiesInSteps. */
+  const CORNERS_PER_STEP = 20000;
+  /** Shared 1x1x1 white fallback bound to whichever bucket has no textures in a reach. */
+  const DUMMY_LAYER = new THREE.DataArrayTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, 1);
+  DUMMY_LAYER.minFilter = THREE.LinearFilter;
+  DUMMY_LAYER.magFilter = THREE.LinearFilter;
+  DUMMY_LAYER.generateMipmaps = false;
+  DUMMY_LAYER.needsUpdate = true;
 
   /** Replace some text in a shader, which must be there. */
   function swap(source, from, to) {
@@ -31,7 +41,7 @@ WeirPool.layeredScenery = (() => {
   }
 
   /** Change a standard material's shaders so that each corner says which layer of the texture it shows, and has its own finish. */
-  function readLayers(shader) {
+  function readLayers(shader, { isBucketed = false } = {}) {
     const chunk = (name) => `#include <${name}>`;
     const vertexShader = swap(
       shader.vertexShader,
@@ -49,8 +59,20 @@ WeirPool.layeredScenery = (() => {
       vFinish = finish;
       vLayer = vec3(uv, floor(tint.w * 255.0 + 0.5));`,
     );
+    const mapFragment = isBucketed
+      ? `float layer = floor(vLayer.z + 0.5);
+      vec2 dUdx = dFdx(vLayer.xy);
+      vec2 dUdy = dFdy(vLayer.xy);
+      if (layer > 0.5) {
+        if (layer <= smallCount + 0.5) {
+          diffuseColor *= textureGrad(layersSmall, vec3(vLayer.xy, layer - 1.0), dUdx, dUdy);
+        } else {
+          diffuseColor *= textureGrad(layers, vec3(vLayer.xy, layer - 1.0 - smallCount), dUdx, dUdy);
+        }
+      }`
+      : "diffuseColor *= texture(layers, vec3(vLayer.xy, floor(vLayer.z + 0.5)));";
     const changes = {
-      map_fragment: "diffuseColor *= texture(layers, vec3(vLayer.xy, floor(vLayer.z + 0.5)));",
+      map_fragment: mapFragment,
       roughnessmap_fragment: "float roughnessFactor = vFinish.x;",
       metalnessmap_fragment: "float metalnessFactor = vFinish.y;",
       envmap_physical_pars_fragment: swap(
@@ -64,7 +86,12 @@ WeirPool.layeredScenery = (() => {
         "vFinish.w > 0.5",
       ),
     };
+    const bucketUniforms = isBucketed
+      ? `uniform highp sampler2DArray layersSmall;
+      uniform float smallCount;`
+      : "";
     shader.fragmentShader = `uniform highp sampler2DArray layers;
+      ${bucketUniforms}
       varying vec4 vFinish;
       varying vec3 vLayer;
       ${shader.fragmentShader}`;
@@ -85,17 +112,14 @@ WeirPool.layeredScenery = (() => {
     return WeirPool.util.releaseAfterUpload(texture);
   }
 
-  /** Put canvases into one texture of square layers, repeating smaller ones across theirs, after a white layer for whatever has none. */
+  /** Put canvases into one texture of square layers, repeating smaller ones across theirs, or return the shared dummy when empty. */
   function* createLayers(images, size) {
+    if (!images.length) return DUMMY_LAYER;
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = size;
     const context = canvas.getContext("2d", { willReadFrequently: true });
     context.imageSmoothingEnabled = false;
-    const data = new Uint8Array(size * size * 4 * (images.length + 1)).fill(
-      255,
-      0,
-      size * size * 4,
-    );
+    const data = new Uint8Array(size * size * 4 * images.length);
     for (const [i, image] of images.entries()) {
       context.clearRect(0, 0, size, size);
       for (let y = 0; y < size; y += image.height)
@@ -104,20 +128,31 @@ WeirPool.layeredScenery = (() => {
       for (let row = 0; row < size; row++)
         data.set(
           pixels.subarray(row * size * 4, (row + 1) * size * 4),
-          size * size * 4 * (i + 1) + (size - 1 - row) * size * 4,
+          size * size * 4 * i + (size - 1 - row) * size * 4,
         );
       yield;
     }
     canvas.width = canvas.height = 0;
-    return createLayerTexture(data, size, images.length + 1, THREE.RepeatWrapping);
+    return createLayerTexture(data, size, images.length, THREE.RepeatWrapping);
   }
 
-  /** Create the material for everything that shares a texture of layers. */
-  function createMaterial(layers, settings) {
+  /** Create the material for everything that shares one or two resolution-bucketed layer textures. */
+  function createMaterial(
+    { layers, layersSmall = null, smallCount = 0, isBucketed = false },
+    settings,
+  ) {
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, ...settings });
+    material.customProgramCacheKey = () => (isBucketed ? "layered-bucketed" : "layered-single");
+    material.userData.textures = [layers, layersSmall].filter(
+      (texture) => texture && texture !== DUMMY_LAYER,
+    );
     material.onBeforeCompile = (shader) => {
       shader.uniforms.layers = { value: layers };
-      readLayers(shader);
+      if (isBucketed) {
+        shader.uniforms.layersSmall = { value: layersSmall };
+        shader.uniforms.smallCount = { value: smallCount };
+      }
+      readLayers(shader, { isBucketed });
     };
     return material;
   }
@@ -134,10 +169,17 @@ WeirPool.layeredScenery = (() => {
     });
   }
 
-  /** Describe what is the same all over a mesh: its finish, and which layer it shows how large. */
-  function describeSurface({ material, receiveShadow }, images, size) {
+  /** Describe what is the same all over a mesh: its finish, and which bucketed layer it shows how large. */
+  function describeSurface({ material, receiveShadow }, smallImages, largeImages, smallSize, size) {
     const { map } = material;
     map?.updateMatrix();
+    const smallIndex = map ? smallImages.indexOf(map.image) : -1;
+    const layer = !map
+      ? 0
+      : smallIndex >= 0
+        ? smallIndex + 1
+        : smallImages.length + largeImages.indexOf(map.image) + 1;
+    const bucketSize = smallIndex >= 0 ? smallSize : size;
     const point = new THREE.Vector2();
     return {
       finish: [
@@ -146,14 +188,17 @@ WeirPool.layeredScenery = (() => {
         material.envMapIntensity,
         receiveShadow ? 1 : 0,
       ].map((value) => Math.round(value * 255)),
-      layer: map ? images.indexOf(map.image) + 1 : 0,
+      layer,
       isTwoSided: material.side === THREE.DoubleSide,
       color: material.color,
       hasColors: material.vertexColors,
       uvAt: (uv, vertex) => {
         if (!map || !uv) return point.set(0, 0);
         point.set(uv.getX(vertex), uv.getY(vertex)).applyMatrix3(map.matrix);
-        return point.set((point.x * map.image.width) / size, (point.y * map.image.height) / size);
+        return point.set(
+          (point.x * map.image.width) / bucketSize,
+          (point.y * map.image.height) / bucketSize,
+        );
       },
     };
   }
@@ -207,11 +252,12 @@ WeirPool.layeredScenery = (() => {
   }
 
   /**
-   * Find which corners are exact copies of earlier ones.
+   * Find which corners are exact copies of earlier ones, yielding periodically to keep frame times bounded.
    * @param {{words: Int32Array, count: number}} corners The corners.
+   * @yields {undefined} Every CORNERS_PER_STEP corners.
    * @returns {{firsts: Uint32Array, index: Uint32Array}} The corners that are not copies, and which of those each corner is.
    */
-  function findCopies({ words, count }) {
+  function* findCopiesInSteps({ words, count }) {
     const slotMask = 2 ** Math.ceil(Math.log2(count * 2 + 1)) - 1;
     const slots = new Int32Array(slotMask + 1).fill(-1);
     const firsts = new Uint32Array(count);
@@ -242,13 +288,15 @@ WeirPool.layeredScenery = (() => {
         slots[slot] = found++;
       }
       index[corner] = slots[slot];
+      if ((corner + 1) % CORNERS_PER_STEP === 0) yield;
     }
     return { firsts: firsts.slice(0, found), index };
   }
 
-  /** Turn corners into a geometry that keeps each different one once, with an index to say where it is used. */
-  function toGeometry(corners) {
-    const { firsts, index } = findCopies(corners);
+  /** Turn corners into an indexed geometry a step at a time, keeping each unique corner once. */
+  function* toGeometryInSteps(corners) {
+    const { firsts, index } = yield* findCopiesInSteps(corners);
+    yield;
     const geometry = new THREE.BufferGeometry();
     const setAttribute = (name, values, start, itemSize) => {
       const stride = (CORNER_WORDS * Int32Array.BYTES_PER_ELEMENT) / values.BYTES_PER_ELEMENT;
@@ -262,10 +310,15 @@ WeirPool.layeredScenery = (() => {
       geometry.setAttribute(name, new THREE.BufferAttribute(kept, itemSize, isNormalized));
     };
     setAttribute("position", corners.floats, POSITION, 3);
+    yield;
     setAttribute("normal", corners.signedBytes, NORMAL, 4);
+    yield;
     setAttribute("uv", corners.floats, UV, 2);
+    yield;
     setAttribute("tint", corners.bytes, TINT, 4);
+    yield;
     setAttribute("finish", corners.bytes, FINISH, 4);
+    yield;
     const IndexArray = firsts.length <= MOST_SHORT_INDEXED ? Uint16Array : Uint32Array;
     geometry.setIndex(new THREE.BufferAttribute(IndexArray.from(index), 1));
     return geometry;
@@ -298,11 +351,14 @@ WeirPool.layeredScenery = (() => {
       !transparent &&
       !(map && Math.max(map.image.width, map.image.height) > size);
     const taken = meshes.filter(isTaken);
+    const smallSize = Math.min(SMALL_LAYER_SIZE, size);
     const images = [...new Set(taken.map(({ material }) => material.map?.image).filter(Boolean))];
     if (images.length >= MOST_LAYERS) throw new Error(`Too many textures in ${name}`);
+    const smallImages = images.filter((image) => Math.max(image.width, image.height) <= smallSize);
+    const largeImages = images.filter((image) => Math.max(image.width, image.height) > smallSize);
     const pieces = new Map();
     for (const mesh of taken) {
-      const surface = describeSurface(mesh, images, size);
+      const surface = describeSurface(mesh, smallImages, largeImages, smallSize, size);
       for (const { attributes, index } of placedGeometries(mesh)) {
         const { position } = attributes;
         const vertexAt = (i) => (index ? index.getX(i) : i);
@@ -328,22 +384,30 @@ WeirPool.layeredScenery = (() => {
       }
       yield;
     }
-    const layers = yield* createLayers(images, size);
+    const layersSmall = yield* createLayers(smallImages, smallSize);
+    const layers = yield* createLayers(largeImages, size);
+    const layerConfig = {
+      layers,
+      layersSmall,
+      smallCount: smallImages.length,
+      isBucketed: true,
+    };
     const hasFront = [...pieces.values()].some(({ isTwoSided }) => !isTwoSided);
     const hasDouble = [...pieces.values()].some(({ isTwoSided }) => isTwoSided);
     const frontMaterial = hasFront
-      ? createMaterial(layers, {
+      ? createMaterial(layerConfig, {
           side: THREE.FrontSide,
           shadowSide: THREE.DoubleSide,
           ...settings,
         })
       : null;
     const doubleMaterial = hasDouble
-      ? createMaterial(layers, { side: THREE.DoubleSide, ...settings })
+      ? createMaterial(layerConfig, { side: THREE.DoubleSide, ...settings })
       : null;
     const gathered = [];
     for (const { corners, castsShadow, isTwoSided, label } of pieces.values()) {
-      const mesh = new THREE.Mesh(toGeometry(corners), isTwoSided ? doubleMaterial : frontMaterial);
+      const geometry = yield* toGeometryInSteps(corners);
+      const mesh = new THREE.Mesh(geometry, isTwoSided ? doubleMaterial : frontMaterial);
       mesh.name = `${name}-${label}${isTwoSided ? "-double" : ""}`;
       mesh.castShadow = castsShadow;
       mesh.receiveShadow = true;
@@ -411,7 +475,10 @@ WeirPool.layeredScenery = (() => {
     geometry.setAttribute("finish", new THREE.BufferAttribute(finishes, 4, true));
     geometry.setIndex(new THREE.BufferAttribute(indices, 1));
 
-    const material = createMaterial(texture, { side: THREE.FrontSide, alphaTest: 0.5 });
+    const material = createMaterial(
+      { layers: texture, isBucketed: false },
+      { side: THREE.FrontSide, alphaTest: 0.5 },
+    );
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = `${name}-0`;
     mesh.castShadow = false;

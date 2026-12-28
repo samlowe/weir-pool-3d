@@ -186,17 +186,19 @@ WeirPool.util = (() => {
   }
 
   /**
-   * Free the arrays of a mesh's geometry once Three.js has uploaded them to the graphics card, except any marked as dynamic. The
-   * geometry cannot be read, changed, cloned or measured after that, so its bounding sphere is worked out first.
+   * Free the arrays of a mesh's geometry (and all LOD geometries on a plant batch) once Three.js has uploaded them to the
+   * graphics card, except any marked as dynamic. Each bounding sphere is worked out first so nothing reads nulled arrays.
    * @param {THREE.Object3D} mesh A mesh or points. Skinned meshes with no bounding sphere yet are left alone, as they are measured
    *   from their positions when first drawn.
    */
   function releaseGeometry(mesh) {
-    const { geometry } = mesh;
     if (mesh.isSkinnedMesh && !mesh.boundingSphere) return;
-    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
-    for (const attribute of [...Object.values(geometry.attributes), geometry.index])
-      if (attribute?.usage === THREE.StaticDrawUsage) attribute.onUpload(dropArray);
+    const geometries = mesh.userData.plantLod?.geometries ?? [mesh.geometry];
+    for (const geometry of geometries) {
+      if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+      for (const attribute of [...Object.values(geometry.attributes), geometry.index])
+        if (attribute?.usage === THREE.StaticDrawUsage) attribute.onUpload(dropArray);
+    }
   }
 
   /** Draw onto a new canvas and wrap it as a colour texture. */
@@ -302,11 +304,27 @@ WeirPool.util = (() => {
   const framedBox = (frame, width, height, depth, across, y, along) =>
     boxAt(width, height, depth, ...frame.at(across, y, along), frame.angle);
 
-  /** Create a cylinder geometry running between two points. */
-  function rodBetween(start, end, radius, sides = 6, endRadius = radius) {
+  /**
+   * Create a cylinder geometry running between two points.
+   * @param {number[]} start Start point as [x, y, z].
+   * @param {number[]} end End point as [x, y, z].
+   * @param {number} radius Radius at start in metres.
+   * @param {number} [sides] Radial segments; defaults to 6.
+   * @param {number} [endRadius] Radius at end in metres; defaults to radius.
+   * @param {boolean} [openEnded] Whether to omit the end caps; defaults to false.
+   * @returns {THREE.CylinderGeometry} Positioned cylinder geometry.
+   */
+  function rodBetween(start, end, radius, sides = 6, endRadius = radius, openEnded = false) {
     const from = new THREE.Vector3(...start);
     const axis = new THREE.Vector3(...end).sub(from);
-    const geometry = new THREE.CylinderGeometry(endRadius, radius, axis.length(), sides);
+    const geometry = new THREE.CylinderGeometry(
+      endRadius,
+      radius,
+      axis.length(),
+      sides,
+      1,
+      openEnded,
+    );
     const turn = new THREE.Quaternion().setFromUnitVectors(
       new THREE.Vector3(0, 1, 0),
       axis.clone().normalize(),

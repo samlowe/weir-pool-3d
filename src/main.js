@@ -79,8 +79,64 @@
   /** Metres around the boat within which shadow casters behind the camera stay visible so their shadows do not pop. */
   const SHADOW_KEEP_RADIUS = 140;
   /** Share of the haze distance beyond which scenery is omitted from rippled water reflections. */
-  const REFLECTION_HAZE_SHARE = 0.85;
+  const REFLECTION_HAZE_SHARE = 0.75;
+  /** Effective-distance thresholds (metres at 50 deg FOV) for 3-tier foliage LOD with hysteresis. */
+  const LOD_THRESHOLDS = { enter1: 150, exit1: 135, enter2: 380, exit2: 360, reflection2: 200 };
+  const TAN_HALF_BASE_FOV = Math.tan(THREE.MathUtils.degToRad(25));
+  /** Squared boat displacement (metres^2) that forces a shadow refresh under 30 Hz shadow cadence. */
+  const SHADOW_MOVE_LIMIT_SQ = 3 * 3;
   const isHiDpi = window.devicePixelRatio >= 2;
+  /** Ordered quality tiers from full quality (0) to minimum (5), degrading cheap levers before viewport scale. */
+  const QUALITY_TIERS = [
+    {
+      reflectionEdge: 512,
+      reflectionInterval: 1,
+      shadowPixels: 2048,
+      shadowInterval: 1,
+      lodScale: 1.0,
+      scale: 1.0,
+    },
+    {
+      reflectionEdge: 512,
+      reflectionInterval: 2,
+      shadowPixels: 2048,
+      shadowInterval: 1,
+      lodScale: 0.85,
+      scale: 1.0,
+    },
+    {
+      reflectionEdge: 384,
+      reflectionInterval: 2,
+      shadowPixels: 1024,
+      shadowInterval: 2,
+      lodScale: 0.7,
+      scale: 1.0,
+    },
+    {
+      reflectionEdge: 384,
+      reflectionInterval: 2,
+      shadowPixels: 1024,
+      shadowInterval: 2,
+      lodScale: 0.7,
+      scale: 0.85,
+    },
+    {
+      reflectionEdge: 384,
+      reflectionInterval: 2,
+      shadowPixels: 1024,
+      shadowInterval: 2,
+      lodScale: 0.6,
+      scale: 0.7,
+    },
+    {
+      reflectionEdge: 320,
+      reflectionInterval: 2,
+      shadowPixels: 1024,
+      shadowInterval: 2,
+      lodScale: 0.55,
+      scale: isHiDpi ? 0.55 : 0.45,
+    },
+  ];
   const MAX_PIXEL_RATIO = window.matchMedia("(pointer: coarse)").matches ? 1.5 : 2;
   const element = (id) => document.getElementById(id);
   const loading = element("loading");
@@ -111,7 +167,7 @@
   const conditions = WeirPool.createConditions();
   const startingCondition = conditions.fromAddress(options);
   const sky = WeirPool.createSky(renderer, scene, startingCondition);
-  const reflectionStandIn = new THREE.WebGLRenderTarget(1, 1);
+  let reflectionStandIn = new THREE.WebGLRenderTarget(1, 1);
   const water = WeirPool.createWater(renderer, sky);
   const spray = WeirPool.createSpray(sky);
   addToScene([water.group, spray.group], { isReflected: false });
@@ -142,9 +198,9 @@
   const pontoonWatcher = WeirPool.createPontoonWatcher();
   const { boat } = dynamics;
   lifeboat.root.rotation.order = "YXZ";
-  const unreflectedActors = [footbridgePeople.group, lockPeople.group];
+  const unreflectedActors = [footbridgePeople.group, lockPeople.group, pontoonWatcher.mesh];
   const unreflected = [spray.group, ...unreflectedActors];
-  addToScene([structures.group, pontoonWatcher.mesh, traffic.group, wildlife.group, slipway.group]);
+  addToScene([structures.group, traffic.group, wildlife.group, slipway.group]);
   addToScene(unreflectedActors, { isReflected: false });
   const reachBuilder = WeirPool.createReachBuilder({
     fillReach: water.fillReach,
@@ -180,11 +236,20 @@
   let isAutopilot = true;
   let isPaused = false;
   let didBuildLastFrame = false;
+  let tierIndex = 0;
+  let bestAllowedTier = 0;
+  let wasTierImproved = false;
   let quality = 1;
-  let qualityCeiling = 1;
-  let wasQualityRaised = false;
-  let slowFrame = 24;
+  let slowFrameFull = 18.5;
+  let slowFrameBlur = 24;
   let descent = null;
+  let pendingShadowPixels = null;
+  let shadowInterval = 1;
+  let framesSinceShadow = 0;
+  let shadowDirty = true;
+  const lastShadowFocus = new THREE.Vector2(NaN, NaN);
+  const pendingUploads = [];
+  const uploadedTextures = new WeakSet();
   let shownView = "";
   let shownStatus = "";
   let shownKnots = 0;
@@ -212,18 +277,106 @@
    */
   function addToScene(objects, { isReflected = true } = {}) {
     scene.add(...objects);
-    for (const target of isReflected ? [reflectionStandIn, null] : [null]) {
+    const targets = isReflected && reflectionStandIn ? [reflectionStandIn, null] : [null];
+    for (const target of targets) {
       renderer.setRenderTarget(target);
       for (const object of objects) renderer.compile(object, camera, scene);
     }
     renderer.getContext().flush();
   }
 
-  /** Add a reach's scenery to the scene once it has been built, in the same way as what was there from the start. */
-  function addReach(scenery) {
-    addToScene([scenery]);
+  /** Register a reach already added to the scene for culling, reflection refresh, and geometry release. */
+  function registerReach(scenery) {
     hazyScenery.push(...findHazyScenery([scenery]));
+    water.invalidateReflection();
     scenery.traverse((object) => object.geometry && WeirPool.util.releaseGeometry(object));
+  }
+
+  /** Add a reach's scenery to the scene immediately, registering it for culling and releasing CPU geometry. */
+  function addReachNow(scenery) {
+    addToScene([scenery]);
+    registerReach(scenery);
+  }
+
+  /** Collect un-uploaded GPU textures and one representative mesh per unique material for paced reach staging. */
+  function enqueueReach(scenery) {
+    const textures = [];
+    const seenTextures = new Set();
+    const meshes = [];
+    const seenMaterials = new Set();
+    const seenMeshes = new Set();
+    scenery.traverse((object) => {
+      if (!object.isMesh || !object.material) return;
+      for (const material of [object.material].flat()) {
+        if (!seenMaterials.has(material)) {
+          seenMaterials.add(material);
+          if (!seenMeshes.has(object)) {
+            seenMeshes.add(object);
+            meshes.push(object);
+          }
+        }
+        const candidates = [material.map, ...(material.userData?.textures ?? [])];
+        for (const texture of candidates) {
+          if (!texture || seenTextures.has(texture) || uploadedTextures.has(texture)) continue;
+          seenTextures.add(texture);
+          textures.push(texture);
+        }
+      }
+    });
+    pendingUploads.push({ scenery, textures, meshes, texIndex: 0, meshIndex: 0 });
+  }
+
+  /** Add a reach's scenery immediately when built synchronously, or stage its GPU uploads across frames. */
+  function addReach(scenery, { immediate = false } = {}) {
+    if (immediate) addReachNow(scenery);
+    else enqueueReach(scenery);
+  }
+
+  /** Advance the front staged reach by uploading one texture or compiling up to two representative materials. */
+  function stepPendingUploads() {
+    if (!pendingUploads.length) return false;
+    const entry = pendingUploads[0];
+    if (entry.texIndex < entry.textures.length) {
+      const texture = entry.textures[entry.texIndex++];
+      if (!uploadedTextures.has(texture)) {
+        renderer.initTexture(texture);
+        uploadedTextures.add(texture);
+      }
+      return true;
+    }
+    if (entry.meshIndex < entry.meshes.length) {
+      const end = Math.min(entry.meshIndex + 2, entry.meshes.length);
+      const targets = reflectionStandIn ? [reflectionStandIn, null] : [null];
+      for (const target of targets) {
+        renderer.setRenderTarget(target);
+        for (let i = entry.meshIndex; i < end; i++)
+          renderer.compile(entry.meshes[i], camera, scene);
+      }
+      renderer.setRenderTarget(null);
+      renderer.getContext().flush();
+      entry.meshIndex = end;
+      return true;
+    }
+    pendingUploads.shift();
+    scene.add(entry.scenery);
+    registerReach(entry.scenery);
+    return true;
+  }
+
+  /** Distance from a point to a reach bounding box in metres. */
+  const distanceToBounds = ({ minX, maxX, minZ, maxZ }, { x, z }) =>
+    Math.hypot(x - WeirPool.util.clamp(x, minX, maxX), z - WeirPool.util.clamp(z, minZ, maxZ));
+
+  /** Immediately finalize any staged reaches matching predicate, returning whether any were flushed. */
+  function flushPendingUploads(predicate = () => true) {
+    let flushed = false;
+    for (let i = pendingUploads.length - 1; i >= 0; i--) {
+      if (!predicate(pendingUploads[i])) continue;
+      const [entry] = pendingUploads.splice(i, 1);
+      addReachNow(entry.scenery);
+      flushed = true;
+    }
+    return flushed;
   }
 
   /** Find how far from the boat the reaches have to be ready, in metres. */
@@ -234,33 +387,43 @@
 
   /**
    * Make sure of the reaches that may be in sight of the boat, which may have been put down anywhere.
-   * @returns {boolean} Whether any reach had to be built synchronously.
+   * @returns {boolean} Whether any reach had to be built or flushed synchronously.
    */
   function finishReachesInSight() {
-    if (reachBuilder.isReadyNear(boat, buildingReach())) return false;
-    reachBuilder.finishNear(boat, buildingReach());
+    const reach = buildingReach();
+    const didFlush = flushPendingUploads(
+      ({ scenery }) =>
+        !scenery.userData.bounds || distanceToBounds(scenery.userData.bounds, boat) < reach,
+    );
+    if (reachBuilder.isReadyNear(boat, reach)) return didFlush;
+    reachBuilder.finishNear(boat, reach);
     return true;
   }
 
   /**
-   * Get on with building upcoming reaches within the preload horizon, given how many milliseconds the last frame took.
-   * @returns {boolean} Whether any reach-building work ran on this frame.
+   * Get on with staging GPU uploads or building upcoming reaches within the preload horizon.
+   * @returns {boolean} Whether any upload or reach-building work ran on this frame.
    */
   function buildReachesAhead(elapsed) {
-    if (reachBuilder.isFinished()) return false;
-    const didWork = reachBuilder.work(
-      boat,
-      Math.max(BUILDING_TIME.least, Math.min(elapsed, 250) * BUILDING_TIME.share),
-      preloadReach(),
-    );
-    if (reachBuilder.isFinished()) reflectionStandIn.dispose();
+    let didWork = stepPendingUploads();
+    if (!didWork && !reachBuilder.isFinished()) {
+      didWork = reachBuilder.work(
+        boat,
+        Math.max(BUILDING_TIME.least, Math.min(elapsed, 250) * BUILDING_TIME.share),
+        preloadReach(),
+      );
+    }
+    if (reachBuilder.isFinished() && !pendingUploads.length && reflectionStandIn) {
+      reflectionStandIn.dispose();
+      reflectionStandIn = null;
+    }
     return didWork;
   }
 
   /**
    * Find everything in the scenery that fades into the haze, grouped by top-level container with a coarse union sphere.
    * @param {THREE.Object3D[]} scenery Scenery that never moves, and whose pieces nothing else shows or hides.
-   * @returns {Array<{extent: THREE.Sphere, pieces: Array<{piece: THREE.Object3D, extent: THREE.Sphere, castsShadow: boolean}>, wasHidden: boolean}>}
+   * @returns {Array<{extent: THREE.Sphere, pieces: Array<{piece: THREE.Object3D, extent: THREE.Sphere, castsShadow: boolean, plantLod: object|null}>, wasHidden: boolean}>}
    *   The groups, each with a union sphere around its fogged pieces.
    */
   function findHazyScenery(scenery) {
@@ -280,7 +443,12 @@
           extent = box.getBoundingSphere(new THREE.Sphere());
         }
         groupExtent.union(extent);
-        pieces.push({ piece, extent, castsShadow: Boolean(piece.castShadow) });
+        pieces.push({
+          piece,
+          extent,
+          castsShadow: Boolean(piece.castShadow),
+          plantLod: piece.userData.plantLod ?? null,
+        });
       });
       if (pieces.length) groups.push({ extent: groupExtent, pieces, wasHidden: false });
     }
@@ -299,19 +467,43 @@
     return dx * dx + dz * dz < reach * reach;
   }
 
+  /** Select the foliage LOD level for a visible plant batch using FOV-scaled distance and hysteresis. */
+  function updatePlantLod(piece, plantLod, effectiveDist, lodScale, isReflection) {
+    if (isReflection) {
+      const reflectionLod = effectiveDist < LOD_THRESHOLDS.reflection2 * lodScale ? 1 : 2;
+      WeirPool.plantBatches.setLod(piece, reflectionLod);
+      return;
+    }
+    let next = plantLod.current;
+    if (effectiveDist < LOD_THRESHOLDS.exit1 * lodScale) next = 0;
+    else if (effectiveDist > LOD_THRESHOLDS.enter2 * lodScale) next = 2;
+    else if (next === 0 && effectiveDist > LOD_THRESHOLDS.enter1 * lodScale) next = 1;
+    else if (next === 2 && effectiveDist < LOD_THRESHOLDS.exit2 * lodScale) next = 1;
+    plantLod.current = next;
+    WeirPool.plantBatches.setLod(piece, next);
+  }
+
   /**
    * Hide scenery outside the view frustum or beyond the haze distance ahead of a camera, keeping nearby shadow casters
-   * visible when rendering the main shadowed pass.
+   * visible when rendering the main shadowed pass, and update foliage LODs for visible plant batches.
    * @param {THREE.Camera} [viewCamera] Camera whose frustum and forward direction are tested; defaults to the main camera.
    * @param {number} [maxDistance] Distance ahead of the camera beyond which scenery is hidden; defaults to scene.fog.far.
    * @param {{x: number, z: number}|null} [shadowFocus] Boat position for keeping nearby shadow casters visible, or null.
+   * @param {{isReflection?: boolean}} [viewOptions] Whether this pass is the planar water reflection pass.
    */
-  function hideHazyScenery(viewCamera = camera, maxDistance = scene.fog.far, shadowFocus = null) {
+  function hideHazyScenery(
+    viewCamera = camera,
+    maxDistance = scene.fog.far,
+    shadowFocus = null,
+    { isReflection = false } = {},
+  ) {
     viewCamera.updateMatrixWorld();
     viewProjection.multiplyMatrices(viewCamera.projectionMatrix, viewCamera.matrixWorldInverse);
     viewFrustum.setFromProjectionMatrix(viewProjection);
     viewCamera.getWorldDirection(cameraAhead);
     const limit = maxDistance + viewCamera.position.dot(cameraAhead);
+    const fovScale = Math.tan(THREE.MathUtils.degToRad(viewCamera.fov * 0.5)) / TAN_HALF_BASE_FOV;
+    const { lodScale } = QUALITY_TIERS[tierIndex];
     for (const group of hazyScenery) {
       const groupInFog = group.extent.center.dot(cameraAhead) - group.extent.radius < limit;
       const groupInView = groupInFog && viewFrustum.intersectsSphere(group.extent);
@@ -324,12 +516,17 @@
         continue;
       }
       group.wasHidden = false;
-      for (const { piece, extent, castsShadow } of group.pieces) {
+      for (const { piece, extent, castsShadow, plantLod } of group.pieces) {
         const inFog = extent.center.dot(cameraAhead) - extent.radius < limit;
         const inView = inFog && viewFrustum.intersectsSphere(extent);
         const inShadow =
           shadowFocus !== null && castsShadow && isWithinShadowRange(extent, shadowFocus);
-        piece.visible = inView || inShadow;
+        const visible = inView || inShadow;
+        piece.visible = visible;
+        if (visible && plantLod) {
+          const dist = Math.max(0, viewCamera.position.distanceTo(extent.center) - extent.radius);
+          updatePlantLod(piece, plantLod, dist * fovScale, lodScale, isReflection);
+        }
       }
     }
   }
@@ -389,6 +586,8 @@
   /** After the boat has been moved to a new place, cut the camera to it and leave its wake behind. */
   function showMove() {
     water.liftBoat();
+    water.invalidateReflection();
+    shadowDirty = true;
     cameras.cut();
     chartDrawnAt = -Infinity;
   }
@@ -422,6 +621,7 @@
   /** Go to a place chosen from the menu, saying so if the river there has to be built first. */
   function travelTo(place) {
     if (place.isLaunch || reachBuilder.isReadyNear(place, buildingReach())) {
+      flushPendingUploads();
       goTo(place);
       return;
     }
@@ -430,6 +630,7 @@
       setTimeout(() => {
         if (renderer.getContext().isContextLost()) return;
         reachBuilder.finishNear(place, buildingReach());
+        flushPendingUploads();
         goTo(place);
         loading.remove();
       }),
@@ -539,6 +740,8 @@
     bindMenu("sky", conditions.CONDITIONS, (id) => {
       dissolve();
       sky.apply(conditions.find(id));
+      water.invalidateReflection();
+      shadowDirty = true;
     });
     element("sky").value = startingCondition.id;
     bindFlow();
@@ -596,10 +799,36 @@
     spray.resize(height * ratio);
   }
 
+  /** Compute the viewport scale for a tier, respecting the HiDPI effective 1.0x DPR floor when MSAA is off. */
+  function viewportScaleFor(tier) {
+    const baseRatio = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO);
+    const minQuality = isHiDpi ? Math.min(1, Math.max(0.45, 1 / baseRatio)) : 0.45;
+    return Math.max(tier.scale, minQuality);
+  }
+
+  /** Apply a quality tier, reallocating only the specific render targets whose settings changed. */
+  function applyTier(nextIndex) {
+    tierIndex = nextIndex;
+    const tier = QUALITY_TIERS[tierIndex];
+    water.setReflectionQuality({
+      maxEdge: tier.reflectionEdge,
+      interval: tier.reflectionInterval,
+    });
+    pendingShadowPixels = tier.shadowPixels;
+    shadowInterval = tier.shadowInterval;
+    renderer.shadowMap.autoUpdate = shadowInterval === 1;
+    shadowDirty = true;
+    const nextQuality = viewportScaleFor(tier);
+    if (nextQuality !== quality) {
+      quality = nextQuality;
+      resize();
+    }
+  }
+
   /**
-   * Lower or raise the resolution to hold a smooth frame rate. A level that proved too slow after
-   * raising is never tried again, so the buffers cannot keep being rebuilt. If two reductions bring no
-   * gain, as when a phone's power saving holds it to 30 frames a second, the resolution is restored.
+   * Step through discrete quality tiers to hold a smooth frame rate, degrading reflections, shadows and LODs before
+   * lowering viewport resolution. A tier that proved too slow after stepping up is never tried again, and if two
+   * reductions bring no gain (such as a 30 fps power-saving cap), the prior tier is restored.
    */
   function adaptQuality(milliseconds, dt) {
     if (milliseconds > 250) return;
@@ -607,25 +836,49 @@
     sinceQualityCheck += dt;
     if (sinceQualityCheck < 2.5) return;
     sinceQualityCheck = 0;
-    if (frameAverage <= slowFrame) descent = null;
-    else descent ??= { quality, frameAverage };
-    if (descent && quality <= descent.quality - 0.29 && frameAverage > descent.frameAverage * 0.9) {
-      slowFrame = descent.frameAverage * 1.3;
-      quality = descent.quality;
+    const slowThreshold = tierIndex < 2 ? slowFrameFull : slowFrameBlur;
+    if (frameAverage <= slowThreshold) descent = null;
+    else descent ??= { tierIndex, quality, frameAverage };
+    if (descent && quality <= descent.quality - 0.25 && frameAverage > descent.frameAverage * 0.9) {
+      const raised = descent.frameAverage * 1.3;
+      slowFrameFull = Math.max(slowFrameFull, raised);
+      slowFrameBlur = Math.max(slowFrameBlur, raised);
+      const restore = descent.tierIndex;
       descent = null;
-      resize();
+      applyTier(restore);
       return;
     }
-    const baseRatio = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO);
-    const minQuality = isHiDpi ? Math.min(1, Math.max(0.45, 1 / baseRatio)) : 0.45;
     const wanted =
-      frameAverage > slowFrame ? quality - 0.15 : frameAverage < 13 ? quality + 0.1 : quality;
-    const next = WeirPool.util.clamp(wanted, minQuality, qualityCeiling);
-    if (next === quality) return;
-    if (next < quality && wasQualityRaised) qualityCeiling = next;
-    wasQualityRaised = next > quality;
-    quality = next;
-    resize();
+      frameAverage > slowThreshold
+        ? tierIndex + 1
+        : frameAverage < 13.5
+          ? tierIndex - 1
+          : tierIndex;
+    const next = WeirPool.util.clamp(wanted, bestAllowedTier, QUALITY_TIERS.length - 1);
+    if (next === tierIndex) return;
+    if (next > tierIndex && wasTierImproved) bestAllowedTier = next;
+    wasTierImproved = next < tierIndex;
+    applyTier(next);
+  }
+
+  /** Apply any pending shadow resolution change and cadence trigger right before the main scene render. */
+  function prepareMainShadows() {
+    if (pendingShadowPixels !== null) {
+      sky.setShadowResolution(pendingShadowPixels);
+      pendingShadowPixels = null;
+      shadowDirty = true;
+    }
+    if (shadowInterval <= 1) return;
+    framesSinceShadow++;
+    const dx = boat.x - lastShadowFocus.x;
+    const dz = boat.z - lastShadowFocus.y;
+    const movedFar = Number.isNaN(lastShadowFocus.x) || dx * dx + dz * dz >= SHADOW_MOVE_LIMIT_SQ;
+    if (shadowDirty || framesSinceShadow >= shadowInterval || movedFar) {
+      renderer.shadowMap.needsUpdate = true;
+      framesSinceShadow = 0;
+      shadowDirty = false;
+      lastShadowFocus.set(boat.x, boat.z);
+    }
   }
 
   /** Fade out a still of the picture as it is now, so that what is drawn next appears gradually. */
@@ -703,9 +956,12 @@
       time,
       hidden: unreflected,
       beforeReflection: (reflectionCamera) =>
-        hideHazyScenery(reflectionCamera, scene.fog.far * REFLECTION_HAZE_SHARE),
+        hideHazyScenery(reflectionCamera, scene.fog.far * REFLECTION_HAZE_SHARE, null, {
+          isReflection: true,
+        }),
     });
     hideHazyScenery(camera, scene.fog.far, boat);
+    prepareMainShadows();
     renderer.render(scene, camera);
     audio.update(boat, camera, isPaused, launch);
     refreshChart(now);
@@ -793,6 +1049,7 @@
   WeirPool.debug = {
     scene,
     sky,
+    water,
     boat,
     dynamics,
     launch,
@@ -801,6 +1058,8 @@
     renderer,
     camera,
     frame,
+    adaptQuality,
+    qualityTier: () => tierIndex,
   };
   renderer.setAnimationLoop(revealFirstFrame);
 })();

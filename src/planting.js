@@ -249,13 +249,271 @@ WeirPool.planting = (() => {
   }
 
   /** Build a trunk and boughs that sample a solid patch of the foliage atlas, so a tree is a single mesh. */
-  function trunkParts(rods, bark = [0.5, 0.29, 0.42]) {
+  function trunkParts(rods, bark = [0.5, 0.29, 0.42], { sides = 5, openEnded = false } = {}) {
     return rods.map(([start, end, radius, endRadius]) => {
-      const geometry = rodBetween(start, end, radius, 5, endRadius);
+      const geometry = rodBetween(start, end, radius, sides, endRadius, openEnded);
       const { uv } = geometry.attributes;
       for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.25, 0.75);
       return { geometry, color: new THREE.Color(...bark) };
     });
+  }
+
+  /** Build an open-ended simplified trunk rod for mid- and far-range tree LODs. */
+  const lodTrunkParts = (rods, sides, bark) => trunkParts(rods, bark, { sides, openEnded: true });
+
+  /** Build crossed vertical cards (plus an optional top cap) for a far-range LOD 2 crown impostor. */
+  function crossedCards({
+    centre,
+    radius,
+    tall,
+    tile = TILE.leaves,
+    count = 3,
+    hasCap = true,
+    capTile = tile,
+    taper = 0,
+  }) {
+    const parts = [];
+    const width = radius * 2.15 * (1 - taper * 0.2);
+    const height = tall * 2.1;
+    for (let i = 0; i < count; i++) {
+      const spin = (i / count) * Math.PI;
+      parts.push(
+        foliageCard({
+          position: new THREE.Vector3(0, centre, 0),
+          width,
+          height,
+          spin,
+          tile,
+          normal: new THREE.Vector3(Math.cos(spin) * 0.4, 0.9, Math.sin(spin) * 0.4).normalize(),
+          light: 0.86,
+        }),
+      );
+    }
+    if (hasCap) {
+      parts.push(
+        foliageCard({
+          position: new THREE.Vector3(0, centre + tall * 0.42, 0),
+          width: radius * 1.75,
+          height: radius * 1.75,
+          tilt: Math.PI / 2,
+          spin: 0.4,
+          tile: capTile,
+          normal: new THREE.Vector3(0, 1, 0),
+          light: 0.98,
+        }),
+      );
+    }
+    return parts;
+  }
+
+  /** Attach mid-range (LOD 1) and far-range (LOD 2) geometries to each species using an isolated PRNG. */
+  function attachSpeciesLods(species) {
+    const lodChance = util.seededRandom(773);
+    const model = (...parts) => mergeParts(parts.flat());
+    const mainTrunk = [[[0, -0.03, 0], [0.01, 0.5, 0], 0.026, 0.015]];
+    const pineTrunk = [[[0, -0.03, 0], [-0.03, 0.8, 0], 0.024, 0.012]];
+    const pineBark = [0.62, 0.42, 0.4];
+
+    /** Build mid-range LOD 1 weeping willow crown and hanging strand cards. */
+    const lodWillow1 = () => {
+      const parts = crownParts(lodChance, {
+        cards: 8,
+        size: 0.52,
+        centre: 0.72,
+        radius: 0.36,
+        tall: 0.24,
+        lumps: 0.15,
+      });
+      for (let i = 0; i < 10; i++) {
+        const angle = i * 2.39996;
+        const reach = 0.26 + 0.22 * Math.sqrt((i + 0.5) / 10);
+        const height = 0.38 + lodChance() * 0.34;
+        const top = 0.84 - reach * 0.5;
+        parts.push(
+          foliageCard({
+            position: new THREE.Vector3(
+              Math.cos(angle) * reach,
+              top - height / 2,
+              Math.sin(angle) * reach,
+            ),
+            width: 0.42,
+            height,
+            spin: Math.PI / 2 - angle,
+            tile: TILE.strands,
+            normal: new THREE.Vector3(Math.cos(angle), 0.7, Math.sin(angle)).normalize(),
+            light: 0.82 + lodChance() * 0.2,
+          }),
+        );
+      }
+      return parts;
+    };
+
+    const lods = {
+      oak: [
+        model(
+          crownParts(lodChance, {
+            cards: 18,
+            size: 0.48,
+            centre: 0.6,
+            radius: 0.4,
+            tall: 0.37,
+            lumps: 0.3,
+            seed: 1,
+          }),
+          lodTrunkParts(mainTrunk, 4),
+        ),
+        model(
+          crossedCards({ centre: 0.6, radius: 0.4, tall: 0.37, tile: TILE.leaves }),
+          lodTrunkParts(mainTrunk, 3),
+        ),
+      ],
+      ash: [
+        model(
+          crownParts(lodChance, {
+            cards: 16,
+            size: 0.44,
+            centre: 0.61,
+            radius: 0.29,
+            tall: 0.39,
+            lumps: 0.4,
+            tile: TILE.twigs,
+            seed: 4,
+          }),
+          lodTrunkParts(mainTrunk, 4),
+        ),
+        model(
+          crossedCards({ centre: 0.61, radius: 0.3, tall: 0.39, tile: TILE.leaves }),
+          lodTrunkParts(mainTrunk, 3),
+        ),
+      ],
+      poplar: [
+        model(
+          crownParts(lodChance, {
+            cards: 16,
+            size: 0.28,
+            centre: 0.54,
+            radius: 0.105,
+            tall: 0.47,
+            lumps: 0.2,
+            seed: 7,
+          }),
+          lodTrunkParts([[[0, -0.03, 0], [0, 0.5, 0], 0.016, 0.008]], 4),
+        ),
+        model(crossedCards({ centre: 0.54, radius: 0.115, tall: 0.47, tile: TILE.leaves })),
+      ],
+      pine: [
+        model(
+          crownParts(lodChance, {
+            cards: 12,
+            size: 0.44,
+            centre: 0.78,
+            radius: 0.3,
+            tall: 0.2,
+            lumps: 0.55,
+            tile: TILE.twigs,
+            seed: 6,
+          }),
+          lodTrunkParts(pineTrunk, 4, pineBark),
+        ),
+        model(
+          crossedCards({ centre: 0.78, radius: 0.3, tall: 0.22, tile: TILE.leaves }),
+          lodTrunkParts(pineTrunk, 3, pineBark),
+        ),
+      ],
+      willow: [
+        model(lodWillow1(), lodTrunkParts([[[0, -0.03, 0], [0.03, 0.4, 0], 0.04, 0.03]], 4)),
+        model(
+          crossedCards({
+            centre: 0.56,
+            radius: 0.42,
+            tall: 0.38,
+            tile: TILE.strands,
+            capTile: TILE.leaves,
+          }),
+        ),
+      ],
+      distant: [
+        model(
+          crownParts(lodChance, {
+            cards: 8,
+            size: 0.68,
+            centre: 0.58,
+            radius: 0.33,
+            tall: 0.36,
+            lumps: 0.3,
+            seed: 2,
+          }),
+          lodTrunkParts([[[0, -0.03, 0], [0, 0.4, 0], 0.026, 0.02]], 4),
+        ),
+        model(crossedCards({ centre: 0.58, radius: 0.34, tall: 0.36, tile: TILE.leaves })),
+      ],
+      shrub: [
+        model(
+          crownParts(lodChance, {
+            cards: 8,
+            size: 0.82,
+            centre: 0.36,
+            radius: 0.52,
+            tall: 0.42,
+            lumps: 0.35,
+            tile: TILE.twigs,
+            seed: 3,
+          }),
+        ),
+        model(
+          crossedCards({
+            centre: 0.38,
+            radius: 0.5,
+            tall: 0.4,
+            tile: TILE.leaves,
+            count: 2,
+            hasCap: false,
+          }),
+        ),
+      ],
+      cedar: [
+        model(
+          crownParts(util.seededRandom(1908), {
+            cards: 26,
+            size: 0.4,
+            centre: 0.5,
+            radius: 0.52,
+            tall: 0.52,
+            lumps: 0.22,
+            tile: TILE.twigs,
+            seed: 5,
+            taper: 0.5,
+          }),
+          lodTrunkParts([[[0, -0.03, 0], [0, 0.8, 0], 0.035, 0.012]], 4),
+        ),
+        model(
+          crossedCards({
+            centre: 0.5,
+            radius: 0.48,
+            tall: 0.5,
+            tile: TILE.leaves,
+            taper: 0.5,
+          }),
+          lodTrunkParts([[[0, -0.03, 0], [0, 0.8, 0], 0.035, 0.012]], 3),
+        ),
+      ],
+      reeds: [
+        species.reeds.model,
+        model(
+          crossedCards({
+            centre: 0.5,
+            radius: 0.6,
+            tall: 0.5,
+            tile: TILE.reeds,
+            count: 2,
+            hasCap: false,
+          }),
+        ),
+      ],
+    };
+
+    for (const [name, pair] of Object.entries(lods)) species[name].model.userData.lods = pair;
+    return species;
   }
 
   /** Create each species: its model, height range in metres, and foliage hue, saturation and lightness ranges. */
@@ -266,7 +524,7 @@ WeirPool.planting = (() => {
       [[0, 0.3, 0], [-0.14, 0.56, -0.07], 0.013, 0.006],
     ];
     const model = (...parts) => mergeParts(parts.flat());
-    return {
+    return attachSpeciesLods({
       oak: {
         model: model(
           crownParts(chance, {
@@ -425,7 +683,7 @@ WeirPool.planting = (() => {
         saturation: 0.34,
         lightness: [0.34, 0.46],
       },
-    };
+    });
   }
 
   /** Outlines of ground that has been built over by hand, as [x, z] pairs. */

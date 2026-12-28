@@ -22,7 +22,10 @@ WeirPool.createWater = (renderer, sky) => {
   /** Metres that waves may move the surface, at most, when finding whether it is in view. */
   const WAVE_ALLOWANCE = 2;
   /** Longest side in pixels of the reflection image, since ripples and smear soften finer detail. */
-  const MAX_REFLECTION_EDGE = 640;
+  const MAX_REFLECTION_EDGE = 512;
+  /** Maximum camera movement (metres) and quaternion dot floor (~1.8 deg across yaw/pitch/roll) before forcing a cached reflection refresh. */
+  const REFLECTION_MOVE_LIMIT_SQ = 1.5 * 1.5;
+  const REFLECTION_QUAT_DOT_MIN = 0.99987;
   /**
    * Wakes of other craft, by the first word of their names, at their usual speed in m/s: half the hull's beam, height of
    * the wave crests, how far they reach astern and how much they spread per metre of it, and the froth left behind (0 to 1).
@@ -534,6 +537,44 @@ WeirPool.createWater = (renderer, sky) => {
     const viewerUp = new THREE.Vector3();
     const viewerRotation = new THREE.Quaternion();
     const lookTarget = new THREE.Vector3();
+    const lastPos = new THREE.Vector3();
+    const lastQuat = new THREE.Quaternion();
+    let lastFov = 0;
+    let maxEdge = MAX_REFLECTION_EDGE;
+    let interval = 1;
+    let framesSince = 0;
+    let isDirty = true;
+    let lastWidth = 0;
+    let lastHeight = 0;
+    let lastQuality = 0.5;
+
+    /** Resize the reflection target to fit the cached viewport dimensions and current edge cap. */
+    function applySize(width, height, quality) {
+      lastWidth = width;
+      lastHeight = height;
+      lastQuality = quality;
+      const scale = Math.min(quality, maxEdge / Math.max(width, height, 1));
+      target.setSize(
+        Math.max(64, Math.round(width * scale)),
+        Math.max(64, Math.round(height * scale)),
+      );
+      isDirty = true;
+    }
+
+    /**
+     * Update the reflection edge cap and frame cadence for tiered quality adaptation.
+     * @param {{maxEdge: number, interval: number}} settings Longest side in pixels and frames between reflection renders.
+     */
+    function setQuality({ maxEdge: nextEdge, interval: nextInterval }) {
+      interval = nextInterval;
+      if (nextEdge !== maxEdge) {
+        maxEdge = nextEdge;
+        if (lastWidth > 0) applySize(lastWidth, lastHeight, lastQuality);
+      }
+    }
+
+    /** Mark the cached reflection stale so the next update re-renders immediately. */
+    const invalidate = () => (isDirty = true);
 
     /** Replace the near plane so nothing under the water is drawn in the reflection. */
     function clipBelowSurface() {
@@ -553,16 +594,33 @@ WeirPool.createWater = (renderer, sky) => {
       e[14] = clip.w;
     }
 
-    /** Render the scene as seen from below the surface, hiding the given objects. */
+    /** Render the scene as seen from below the surface, hiding the given objects, or reuse the cached reflection when allowed. */
     function update(scene, viewer, hidden, beforeRender) {
       viewer.updateMatrixWorld();
       viewerPosition.setFromMatrixPosition(viewer.matrixWorld);
+      viewer.getWorldQuaternion(viewerRotation);
+      framesSince++;
+      if (
+        !isDirty &&
+        framesSince < interval &&
+        Math.abs(viewer.fov - lastFov) <= Math.max(0.15, lastFov * 0.02) &&
+        viewerPosition.distanceToSquared(lastPos) < REFLECTION_MOVE_LIMIT_SQ &&
+        Math.abs(lastQuat.dot(viewerRotation)) > REFLECTION_QUAT_DOT_MIN
+      ) {
+        return;
+      }
+      isDirty = false;
+      framesSince = 0;
+      lastPos.copy(viewerPosition);
+      lastQuat.copy(viewerRotation);
+      lastFov = viewer.fov;
       viewer.getWorldDirection(viewerForward);
-      viewerUp.copy(upAxis).applyQuaternion(viewer.getWorldQuaternion(viewerRotation));
+      viewerUp.copy(upAxis).applyQuaternion(viewerRotation);
       lookTarget.copy(viewerPosition).add(viewerForward).applyMatrix4(flip);
       camera.position.copy(viewerPosition).applyMatrix4(flip);
       camera.up.copy(viewerUp).applyMatrix4(flip);
       camera.lookAt(lookTarget);
+      camera.fov = viewer.fov;
       camera.near = viewer.near;
       camera.far = viewer.far;
       camera.updateMatrixWorld();
@@ -573,17 +631,20 @@ WeirPool.createWater = (renderer, sky) => {
       clipBelowSurface();
       const visibility = hidden.map((object) => object.visible);
       hidden.forEach((object) => (object.visible = false));
-      const shadowsUpdate = renderer.shadowMap.autoUpdate;
+      const shadowsAuto = renderer.shadowMap.autoUpdate;
+      const shadowsNeeded = renderer.shadowMap.needsUpdate;
       renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = false;
       renderer.setRenderTarget(target);
       renderer.clear();
       renderer.render(scene, camera);
       renderer.setRenderTarget(null);
-      renderer.shadowMap.autoUpdate = shadowsUpdate;
+      renderer.shadowMap.autoUpdate = shadowsAuto;
+      renderer.shadowMap.needsUpdate = shadowsNeeded;
       hidden.forEach((object, i) => (object.visible = visibility[i]));
     }
 
-    return { update, target, matrix };
+    return { update, target, matrix, resize: applySize, setQuality, invalidate };
   }
 
   const reflection = createReflection();
@@ -1056,11 +1117,7 @@ WeirPool.createWater = (renderer, sky) => {
 
   /** Match the reflection's size to the window, capped so high-resolution screens do not overdraw rippled reflections. */
   function resize(width, height, quality) {
-    const scale = Math.min(quality, MAX_REFLECTION_EDGE / Math.max(width, height, 1));
-    reflection.target.setSize(
-      Math.max(64, Math.round(width * scale)),
-      Math.max(64, Math.round(height * scale)),
-    );
+    reflection.resize(width, height, quality);
   }
 
   /** Refresh the shader inputs and the reflection for the current camera. */
@@ -1077,6 +1134,8 @@ WeirPool.createWater = (renderer, sky) => {
     group,
     resize,
     update,
+    setReflectionQuality: reflection.setQuality,
+    invalidateReflection: reflection.invalidate,
     advanceWake: wake.update,
     liftBoat: wake.lift,
     fillReach: field.fillReach,

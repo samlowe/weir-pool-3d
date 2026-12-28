@@ -15,12 +15,13 @@ WeirPool.createReachBuilder = ({ fillReach, addScenery }) => {
   const { reaches, riverFlow, util } = WeirPool;
   const [, ...lowerReaches] = reaches.all();
   const sceneries = new Map();
+  let isImmediate = false;
 
   /** Get a reach ready, a step at a time. */
   function* prepare(id) {
     yield* riverFlow.solveDownTo(id);
     yield* fillReach(id);
-    if (sceneries.has(id)) addScenery(yield* sceneries.get(id));
+    if (sceneries.has(id)) addScenery(yield* sceneries.get(id), { immediate: isImmediate });
   }
 
   let jobs = lowerReaches.map(({ id, bounds }) => ({ bounds, steps: prepare(id) }));
@@ -31,8 +32,13 @@ WeirPool.createReachBuilder = ({ fillReach, addScenery }) => {
 
   /** Finish some of the jobs now, however long that takes. */
   function finish(wanted) {
-    for (const { steps } of wanted) util.finishSteps(steps);
-    jobs = jobs.filter((job) => !wanted.includes(job));
+    isImmediate = true;
+    try {
+      for (const { steps } of wanted) util.finishSteps(steps);
+      jobs = jobs.filter((job) => !wanted.includes(job));
+    } finally {
+      isImmediate = false;
+    }
   }
 
   /** List the reaches still to be built that come within some metres of a place. */

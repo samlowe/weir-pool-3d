@@ -61,8 +61,8 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     );
   }
 
-  /** Build a row of houses seen across the promenade, with the street rising behind a grass terrace. */
-  function buildFront() {
+  /** Build Richmond Riverside's frontage across the promenade a section at a time so background streaming can yield. */
+  function* buildFront() {
     const kit = WeirPool.createBuildingKit({ name: "richmond-riverside", seed: 3057 });
     const { COLOR, surfaces, addMass, addBar, addOpening, addSlopedRoof, addChimney } = kit;
     const bridge = kit.createFrame([840, -3180], [46, 49]);
@@ -805,16 +805,19 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     cornerBays();
     gateway();
     boatStore();
+    yield;
     house(bridge, 62, 13, 21, 3, 0xab6449, "tile");
     house(bridge, 30, 32, 22, 4, 0xb16b4f, "shop");
     house(bridge, 19, 11, 23, 3, 0xe5ce9c, "stucco");
     riversideHall();
+    yield;
     neighbours();
     whiteCross();
     house(pier, -139, 17, 29, 2, 0xb28e69);
     const gardens = kit.createFrame([703, -3082], [-1, -0.72]);
     house(gardens, -55, 32, 5, 4, 0x9d5440);
     house(gardens, -20, 25, 9, 3, 0xd1ac79);
+    yield;
 
     /** Seat small groups along the grass edges and leave the cross paths and stairs open. */
     function lawnVisitors() {
@@ -964,8 +967,11 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       }
     }
     promenade(bridge, 0, 94, [10, 44, 73, 89], 3);
+    yield;
     lawnVisitors();
+    yield;
     promenade(pier, -119, 0, [-75, -33], 0);
+    yield;
     const villas = kit.createFrame([679, -3128], [-1, -0.55]);
     for (const [i, from] of [0, 16, 36, 51, 73, 95, 112, 130].entries()) {
       const eaves = 6.5 + (i % 3);
@@ -987,12 +993,17 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       }
       addOpening(face, "sash", [4.8, eaves + 0.1, 1.4, 1.9]);
     }
+    yield;
     WeirPool.richmondLock.twickenhamDetails(kit);
+    yield;
     WeirPool.richmondApproaches.build(kit);
+    yield;
     cholmondeley.build(kit);
+    yield;
     WeirPool.richmondBackChannel.build(kit);
+    yield;
     kit.addMeshes();
-    return [kit.group];
+    yield kit.group;
   }
 
   /** Tall crowns on the island, with the lower willows hanging over the moorings. */
