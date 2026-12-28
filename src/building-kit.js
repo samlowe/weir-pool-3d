@@ -268,7 +268,7 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
 
   /**
    * Raise one range, white unless told otherwise, with a steep tiled roof, its gable end facing front with bargeboards, black
-   * unless told otherwise. If isOpenInFront, its front wall is left out for the caller to build.
+   * unless told otherwise. base sets the bottom of the walls; if isOpenInFront, the front wall is left out for the caller to build.
    */
   function addGabledRange(
     frame,
@@ -279,6 +279,7 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
       depth,
       eaves,
       ridge,
+      base = 0,
       surface = surfaces.render,
       color = COLOR.white,
       roof = COLOR.tile,
@@ -289,8 +290,8 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
     const rect = [from, from + width, front, depth];
     const { front: gable, right, back, left } = wallsOf(frame, rect);
     if (isOpenInFront)
-      for (const wall of [right, back, left]) cladStrip(wall, [0, eaves], surface, color);
-    else addMass(frame, rect, [0, eaves], surface, color);
+      for (const wall of [right, back, left]) cladStrip(wall, [base, eaves], surface, color);
+    else addMass(frame, rect, [base, eaves], surface, color);
     const half = width / 2;
     for (const wall of isOpenInFront ? [back] : [gable, back])
       clad(

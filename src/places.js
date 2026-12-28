@@ -51,7 +51,6 @@ WeirPool.createPlaces = (start) => {
       createPlace("hammertons-ferry", "Hammerton's Ferry", 51.446475, -0.315173, 65),
       createPlace("marble-hill", "Marble Hill", 51.447221, -0.311715, 336),
       createPlace("river-lane", "River Lane", 51.448786, -0.30611, 145),
-      createPlace("buccleuch-gardens", "Buccleuch Gardens", 51.452842, -0.303431, 345),
       createPlace("richmond-boathouses", "Richmond boathouses", 51.454254, -0.303892, 105),
       createPlace("richmond-bridge", "Richmond Bridge", 51.456808, -0.306141, 317),
       createPlace("richmond-riverside", "Richmond Riverside", 51.458192, -0.308401, 48),

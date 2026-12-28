@@ -178,6 +178,7 @@ WeirPool.richmondWaterfront = (() => {
       depth: 16,
       eaves,
       ridge,
+      base: 3.9,
       color: PAINT.white,
       roof: PAINT.slate,
       trim: PAINT.white,
@@ -401,8 +402,7 @@ WeirPool.richmondWaterfront = (() => {
   }
 
   /**
-   * Lay the concrete slipway down the face of the bank, following the tidal profile that the bank is drawn with, and draw up a pair
-   * of dinghies on the verge beside its head.
+   * Lay concrete steps down the face of the bank, following its tidal profile, and draw up a pair of dinghies on the verge beside them.
    */
   function addSlipway(kit) {
     const { halfWidth } = SLIPWAY;
@@ -424,12 +424,12 @@ WeirPool.richmondWaterfront = (() => {
       );
     rows.slice(1).forEach((end, i) => {
       const start = rows[i];
-      band(start, end, PAINT.concrete);
-      for (const share of [0.33, 0.66, 1]) {
-        const [from, to] = [share - 0.08, share].map((part) =>
-          start.map((value, k) => util.lerp(value, end[k], part) + (k ? 0.025 : 0)),
-        );
-        band(from, to, PAINT.lead);
+      const count = start[1] === end[1] ? 1 : Math.ceil((start[1] - end[1]) / 0.18);
+      for (let step = 0; step < count; step++) {
+        const from = start.map((value, k) => util.lerp(value, end[k], step / count));
+        const to = start.map((value, k) => util.lerp(value, end[k], (step + 1) / count));
+        band(from, [to[0], from[1]], PAINT.concrete);
+        band([to[0], from[1]], to, PAINT.concrete);
       }
       for (const side of [-halfWidth, halfWidth])
         band([start[0], start[1] + 0.06], [end[0], end[1] + 0.06], PAINT.dark, [
