@@ -1218,12 +1218,12 @@ WeirPool.richmondBoathouses = (() => {
   }
 
   /** Build a hire skiff: an open varnished boat, pointed at the bow, with a narrow stern and a coloured top plank. */
-  function addSkiff({ x, z, angle, length, half, paint = 0x5d3517 }) {
+  function addSkiff({ x, z, angle, length, half, paint = 0x5d3517, keel = TIDAL - 0.1 }) {
     const [dx, dz] = [Math.sin(angle), Math.cos(angle)];
     const front = frontBetween(
       [x - (dx * length) / 2, z - (dz * length) / 2],
       [x + (dx * length) / 2, z + (dz * length) / 2],
-      TIDAL - 0.1,
+      keel,
     );
     const sections = SKIFF_LINES.map(([share, wide, sheer, rise]) => ({
       u: share * length,
@@ -1853,11 +1853,34 @@ WeirPool.richmondBoathouses = (() => {
     WeirPool.richmondCanoeClub.build({ deck: TIDAL + CLUB_DECK, frontBetween }),
   ];
 
+  /** Stand a skiff on a pair of timber trestles on the quay. */
+  function addSkiffAshore(skiff) {
+    const { x, z, angle, length, half } = skiff;
+    const lift = 0.5;
+    addSkiff({ ...skiff, keel: GROUND + lift });
+    const [dx, dz] = [Math.sin(angle) / 2, Math.cos(angle) / 2];
+    const front = frontBetween(
+      [x - dx * length, z - dz * length],
+      [x + dx * length, z + dz * length],
+      GROUND,
+    );
+    for (const share of [0.27, 0.72]) {
+      const u = share * length;
+      const beam = [lift + 0.02, lift + 0.13];
+      addBlock(front, [u - 0.06, u + 0.06], beam, [-half, half], PAINT.timber);
+      for (const side of [-1, 1]) {
+        const v = side * half * 0.8;
+        addBlock(front, [u - 0.05, u + 0.05], [0, beam[0]], [v - 0.05, v + 0.05], PAINT.timber);
+      }
+    }
+  }
+
   /** Gather the hire boats and buoys below the bridge separately for the next reach. */
   function riversideParts() {
     batches = new Map();
     parts = [];
     WeirPool.riversideMoorings.skiffs.forEach(addSkiff);
+    WeirPool.riversideMoorings.skiffsAshore.forEach(addSkiffAshore);
     WeirPool.riversideMoorings.buoys.forEach(addBuoy);
     return [...takeFaces(), ...parts];
   }

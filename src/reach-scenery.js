@@ -6,6 +6,7 @@
  *   pieceAt           Number of the piece of the reach that a point is in, given x and z. What is built is drawn in such pieces.
  *   isWalledAt        Whether the river's edge is walled, from the edge's number and a point on it, given as i, x and z.
  *   isWallBuiltAt     Whether a wall there is built by the design itself, given x and z.
+ *   buildWalls        Optional: builds such walls as meshes, given all the steps of the reach's banks.
  *   fitIsland         Fits an island's outline to whatever is built at its edge, so that its wall can stop there.
  *   isIslandWalledAt  Whether an island's is, given x and z.
  *   isIslandWallBuiltAt  Whether a wall there is built by the design itself, given x and z.
@@ -391,6 +392,7 @@ WeirPool.createReachScenery = (reach, overrideIsWater) => {
       name: `${id}-ground`,
     });
     const built = riverBanks.createMeshes(banks, bankMaterials);
+    built.push(...(design.buildWalls?.(banks.flatMap(({ steps }) => steps)) ?? []));
     yield;
     const plants = yield* createVegetation({ species, foliage });
     built.push(WeirPool.createOrdinaryBuildings(buildings, random).group);

@@ -131,6 +131,21 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
   const isEarthBank = (x) => (x > -356.5 && x < -343) || (x > -155 && x < -66);
   const isWalledAt = (i, x) => i < downstreamCut.edge && !isEarthBank(x);
 
+  /** Tell whether the Twickenham edge is an old stone wall: each side of the inlet by Church Lane, as far as the walls built apart. */
+  const isStoneWall = (x, z) =>
+    z < -1800 && ((x > -367.4 && x <= -356.5) || (x >= -343 && x < -304.5));
+  /** Build that wall, darkened to suit those beside it, with a little ivy by the inlet. */
+  const buildStoneWall = (steps) =>
+    WeirPool.stoneWall.build(
+      steps.filter(({ x0, z0, x1, z1 }) => isStoneWall((x0 + x1) / 2, (z0 + z1) / 2)),
+      {
+        name: "church-lane-wall",
+        seed: 1720,
+        tint: [0.66, 0.63, 0.54],
+        ivyAt: (x) => (x < -332 ? 0.45 : 0.2),
+      },
+    );
+
   /** The two docks on the Ham side of the island. */
   const isDock = (x, z) =>
     (x > -381 && x < -358.7 && z < -1643.7) || (x > -225 && x < -203 && z < -1721);
@@ -295,7 +310,10 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
     isWalledAt,
     isIslandWalledAt,
     isWallBuiltAt: (x, z) =>
-      eelPieEmbankment.isMainlandBuilt(x, z) || eelPieRiverside.isBankBuiltAt(x, z),
+      eelPieEmbankment.isMainlandBuilt(x, z) ||
+      eelPieRiverside.isBankBuiltAt(x, z) ||
+      isStoneWall(x, z),
+    buildWalls: buildStoneWall,
     isIslandWallBuiltAt: eelPieEmbankment.isIslandBuilt,
     fitIsland: (outline) => outline,
     isLakeWalledAt: () => false,

@@ -623,6 +623,7 @@ WeirPool.reachDesigns.richmond = (() => {
 
   const parking = [bridge.at(1, 9), bridge.at(14, 9), bridge.at(14, 21), bridge.at(1, 21)];
   const cutsByBridge = WeirPool.richmondBoathouses?.groundCuts ?? [];
+  const quayWall = WeirPool.richmondQuayWall;
   /** Skip only the bank segments faced by the draw dock and the landing steps. */
   const isReplacedBank = (x, z) =>
     cutsByBridge.some((outline) => util.pointInPolygon(x, z, outline));
@@ -633,7 +634,7 @@ WeirPool.reachDesigns.richmond = (() => {
     seed: 1777,
     pieceAt: (x, z) => (z > -2800 ? 0 : z > -3000 ? 1 : 2),
     isWalledAt,
-    isWallBuiltAt: isReplacedBank,
+    isWallBuiltAt: (x, z) => quayWall.isAt(x, z) || isReplacedBank(x, z),
     isIslandWalledAt: () => false,
     isIslandWallBuiltAt: () => false,
     fitIsland: (outline) => outline,
@@ -642,7 +643,8 @@ WeirPool.reachDesigns.richmond = (() => {
     fitLake: (outline) => outline,
     isStubWalledAt: isWalledAt,
     isBuiltUp: () => true,
-    groundCuts: cutsByBridge,
+    buildWalls: quayWall.build,
+    groundCuts: [...cutsByBridge, quayWall.flightOutline],
     keepClear: [
       ...cutsByBridge,
       towpathStrip,
@@ -698,6 +700,7 @@ WeirPool.reachDesigns.richmond = (() => {
       ...(WeirPool.richmondBoathouses?.listParts() ?? []),
       ...gardenWallParts(),
       ...brickWallParts(),
+      ...quayWall.flightParts(),
       ...towpathRailingParts(),
       ...skylineParts(),
       ...quayParts(),

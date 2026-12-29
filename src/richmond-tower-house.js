@@ -12,7 +12,7 @@ WeirPool.richmondTowerHouse = (() => {
   const builtIds = new Set(["r16635247", "91030808", "91030823", "91030838", "91030857"]);
 
   const PAINT = {
-    stucco: 0xe3d5a6,
+    stucco: 0xdfc48c,
     trim: 0xefe7ca,
     brick: 0x8b624c,
     paleStone: 0xbcb5a3,

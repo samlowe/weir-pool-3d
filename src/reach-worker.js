@@ -47,6 +47,7 @@ const WORKER_SCENERY_SCRIPTS = [
   "strawberry-vale.js",
   "ground.js",
   "banks.js",
+  "stone-wall.js",
   "planting.js",
   "layered-scenery.js",
   "plant-batches.js",

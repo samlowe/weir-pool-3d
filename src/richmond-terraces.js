@@ -105,6 +105,15 @@ WeirPool.richmondTerraces = (() => {
       ]);
       return places.slice(1).map((to, i) => [places[i], to]);
     });
+    const heads = WeirPool.richmondQuayWall.flightOutline.slice(2).map(([x, z]) => {
+      const [dx, dz] = [x - x0, z - z0];
+      return [dx * ux + dz * uz, dx * vx + dz * vz - 0.5];
+    });
+    /** Give the head of the flight of steps into the river, if it is at that place, where the slabs have to stop. */
+    const stepsAt = (u) => {
+      const [far, near] = heads;
+      return u > near[0] && u < far[0] ? [Math.max(near[1], far[1])] : [];
+    };
     return (u) =>
       Math.max(
         ...edges
@@ -113,6 +122,7 @@ WeirPool.richmondTerraces = (() => {
           )
           .map(([a, b]) => lerp(a[1], b[1], (u - a[0]) / (b[0] - a[0])))
           .filter((v) => v < WALK_EDGE),
+        ...stepsAt(u),
       );
   }
 

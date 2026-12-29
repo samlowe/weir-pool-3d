@@ -121,6 +121,7 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/mariners-entrance.js`: the Thames Young Mariners' entrance: its walls, bridge and gates, and the lake behind
 - `src/ham-house.js`: the reach past Ham House, put together from the files below
 - `src/richmond-riverside.js` extends the navigable Thames through Richmond Bridge past Corporation Island and the Flowerpot Islands to Richmond Lock. Use `index.html?place=richmond-lock` to face the footbridge. The lifeboat stops 10 m upstream of the bridge. The lock gates stay closed and background traffic passes beneath the raised sluices. The railway and road crossings use Historic England listings [1393016](https://historicengland.org.uk/listing/the-list/list-entry/1393016) and [1253011](https://historicengland.org.uk/listing/the-list/list-entry/1253011). The [PLA tide booklet](https://pla.co.uk/sites/default/files/2024-12/PLA-Tide-Booklet-2025.pdf) supplies chamber dimensions. The final banks and the lock are approximate. Try `index.html?place=richmond-riverside` for the town frontage or `index.html?place=corporation-island` to face downstream. `src/richmond-back-channel.js` adds the channel behind Corporation Island: a line of square timber posts to slalom round, the island's natural bank, and the pontoons, terrace wall and houses on the Middlesex bank. The banks reuse the mapped Richmond continuation. The architecture, pier and moorings are estimates from photographs.
+- `src/richmond-quay-wall.js`: the old stone river wall there, with its ivy and its steps into the water
 - `src/richmond-terraces.js`: the paved walk, grass banks, steps, benches and lamps between Richmond Riverside's buildings and the river
 - `src/richmond-strollers.js`: the people who walk to and fro there
 - `src/water-lane-slip.js`, `src/water-lane-tree.js`, `src/water-lane.js`, `src/water-lane-fronts.js`: the draw dock beside the White Cross and the tree on its quay, the street of setts that leads down to it, and the two houses on its corner
@@ -131,6 +132,7 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/ham-house-moorings.js`, `src/ham-house-boathouse.js`: the boats moored above and below the ferry, and its floating headquarters
 - `src/ham-house-car-park.js`, `src/ham-house-ice-cream-van.js`: the car park and towpath on the Ham side
 - `src/ham-house-slip.js`, `src/ham-house-bank.js`, `src/ham-house-ferry-steps.js`: the quay and slipway there, the bank, and the steps that the ferry lands at
+- `src/stone-wall.js`: old river walls of rough stone, as at Richmond, by Twickenham church, about Swan Island and upstream of the Wharf
 - `src/shaped-banks.js`: banks that change shape along their length
 - `src/houseboats.js`, `src/cruisers.js`, `src/sailing-dinghies.js`: models of moored boats
 - `src/moorings.js`: where a row of moored boats lies, and the outlines to keep clear of

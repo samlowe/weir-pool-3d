@@ -184,6 +184,42 @@ WeirPool.reachDesigns.radnor = (() => {
   /** Tell whether Swan Island's edge is walled: all but the point at its upstream end. */
   const isIslandWalledAt = (x, z) => z < -988;
 
+  /** Tell whether the river's edge is built by one of the parts of this reach that have their own banks. */
+  const isBankBuiltApart = (x, z) =>
+    marinersEntrance.isWall(x, z) ||
+    isSchoolWall(x, z) ||
+    radnorGardensBank.isBankBuiltAt(x, z) ||
+    strawberryValeBank.isRadnorPiling(x, z);
+
+  /** Tell whether a point on the river's edge is on the old stone wall across the backwater from Swan Island. */
+  const isBackwaterWall = (x, z) =>
+    x < -790 &&
+    z < -990 &&
+    z >= -1056 &&
+    !strawberryValeBank.isRadnorEarth(x, z) &&
+    !isBankBuiltApart(x, z);
+
+  /** Build the stone walls about the backwater: Swan Island's own, but for its slip, and the more overgrown one across from it. */
+  function buildStoneWalls(steps) {
+    const { isSlipEdge } = WeirPool.swanIslandYard;
+    const isOnIsland = (x, z) =>
+      util.distanceToPolyline(x, z, [...SWAN_ISLAND, SWAN_ISLAND[0]]) < 0.3;
+    return WeirPool.stoneWall.build(
+      steps.filter(({ x0, z0, x1, z1 }) => {
+        const [x, z] = [(x0 + x1) / 2, (z0 + z1) / 2];
+        return isOnIsland(x, z)
+          ? isIslandWalledAt(x, z) && !isSlipEdge(x, z)
+          : isBackwaterWall(x, z);
+      }),
+      {
+        name: "swan-island-wall",
+        seed: 1902,
+        tint: [0.92, 0.88, 0.79],
+        ivyAt: (x, z) => (isOnIsland(x, z) ? 0.22 : 0.42),
+      },
+    );
+  }
+
   /** Tell whether the river's edge past the reach is walled: the Twickenham side. */
   const isStubWalledAt = (i) => i < DATA.stub.cuts[1].edge;
 
@@ -488,12 +524,10 @@ WeirPool.reachDesigns.radnor = (() => {
     pieceAt,
     isWalledAt,
     isIslandWalledAt,
-    isWallBuiltAt: (x, z) =>
-      marinersEntrance.isWall(x, z) ||
-      isSchoolWall(x, z) ||
-      radnorGardensBank.isBankBuiltAt(x, z) ||
-      strawberryValeBank.isRadnorPiling(x, z),
-    isIslandWallBuiltAt: WeirPool.swanIslandYard.isSlipEdge,
+    isWallBuiltAt: (x, z) => isBankBuiltApart(x, z) || isBackwaterWall(x, z),
+    isIslandWallBuiltAt: (x, z) =>
+      WeirPool.swanIslandYard.isSlipEdge(x, z) || isIslandWalledAt(x, z),
+    buildWalls: buildStoneWalls,
     fitIsland: WeirPool.swanIslandYard.fitIsland,
     isLakeWalledAt: marinersEntrance.isLakeWalled,
     lakeLevel: marinersEntrance.LAKE_LEVEL,

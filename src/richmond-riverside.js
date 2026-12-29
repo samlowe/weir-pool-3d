@@ -28,6 +28,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
   const cholmondeley = WeirPool.richmondCholmondeley;
   const slip = WeirPool.waterLaneSlip;
   const lane = WeirPool.waterLane;
+  const quayWall = WeirPool.richmondQuayWall;
   const asgillGarden = [
     [528, -3372],
     [541, -3362],
@@ -68,6 +69,8 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     const kit = WeirPool.createBuildingKit({ name: "richmond-riverside", seed: 3057 });
     const { COLOR, surfaces, addMass, addBar, addOpening, addSlopedRoof, addChimney } = kit;
     const bridge = kit.createFrame([840, -3180], [46, 49]);
+    /** The paint of the stuccoed buildings nearest the bridge. */
+    const CREAM = 0xecd2a2;
     /** The row by the White Cross, at the level of the quay, and the same with its floors lowered from the terrace by the bridge. */
     const quayRow = kit.createFrame([873, -3161.2], [107, 61]);
     const lowered = (frame) => ({ at: (u, y, v) => frame.at(u, y - 2, v) });
@@ -358,12 +361,79 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       backHouses();
     }
 
+    /** Run a slender iron balcony along a wall, on brackets, with rails back to the wall at its ends. */
+    function ironBalcony(wall, y) {
+      const iron = 0x3a3f42;
+      const [out, end] = [0.95, wall.length];
+      addBar(wall, [0, end], [y - 0.1, y], [0, out], COLOR.stone);
+      const frame = { at: (s, height, v) => wall.at(s, height, v) };
+      const line = [
+        [0.03, 0],
+        [0.03, out],
+        [end - 0.03, out],
+        [end - 0.03, 0],
+      ];
+      kit.addRailing(frame, line, y, iron, 0.95);
+      const count = Math.max(1, Math.round(end / 2.6));
+      for (let i = 0; i <= count; i++) {
+        const s = util.lerp(0.08, end - 0.08, i / count);
+        addBar(wall, [s - 0.05, s + 0.05], [2, y - 0.1], [out - 0.14, out - 0.04], COLOR.offWhite);
+      }
+    }
+
+    /** Shelter the ground floor of a bay with a lead verandah roof, sloping out from its three sides. */
+    function verandah([u0, u1, v0, v1], [eaves, crown], out) {
+      const [a, b, c, d] = [
+        [u0, v1],
+        [u0, v0],
+        [u1, v0],
+        [u1, v1],
+      ];
+      const [e, f, g, h] = [
+        [u0 - out, v1],
+        [u0 - out, v0 - out],
+        [u1 + out, v0 - out],
+        [u1 + out, v1],
+      ];
+      const uvs = [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ];
+      for (const [low0, low1, high1, high0] of [
+        [e, f, b, a],
+        [f, g, c, b],
+        [g, h, d, c],
+      ]) {
+        const corners = [
+          bridge.at(low0[0], eaves, low0[1]),
+          bridge.at(low1[0], eaves, low1[1]),
+          bridge.at(high1[0], crown, high1[1]),
+          bridge.at(high0[0], crown, high0[1]),
+        ];
+        kit.addPanel(surfaces.plain, corners, uvs, 0x6f8088);
+        const lip = kit.createWall(bridge, low0, low1);
+        addBar(lip, [0, lip.length], [eaves - 0.16, eaves + 0.02], [-0.04, 0.04], COLOR.offWhite);
+      }
+      for (const [u, v] of [f, g])
+        addMass(
+          bridge,
+          [u - 0.06, u + 0.06, v - 0.06, v + 0.06],
+          [2, eaves],
+          surfaces.plain,
+          COLOR.offWhite,
+        );
+    }
+
     /** Project the cream corner bays and lantern above the terrace nearest the bridge. */
     function cornerBays() {
       for (const u of [84.3, 92]) {
         const bay = [u - 2.8, u + 2.8, 17.7, 20.1];
         const { front, left, right } = kit.wallsOf(bridge, bay);
-        addMass(bridge, bay, [2, 15.7], surfaces.render, 0xeadbb1);
+        addMass(bridge, bay, [2, 15.7], surfaces.render, CREAM);
+        if (u > 90) verandah(bay, [4.7, 5.35], 1.3);
+        else ironBalcony(front, 5.4);
         for (const wall of [front, left, right]) {
           const count = wall === front ? 3 : 1;
           for (let row = 0; row < 4; row++) {
@@ -378,7 +448,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
         addSlopedRoof(bridge, bay, { eaves: 15.7, crown: 17.6, inset: 1, color: COLOR.slate });
       }
       const tower = [90.45, 93.55, 20, 23.1];
-      addMass(bridge, tower, [15.6, 20.6], surfaces.render, 0xf1e0bb);
+      addMass(bridge, tower, [15.6, 20.6], surfaces.render, CREAM);
       for (const wall of Object.values(kit.wallsOf(bridge, tower))) {
         addOpening(wall, "arch", [0.72, 17.7, 1.66, 2.55]);
         addBar(wall, [-0.14, 3.24], [20.45, 20.73], [0, 0.22], COLOR.white);
@@ -440,8 +510,8 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       const wall = kit.wallsOf(laneRow, base).front;
       const gallery = kit.wallsOf(laneRow, upper).front;
       for (const x of [4.5, 8.5, 12.5, 16.5]) {
-        kit.clad(wall, kit.archOf(x, 2, 2.1, 3.1), surfaces.plain, 0x8a97a3, 0.05);
-        kit.addPatch(wall, [x - 0.03, 2, 0.06, 3], surfaces.plain, 0x66737f, 0.09);
+        kit.clad(wall, kit.archOf(x, 2, 2.1, 3.1), surfaces.plain, 0x2f5f56, 0.05);
+        kit.addPatch(wall, [x - 0.03, 2, 0.06, 3], surfaces.plain, 0x1f423c, 0.09);
         kit.clad(wall, kit.archOf(x, 5.96, 2.94, 4.92), surfaces.render, COLOR.stone, 0.02);
         kit.clad(wall, kit.archOf(x, 6.12, 2.56, 4.44), surfaces.plain, 0x273946, 0.04);
         for (const dx of [-0.86, 0, 0.86])
@@ -588,7 +658,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     /** Gabled gateway between the tiled brick range and the projecting cream bays. */
     function gateway() {
       const wall = kit.createWall(bridge, [75, 18.9], [81, 18.9]);
-      addMass(bridge, [75, 81, 18.9, 20.1], [2, 16.3], surfaces.render, 0xf1e3c8);
+      addMass(bridge, [75, 81, 18.9, 20.1], [2, 16.3], surfaces.render, CREAM);
       kit.clad(
         wall,
         [
@@ -597,7 +667,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
           [3, 18.3],
         ],
         surfaces.render,
-        0xf1e3c8,
+        CREAM,
       );
       for (const x of [0, 6]) kit.addBrace(wall, [x, 16.3], [3, 18.3], COLOR.slate, 0.18);
       kit.clad(wall, kit.archOf(3, 2, 3, 4.14), surfaces.plain, 0x373330, 0.04);
@@ -608,6 +678,14 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
         addOpening(wall, "sash", [2.34, y, 1.32, 2.77], 0.06);
         for (const x of [1.57, 4.43]) addOpening(wall, "sash", [x - 0.35, y, 0.7, 2.4]);
         addBar(wall, [0.81, 5.19], [y - 0.13, y], [0, 0.2], COLOR.stone);
+      }
+      for (const [x, foot] of [
+        [0.2, 16.3],
+        [3, 18.3],
+        [5.8, 16.3],
+      ]) {
+        addBar(wall, [x - 0.16, x + 0.16], [foot - 0.1, foot + 0.5], [-0.32, 0], COLOR.stone);
+        kit.addTopiary(wall.at(x, foot + 0.72, -0.16), 0.24, COLOR.stone);
       }
       lantern(74, 24.6, 15, 0.78);
       lantern(83.6, 24.6, 18.4, 0.7);
@@ -654,6 +732,43 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       addMass(bridge, [114, 116.4, 13.28, 15], [-0.1, 3.94], surfaces.render, COLOR.paving);
     }
 
+    /** Stretch a red canvas awning over the restaurant's entrance, sloping to a valance with a pale line of lettering. */
+    function entranceAwning(wall, [from, to]) {
+      const [head, lip, out] = [5.2, 4.45, 2.1];
+      const red = 0xc42a22;
+      const uvs = [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ];
+      const slope = [
+        wall.at(from, lip, out),
+        wall.at(to, lip, out),
+        wall.at(to, head, 0.18),
+        wall.at(from, head, 0.18),
+      ];
+      kit.addPanel(surfaces.plain, slope, uvs, red);
+      for (const s of [from, to]) {
+        const cheek = [
+          wall.at(s, lip - 0.38, 0.18),
+          wall.at(s, lip - 0.38, out),
+          wall.at(s, lip, out),
+          wall.at(s, head, 0.18),
+        ];
+        kit.addPanel(surfaces.plain, cheek, uvs, 0xa9231d);
+      }
+      addBar(wall, [from, to], [lip - 0.38, lip], [out - 0.03, out], 0xb32620);
+      const middle = (from + to) / 2;
+      addBar(
+        wall,
+        [middle - 1.7, middle + 1.7],
+        [lip - 0.24, lip - 0.13],
+        [out, out + 0.01],
+        COLOR.offWhite,
+      );
+    }
+
     /** Set out the window bays, stone dressings and roof along one section of the street. */
     function house(frame, start, width, inland, floors, paint, style) {
       const end = start + width;
@@ -679,7 +794,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
         const foot = 2 + row * 3.4;
         const glazed = shop && !row;
         if (glazed) {
-          addBar(wall, [0, width], [foot, foot + 3.4], [0, 0.16], 0xe6daca);
+          addBar(wall, [0, width], [foot, foot + 3.4], [0, 0.16], 0x3b7f97);
           for (const u of [3.3, 9.4, 16, 22.6, 28.7]) {
             kit.clad(wall, kit.archOf(u, foot, 4.26, 3.18), surfaces.plain, 0x354442, 0.18);
             addOpening(wall, "glazing", [u - 1.94, foot, 3.88, 2.52], 0.21);
@@ -731,8 +846,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       }
       addBar(wall, [-0.15, width + 0.15], [eaves - 0.28, eaves + 0.12], [0, 0.4], COLOR.offWhite);
       if (shop) {
-        addBar(wall, [width * 0.42, width * 0.58], [4.35, 4.58], [0, 2.1], 0xb83727);
-        addBar(wall, [width * 0.42, width * 0.58], [4.04, 4.36], [2, 2.12], 0xab2823);
+        entranceAwning(wall, [width * 0.34, width * 0.66]);
         for (const u of [0.25, (width * 4) / 11, (width * 7) / 11, width - 0.25])
           addBar(wall, [u - 0.23, u + 0.23], [5.4, eaves], [0, 0.2], COLOR.stone);
         kit.clad(
@@ -772,13 +886,14 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       }
     }
 
-    house(bridge, 75, 21, 20, 4, 0xeadbb1, "stucco");
+    house(bridge, 75, 21, 20, 4, CREAM, "stucco");
     cornerBays();
     gateway();
     boatStore();
     yield;
-    house(bridge, 62, 13, 21, 3, 0xab6449, "tile");
-    house(bridge, 30, 32, 22, 4, 0xb16b4f, "shop");
+    house(bridge, 62, 13, 21, 3, 0x9c5a47, "tile");
+    ironBalcony(kit.createWall(bridge, [62, 21], [75, 21]), 5.4);
+    house(bridge, 30, 32, 22, 4, 0xa07050, "shop");
     house(bridge, 19, 11, 23, 3, 0xe5ce9c, "stucco");
     riversideHall();
     yield;
@@ -1018,7 +1133,8 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       (i > reach.map.cuts.find((cut) => cut.direction === "downstream").edge &&
         !cholmondeley.isPlantedBank(x) &&
         !isTowpathBank(x)),
-    isWallBuiltAt: slip.isAtHead,
+    isWallBuiltAt: (x, z) => slip.isAtHead(x, z) || quayWall.isAt(x, z),
+    buildWalls: quayWall.build,
     isIslandWalledAt: () => false,
     isIslandWallBuiltAt: () => false,
     fitIsland: (outline) => outline,

@@ -479,6 +479,16 @@ WeirPool.riversideMoorings = (() => {
     half: 0.73,
     paint: [0x266966, 0xb54131, 0x254473, 0xb67936, 0xe1d7b9][i % 5],
   }));
+  /** Skiffs laid up on the quay between the lamps, by metres upstream of its corner by the slipway and inland to the middle. */
+  const skiffsAshore = [
+    [4, 0x2b4f8c],
+    [20.7, 0xa8432f],
+    [26.8, 0x2f6b4f],
+  ].map(([along, paint]) => {
+    const quay = WeirPool.util.frameBetween([840, -3180], [886, -3131]);
+    const [x, , z] = quay.at(-2.45, 0, along);
+    return { x, z, angle: quay.angle, length: 5.6, half: 0.75, paint };
+  });
   const pier = [
     {
       line: [
@@ -529,6 +539,7 @@ WeirPool.riversideMoorings = (() => {
     boats,
     houseboats,
     skiffs,
+    skiffsAshore,
     buoys,
     pier,
     draw,

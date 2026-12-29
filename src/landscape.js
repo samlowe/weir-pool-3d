@@ -107,6 +107,26 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
       WeirPool.strawberryValeBank.isUpstreamPiling(x, z),
   });
 
+  /** The old stone walls upstream of the Wharf: in the gap between the planted banks, and from the lower one round to its inlet. */
+  const STONE_WALLS = [
+    [
+      [-251, -53.6],
+      [-254.2, -50],
+      [-257.9, -53.9],
+      [-256.1, -57.8],
+    ],
+    [
+      [-296, -79.1],
+      [-326.9, -96.7],
+      [-329.5, -94.7],
+      [-342.7, -104.6],
+    ],
+  ];
+  /** Tell whether a step of a bank is part of one of them. */
+  const isStoneStep = ({ kind, x0, z0, x1, z1 }) =>
+    kind === "wall" &&
+    STONE_WALLS.some((wall) => util.distanceToPolyline((x0 + x1) / 2, (z0 + z1) / 2, wall) < 0.3);
+
   /**
    * Trace a bank of this reach.
    * @param {number[][]} polygon The water's outline.
@@ -510,7 +530,16 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
   addGround(painting);
   const bankMaterials = riverBanks.createMaterials(random);
   group.add(
-    ...riverBanks.createMeshes(banks, bankMaterials),
+    ...riverBanks.createMeshes(
+      banks.map((bank) => ({ ...bank, steps: bank.steps.filter((step) => !isStoneStep(step)) })),
+      bankMaterials,
+    ),
+    ...WeirPool.stoneWall.build(banks.flatMap(({ steps }) => steps).filter(isStoneStep), {
+      name: "wharf-stone-wall",
+      seed: 1859,
+      tint: [0.95, 0.93, 0.86],
+      ivyAt: () => 0.3,
+    }),
     WeirPool.strawberryValeBank.buildUpstream(),
   );
   const stubMeshes = riverBanks.createMeshes(stubBanks, bankMaterials);
