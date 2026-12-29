@@ -508,10 +508,14 @@ WeirPool.reachDesigns.richmond = (() => {
   /** The Surrey buildings dressed in brick, for their chimneys and gables. */
   let hillside = [];
 
-  /** Give a building near the bridge its brick walls and slate roof, taller the further it stands up the Surrey hillside. */
+  /**
+   * Give a building near the bridge or in the terraces of Cambridge Park its brick walls and slate roof, taller the further it stands
+   * up the Surrey hillside.
+   */
   function dressInBrick(building) {
     const [x, z] = util.toPoints(building.points)[0];
-    if (z > BRICK_TOWN.from || z < BRICK_TOWN.to) return building;
+    const isCambridgePark = z > BRICK_TOWN.from && !isSurrey(x, z);
+    if (!isCambridgePark && (z > BRICK_TOWN.from || z < BRICK_TOWN.to)) return building;
     const walls = { ...building, isOld: true, isRendered: false, hasBalconies: false };
     if (!isSurrey(x, z)) return { ...walls, builtLevels: 3, roofTint: BRICK_TOWN.slate };
     const inland = util.distanceToPolyline(x, z, BRICK_TOWN.foot);
@@ -531,6 +535,7 @@ WeirPool.reachDesigns.richmond = (() => {
       WeirPool.richmondHill,
       WeirPool.richmondTowerHouse,
       WeirPool.richmondBoathouses,
+      WeirPool.richmondCambridgeFlats,
     ];
     const hill = WeirPool.richmondHill;
     const [middleX, middleZ] = bridge.at((bridge.river.from + bridge.river.to) / 2);
@@ -659,8 +664,9 @@ WeirPool.reachDesigns.richmond = (() => {
       line(towpath, "#bdb6a6", 4.6, "butt"),
       line(towpathUnderArch, "#bdb6a6", ARCH_PATH.width, "butt"),
     ],
-    describePaving: ({ area }) => [
-      area(strip([RAILING.inland - 0.2, 10.5], RAILING.from, RAILING.to), "#66676a"),
+    describePaving: (ground) => [
+      ground.area(strip([RAILING.inland - 0.2, 10.5], RAILING.from, RAILING.to), "#66676a"),
+      ...(WeirPool.waterLane?.describePaving(ground) ?? []),
     ],
     describeBuildings,
     listPlants: () => [],
@@ -679,10 +685,12 @@ WeirPool.reachDesigns.richmond = (() => {
     *buildLandmarks() {
       for (const module of [
         WeirPool.richmondHill,
+        WeirPool.richmondHillTerrace,
         WeirPool.starAndGarter,
         WeirPool.richmondBridge,
         WeirPool.richmondTowerHouse,
         WeirPool.richmondBoathouses,
+        WeirPool.richmondCambridgeFlats,
       ])
         yield* [module?.build() ?? []].flat();
     },

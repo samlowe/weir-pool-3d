@@ -183,6 +183,8 @@ WeirPool.reachHydrate = (() => {
       for (const actor of WeirPool.richmondBoathouses?.buildAnimatedActors?.() ?? [])
         group.add(actor);
     }
+    if (id === "richmond-riverside" && WeirPool.richmondStrollers)
+      group.add(WeirPool.richmondStrollers.build());
 
     return group;
   }

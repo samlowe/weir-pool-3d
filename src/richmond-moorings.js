@@ -297,6 +297,38 @@ WeirPool.riversideMoorings = (() => {
     widths: [0.6, 5, 4.5, 0.6],
   };
 
+  /**
+   * The slip at the foot of Water Lane, in the inlet upstream of the White Cross: each side by its head, the end of its wall and where
+   * it goes on to under the water. The river is too shallow for the boat over what is above so many of the metres past the walls.
+   */
+  const slip = {
+    pubSide: [
+      [826.7, -3207.4],
+      [806.1, -3199.3],
+      [802.7, -3193.3],
+    ],
+    quaySide: [
+      [830.4, -3202.7],
+      [818.9, -3196.8],
+      [815.5, -3190.8],
+    ],
+    aground: 0.65,
+  };
+
+  /** Outline the part of the slip that the boat would run aground on. */
+  function slipOutline() {
+    const footOf = ([, [x, z], [endX, endZ]]) => [
+      x + (endX - x) * slip.aground,
+      z + (endZ - z) * slip.aground,
+    ];
+    return [
+      ...slip.pubSide.slice(0, 2),
+      footOf(slip.pubSide),
+      footOf(slip.quaySide),
+      ...slip.quaySide.slice(0, 2).reverse(),
+    ];
+  }
+
   /** List the points at the water's edge of the shingle, one out from each of the quay's. */
   function shingleEdge() {
     return shingle.quay.map(([x, z], i) => {
@@ -487,10 +519,13 @@ WeirPool.riversideMoorings = (() => {
     }
     trace([...shingle.quay, ...shingleEdge().reverse()]);
     context.fill();
+    trace(slipOutline());
+    context.fill();
   }
   return {
     shingle,
     shingleEdge,
+    slip,
     boats,
     houseboats,
     skiffs,

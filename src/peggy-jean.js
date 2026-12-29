@@ -10,7 +10,9 @@ WeirPool.peggyJean = (() => {
   const line = util.frameBetween([886, -3113], [913, -3084]);
   /** How far in from the line the quay is, where the gangway and the bunting land. */
   const QUAY = -13.4;
-  const GANGWAY = { along: 23.6, from: -2.3, width: 1.5 };
+  /** The gangway: how far along it is, where it leaves her side, its width, and its height there, which lets a lifeboat pass under. */
+  const GANGWAY = { along: 23.6, from: -2.3, width: 1.5, height: 2.55 };
+  const DECK = 1.2;
 
   /** Outlines of what floats, as [along, out], anticlockwise from the bank side's downstream corner. */
   const HOUSE_HULL = [
@@ -79,16 +81,13 @@ WeirPool.peggyJean = (() => {
     return { x, z, angle: line.angle + Math.PI, length: 5.3 };
   });
 
-  /** Draw all of her that a boat would strike on a sheet from src/clearance-field.js. */
+  /** Draw all of her that a boat would strike on a sheet from src/clearance-field.js. The gangway is left out, as boats pass under it. */
   function draw({ context, trace }) {
-    context.fillStyle = context.strokeStyle = "#000";
+    context.fillStyle = "#000";
     for (const outline of [HOUSE_HULL, BARGE_HULL, PONTOON]) {
       trace(outline.map(([along, out]) => spot(along, out)));
       context.fill();
     }
-    context.lineWidth = GANGWAY.width;
-    trace([spot(GANGWAY.along, GANGWAY.from), spot(GANGWAY.along, QUAY)]);
-    context.stroke();
   }
 
   /** Gather the parts as they are built, with shorthands for the shapes that recur. */
@@ -321,9 +320,13 @@ WeirPool.peggyJean = (() => {
     slab(BARGE_HULL, [0.3, 1.2], PAINT.topsides, PAINT.deck);
     for (const out of [-2.3, 2.3]) {
       railing([21.4, out], [33, out], 1.2);
-      for (const along of [22, 25.5, 28.5]) planter(along, out * 0.9, 1.2);
+      for (const along of out < 0 ? [25.5, 28.5] : [22, 25.5, 28.5]) planter(along, out * 0.9, 1.2);
     }
-    for (const along of [24.4, 27.2, 29.6]) for (const out of [-1.1, 1.15]) table(along, out, 1.2);
+    for (const [first, out] of [
+      [25.4, -1],
+      [24.4, 1.15],
+    ])
+      for (const along of [first, 27.4, 29.6]) table(along, out, 1.2);
     parasol(25.8, 0, 1.2, [PAINT.rose, PAINT.canvas], 1.7);
     parasol(28.8, 0.3, 1.2, [PAINT.pink, PAINT.canvas], 1.6);
     box([31, 33], [1.2, 3.3], [-1.1, 1.1], PAINT.cream);
@@ -353,12 +356,35 @@ WeirPool.peggyJean = (() => {
     post(35.2, 1.05, [-2, 5.2], 0.17, PAINT.rust);
   }
 
-  /** Build the gangway up to the quay, the post there and the bunting from it. */
-  function addLanding({ parts, post, bunting }) {
+  /** Raise a landing over the barge's deck for the gangway to leave from, with steps down from it along her side. */
+  function addGangwayHead({ box, post, railing }) {
+    const { along, from, width, height } = GANGWAY;
+    const [start, end] = [along - width / 2, along + width / 2];
+    const inner = from + 0.95;
+    box([start, end], [height - 0.1, height], [from, inner], PAINT.deck);
+    for (const place of [start + 0.06, end - 0.06])
+      for (const out of [from + 0.06, inner - 0.06])
+        post(place, out, [DECK, height], 0.05, PAINT.teal);
+    railing([end, from], [end, inner], height);
+    railing([end, inner], [start, inner], height);
+    const [steps, tread] = [5, 0.28];
+    for (let i = 1; i <= steps; i++) {
+      const y = height - ((height - DECK) * i) / (steps + 1);
+      const edge = start - (i - 1) * tread;
+      box([edge - tread, edge], [y - 0.06, y], [from + 0.05, inner], PAINT.deck);
+      for (const out of [from + 0.09, inner - 0.04])
+        box([edge - tread, edge], [y - 0.24, y - 0.06], [out - 0.03, out + 0.03], PAINT.teal);
+    }
+  }
+
+  /** Build the gangway across to the quay, the post there and the bunting from it. */
+  function addLanding(builder) {
+    const { parts, post, bunting } = builder;
+    addGangwayHead(builder);
     const ground = WeirPool.world.LEVELS.ground;
     parts.push(
       ...util.gangwayParts(
-        at(GANGWAY.along, 1.2, GANGWAY.from),
+        at(GANGWAY.along, GANGWAY.height - 0.05, GANGWAY.from),
         at(GANGWAY.along, ground + 0.08, QUAY - 0.6),
         { width: GANGWAY.width, railColor: PAINT.teal, deckColor: PAINT.deck },
       ),

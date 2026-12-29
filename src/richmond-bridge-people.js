@@ -3,8 +3,6 @@
  * across, and they wave to the lifeboat as it comes near. They are built from the same parts as those on the footbridge.
  */
 WeirPool.richmondBridgePeople = (() => {
-  const { lerp } = WeirPool.util;
-
   /** Metres along the bridge to the middle of the crowd, and how far off the boat may be before everyone holds still. */
   const MIDDLE = 77;
   const ASLEEP = 200;
@@ -167,28 +165,6 @@ WeirPool.richmondBridgePeople = (() => {
 
   let animate = null;
 
-  /** Dress someone in the clothes and extras listed for them. */
-  function lookOf({ look, torso = "JACKET" }) {
-    const { SHIRT } = WeirPool.figures;
-    const { JACKET, FITTED_TOP } = WeirPool.bridgePeople;
-    const [rows, hem] = {
-      JACKET: [JACKET, -0.112],
-      FITTED_TOP: [FITTED_TOP, -0.062],
-      SHIRT: [SHIRT, -0.072],
-    }[torso];
-    return {
-      ...look,
-      sleeve: 2,
-      looseSleeves: 0.006,
-      leg: 2,
-      looseLegs: 0.008,
-      socks: null,
-      torso: rows,
-      hem,
-      hasOpenHands: true,
-    };
-  }
-
   /**
    * Build the people.
    * @param {{start: number[], along: number[], at: Function}} site WeirPool.RICHMOND_BRIDGE.
@@ -197,7 +173,7 @@ WeirPool.richmondBridgePeople = (() => {
    */
   function build(site, pavementAt) {
     const { createRig, drift, watch, settle, shiftWeight } = WeirPool.figures;
-    const { createCast, createWalk, createGait, layHand } = WeirPool.bridgePeople;
+    const { createCast, createStroller, layHand, lookOf } = WeirPool.bridgePeople;
     const { createGreeter } = WeirPool.footbridgeGreeting;
     const { seededRandom } = WeirPool.util;
 
@@ -277,14 +253,8 @@ WeirPool.richmondBridgePeople = (() => {
     }
 
     /** Someone who strolls to and fro, stops to look over the parapet at each end, and waves as they go. */
-    function createStroller(details, seed) {
+    function addStroller(details, seed) {
       const { side, lane } = details;
-      const walk = createWalk({
-        ...details.walk,
-        ends: details.walk.ends.map((s) => s - MIDDLE),
-      });
-      const centre = side * lane;
-      const outward = side * DOWNSTREAM;
       const person = addPerson(details, {});
       const greeter = greet(person, {
         notice: [55, 85],
@@ -295,42 +265,22 @@ WeirPool.richmondBridgePeople = (() => {
         turnLimit: 0,
         sight: 2.3,
       });
-      const gait = createGait(person, cast.footingUnder);
-      const body = { x: centre, z: 0, facing: 0, striding: 0 };
-      const print = { ...body };
-
-      /** Find where the body is after a number of cycles, facing the parapet while it stands at an end. */
-      function walkerAt(cycles, target) {
-        const { isReturning, leaving, arriving } = walk.legAt(cycles, target);
-        const turning = leaving * (1 - arriving);
-        target.x = centre;
-        target.facing = outward + (isReturning ? 1 : -1) * outward * turning;
-        return target;
-      }
-
-      const printAt = (cycles) => walkerAt(cycles, print);
-
-      return (time, dt) => {
-        const cycles = walk.cyclesAt(time);
-        walkerAt(cycles, body);
-        cast.stand(person, body.x, footingAt(body.z), body.z, body.facing);
-        gait.placeFeet(cycles, body, printAt);
-        greeter.update(dt, lifeboat, false);
-        const { striding } = body;
-        const beat = cycles * Math.PI * 2;
-        gait.swayHips(cycles, striding);
-        person.pose.curve = 0.006 * Math.sin(time * 1.6 + seed);
-        watchBoat(person, greeter, 0.2 * drift(time, 21, seed), dt);
-        greeter.stand(-0.11 * Math.sin(beat) * striding, lerp(0.03, 0.07, striding));
-        for (let i = 0; i < 2; i++) gait.swingHand(i, cycles, striding);
-        greeter.wave();
-        person.solve();
-      };
+      return createStroller({
+        cast,
+        person,
+        greeter,
+        lifeboat,
+        watchBoat,
+        seed,
+        walk: { ...details.walk, ends: details.walk.ends.map((s) => s - MIDDLE) },
+        lane: side * lane,
+        outward: side * DOWNSTREAM,
+      });
     }
 
     const animations = [
       ...STANDING.map(createStander),
-      ...STROLLING.map((details, i) => createStroller(details, STANDING.length + i)),
+      ...STROLLING.map((details, i) => addStroller(details, STANDING.length + i)),
     ];
     const crowd = rig.finish(60);
     const [x, z] = site.at(MIDDLE);

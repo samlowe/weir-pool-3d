@@ -254,13 +254,21 @@ WeirPool.reachDesigns.petersham = (() => {
     }
     return parts;
   }
+  /** Tell whether a point is afloat past the reach's downstream edge, where a stage may run on into the next reach. */
+  const isInWaterDownstream = ([x, z]) =>
+    Boolean(reach.map.stub) && util.pointInPolygon(x, z, reach.map.stub.water);
   /** Place the mooring buoys and mapped floating stages. */
   function riverParts() {
     const markers = moorings.buoys.map(({ x, z }, i) => ({
       geometry: new THREE.SphereGeometry(0.32, 10, 7).scale(1, 1.2, 1).translate(x, 0.12, z),
       color: i === 1 ? 0xd5962a : 0xb13b25,
     }));
-    return [...markers, ...pontoons.mappedPierParts(piers, { water, islands }), ...islandParts()];
+    const stages = pontoons.mappedPierParts(piers, {
+      water,
+      islands,
+      isAfloat: isInWaterDownstream,
+    });
+    return [...markers, ...stages, ...islandParts()];
   }
   return {
     seed: 1728,

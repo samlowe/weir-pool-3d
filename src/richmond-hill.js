@@ -1,7 +1,7 @@
 /*
  * Richmond Hill as seen from the river across Petersham Meadows: the slope itself, the woods of Terrace Gardens and Petersham Common,
  * the open grass of Terrace Field and the houses along the ridge. Heights and footprints are those of src/map-data/richmond-hill.js.
- * The Royal Star and Garter Home is in src/star-and-garter.js.
+ * The Royal Star and Garter Home is in src/star-and-garter.js, and the houses along the Terrace in src/richmond-hill-terrace.js.
  */
 WeirPool.richmondHill = (() => {
   const { world, util, eelPieGreenery } = WeirPool;
@@ -19,6 +19,25 @@ WeirPool.richmondHill = (() => {
 
   const { minX, minZ, step, columns, rows, heights } = DATA;
   const STAR_AND_GARTER_ID = "24864723";
+  /** The houses along the Terrace that src/richmond-hill-terrace.js draws, from north to south. */
+  const TERRACE_IDS = new Set([
+    "477667828",
+    "477667827",
+    "477667826",
+    "477667825",
+    "477667822",
+    "477667823",
+    "477667824",
+    "477667820",
+    "477667821",
+    "477667818",
+    "477667819",
+    "477667813",
+    "477667814",
+    "477667815",
+    "477667816",
+    "477667817",
+  ]);
   /** Where the painted ground of the reaches stops: flat land east of here has to be drawn with the hill. */
   const PAINTED_EDGE_X = 1320;
   /** A point out on the river, which walls that can be seen from it face. */
@@ -125,7 +144,7 @@ WeirPool.richmondHill = (() => {
     /** Tell whether the point is in any of some areas. */
     const isIn = (areas) => areas.some((outline) => pointInPolygon(x, z, outline));
     const base = isIn(woods) ? 0x354a26 : isIn(gardens) ? 0x435c2c : 0x5c7438;
-    const field = isOpenField(x, z) ? 0x99945f : 0x435a2c;
+    const field = isOpenField(x, z) ? 0x5f7f35 : 0x435a2c;
     const open = isInField(x, z) ? field : base;
     const color = new THREE.Color(isOnGardenSlope(x, z) ? 0x3b482f : open);
     return color.offsetHSL(0, 0, (chance() - 0.5) * 0.04);
@@ -178,7 +197,7 @@ WeirPool.richmondHill = (() => {
     mansions: { levels: 6, storey: 3, wall: 0xa25a41, roof: 0x5a5254, rise: 2.4, attic: true },
     modern: { levels: 5, storey: 3, wall: 0xbba184, roof: 0x77767a, rise: 0.3 },
   };
-  /** The stucco terraces along the top of the hill, four storeys under grey mansards, however the map counts them. */
+  /** Stucco houses along the top of the hill, four storeys under grey mansards, however the map counts them. */
   const CREAM_TERRACE = {
     levels: 4,
     storey: 3.1,
@@ -199,11 +218,6 @@ WeirPool.richmondHill = (() => {
     477667808: { ...CREAM_TERRACE, levels: 3 },
     477667809: { ...CREAM_TERRACE, wall: 0xf0ede3, storey: 3.5 },
     477667812: { ...BUFF_TERRACE, wall: 0xbfa57e, banded: true },
-    477667813: CREAM_TERRACE,
-    477667814: BUFF_TERRACE,
-    477667815: CREAM_TERRACE,
-    477667816: CREAM_TERRACE,
-    477667817: BUFF_TERRACE,
     477729142: {
       ...STYLES.mansions,
       levels: 8,
@@ -212,17 +226,6 @@ WeirPool.richmondHill = (() => {
       attic: false,
       banded: true,
     },
-    477667818: CREAM_TERRACE,
-    477667819: CREAM_TERRACE,
-    477667820: BUFF_TERRACE,
-    477667821: BUFF_TERRACE,
-    477667822: CREAM_TERRACE,
-    477667823: CREAM_TERRACE,
-    477667824: CREAM_TERRACE,
-    477667825: BUFF_TERRACE,
-    477667826: CREAM_TERRACE,
-    477667827: { ...STYLES.terrace, levels: 4 },
-    477667828: { ...STYLES.stock, levels: 4 },
     477916340: STYLES.modern,
     477916343: { ...STYLES.mansions, wall: 0xb59678 },
     223966959: STYLES.mansions,
@@ -238,7 +241,7 @@ WeirPool.richmondHill = (() => {
     return levels && !style.isSurveyed ? { ...style, levels } : style;
   }
 
-  /** Describe the walls of an outline: their ends, length, outward direction and whether the river sees them. */
+  /** Describe the walls of an outline: their ends, length, outward direction, how squarely they face the river and whether it sees them. */
   function wallsAround(outline) {
     const turning = outline.reduce((sum, [x, z], i) => {
       const [nextX, nextZ] = outline[(i + 1) % outline.length];
@@ -258,7 +261,7 @@ WeirPool.richmondHill = (() => {
         y,
         from[1] + along[1] * s + out[1] * off,
       ];
-      return { from, to, length, out, at, isSeen: facing > 0.15 };
+      return { from, to, length, out, at, facing, isSeen: facing > 0.15 };
     });
   }
 
@@ -631,15 +634,18 @@ WeirPool.richmondHill = (() => {
     }
   }
 
+  /** The wall of the Terrace Walk, from north to south. */
+  const TERRACE_WALK = [
+    [1432, -2568],
+    [1449, -2521],
+    [1458, -2499],
+    [1476, -2470],
+    [1509, -2419],
+  ];
+
   /** Run the pale wall of the Terrace Walk along the top of Terrace Field. */
   function addTerraceWalk(sheet) {
-    const line = [
-      [1432, -2568],
-      [1449, -2521],
-      [1458, -2499],
-      [1476, -2470],
-      [1509, -2419],
-    ];
+    const line = TERRACE_WALK;
     for (let i = 1; i < line.length; i++) {
       const wall = wallsAround([line[i - 1], line[i]])[0];
       for (let s = 0; s < wall.length; s += 8) {
@@ -712,6 +718,49 @@ WeirPool.richmondHill = (() => {
       }
   }
 
+  /** How many drifts of cow parsley grow on Terrace Field, the heads in each, and how far below the Terrace Walk they reach. */
+  const PARSLEY = { drifts: 75, heads: 40, reach: 42 };
+
+  /** Tell whether cow parsley may grow at a point: on the open field below the Terrace Walk, clear of the trodden paths. */
+  const isParsleyGround = (x, z) =>
+    isOpenField(x, z) &&
+    closestOnPolyline(x, z, TERRACE_WALK).distance > 2 &&
+    FIELD_PATHS.every((line) => closestOnPolyline(x, z, line).distance > 2.2);
+
+  /** Grow drifts of white cow parsley down from the top of Terrace Field, thickest by the Terrace Walk, as one mesh. */
+  function createParsley() {
+    const sheet = createSheet();
+    const chance = seededRandom(1753);
+    const starts = piecesOf(TERRACE_WALK, 4).map(([start]) => start);
+    for (let drift = 0; drift < PARSLEY.drifts; drift++) {
+      const [startX, startZ] = starts[Math.floor(chance() * starts.length)];
+      const below = 3 + PARSLEY.reach * chance() ** 1.6;
+      const [middleX, middleZ] = [startX - below * 0.88, startZ - below * 0.47];
+      const spread = lerp(2.5, 7, chance());
+      for (let head = 0; head < PARSLEY.heads; head++) {
+        const [angle, out] = [chance() * Math.PI * 2, spread * Math.sqrt(chance())];
+        const x = middleX + Math.cos(angle) * out * 0.7;
+        const z = middleZ + Math.sin(angle) * out * 1.4;
+        const [size, turn, isShaded] = [lerp(0.15, 0.36, chance()), chance() * 2, chance() < 0.4];
+        if (!isParsleyGround(x, z)) continue;
+        const y = heightAt(x, z) + lerp(0.5, 0.9, chance());
+        const [dx, dz] = [Math.sin(turn - 1) * size, Math.cos(turn - 1) * size];
+        sheet.face(
+          [
+            [x - dx, y, z - dz],
+            [x, y - size * 0.6, z],
+            [x + dx, y, z + dz],
+            [x, y + size * 0.5, z],
+          ],
+          isShaded ? 0xc3cdb0 : 0xe9ebdc,
+        );
+      }
+    }
+    const mesh = sheet.mesh("richmond-hill-parsley");
+    mesh.castShadow = false;
+    return mesh;
+  }
+
   /** Where the great cedar stands, in front of the left half of the Petersham Hotel. */
   const CEDAR = [1374, -2312];
   /** The cedar's flat layers of boughs, as [height over its foot, radius]. */
@@ -753,19 +802,20 @@ WeirPool.richmondHill = (() => {
       }
   }
 
-  /** Build the slope and everything on it but the Star and Garter. */
+  /** Build the slope and everything on it but the Star and Garter and the houses along the Terrace. */
   function build() {
     const sheet = createSheet();
     const special = {
       [PETERSHAM_HOTEL_ID]: addPetershamHotel,
       [ROSE_OF_YORK_ID]: addRoseOfYork,
     };
-    for (const building of buildings) (special[building.id] ?? addHouse)(sheet, building);
+    for (const building of buildings)
+      if (!TERRACE_IDS.has(building.id)) (special[building.id] ?? addHouse)(sheet, building);
     addTerraceWalk(sheet);
     addFieldPaths(sheet);
     addMeadowFence(sheet);
     addCedar(sheet);
-    return [createSurface(), sheet.mesh("richmond-hill-houses")];
+    return [createSurface(), sheet.mesh("richmond-hill-houses"), createParsley()];
   }
 
   /** Where a building stands, for keeping trees off it and low in front of it. */
@@ -854,9 +904,16 @@ WeirPool.richmondHill = (() => {
     [1496, -2447],
   ];
 
-  /** Plant the round street trees of the Terrace, as entries like those of SET_TREES. */
-  const streetTrees = () =>
-    piecesOf(TERRACE_PAVEMENT, 10).map(([[x, z]]) => [x, z, 7.5, 7.5, 0.27, 0.36, 0.19]);
+  /** Plant the street trees of the Terrace, of all sizes and with gaps between, as entries like those of SET_TREES. */
+  function streetTrees() {
+    const chance = seededRandom(1851);
+    return piecesOf(TERRACE_PAVEMENT, 10).flatMap(([[x, z]]) => {
+      const [size, isGap, hue] = [chance(), chance() < 0.25, chance()];
+      if (isGap) return [];
+      const height = lerp(5.5, 11, size * size);
+      return [[x, z, height, height * 1.1, ...CROWNS[Math.floor(hue * CROWNS.length)]]];
+    });
+  }
 
   /** Petersham Road below Terrace Field, whose trees hide the foot of the slope. */
   const ROADSIDE = [
@@ -1099,7 +1156,14 @@ WeirPool.richmondHill = (() => {
     builtIds: new Set([...buildings.map(({ id }) => id), STAR_AND_GARTER_ID]),
     build,
     listPlants,
+    /** The mapped buildings that src/richmond-hill-terrace.js draws. */
+    terraceHouses: buildings.filter(({ id }) => TERRACE_IDS.has(id)),
     createSheet,
     addPatch,
+    addBox,
+    addDormer,
+    addRoof,
+    wallsAround,
+    footingOf,
   };
 })();

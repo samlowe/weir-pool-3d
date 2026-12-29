@@ -267,6 +267,7 @@ WeirPool.bridgePeople = (() => {
     }
 
     return {
+      footingAt,
       footingUnder,
       face,
       stand,
@@ -461,5 +462,104 @@ WeirPool.bridgePeople = (() => {
     return { placeFeet, swingHand, swayHips };
   }
 
-  return { createCast, createWalk, createGait, layHand, JACKET, FITTED_TOP, RAMP, EASE_SECONDS };
+  /* ---------- Strolling ---------- */
+
+  /**
+   * Work out the look of someone from the clothes listed for them, in long sleeves and trousers unless they say otherwise.
+   * @param {{look: object, torso: string}} details What they wear, as addFigure takes it, and the cut of their top: JACKET, FITTED_TOP
+   *   or SHIRT.
+   * @returns {object} The look, for addPerson.
+   */
+  function lookOf({ look, torso = "JACKET" }) {
+    const [rows, hem] = {
+      JACKET: [JACKET, -0.112],
+      FITTED_TOP: [FITTED_TOP, -0.062],
+      SHIRT: [WeirPool.figures.SHIRT, -0.072],
+    }[torso];
+    return {
+      sleeve: 2,
+      looseSleeves: 0.006,
+      leg: 2,
+      looseLegs: 0.008,
+      socks: null,
+      torso: rows,
+      hem,
+      hasOpenHands: true,
+      ...look,
+    };
+  }
+
+  /**
+   * Set someone strolling to and fro in a straight lane, stopping at each end to look out over the water, and waving as they go.
+   * @param {object} options
+   * @param {object} options.cast From createCast.
+   * @param {object} options.person From addPerson.
+   * @param {object} options.greeter From WeirPool.footbridgeGreeting.createGreeter, for someone who is walking.
+   * @param {object} options.lifeboat Where the boat is and how it got there, as the greeter takes it.
+   * @param {Function} options.watchBoat Turns the person's head, given them, their greeter, the turn of their head at rest and the
+   *   seconds since the last frame.
+   * @param {number} options.seed Sets how they look about apart from other people.
+   * @param {object} options.walk The ends, pace, pauses and head start of their walk, for createWalk.
+   * @param {number} options.lane Metres across to their lane.
+   * @param {number} options.outward The way they face at each end, a quarter turn either way from +Z.
+   * @returns {(time: number, dt: number) => void} Moves them.
+   */
+  function createStroller({
+    cast,
+    person,
+    greeter,
+    lifeboat,
+    watchBoat,
+    seed,
+    walk: walkOptions,
+    lane,
+    outward,
+  }) {
+    const { drift } = WeirPool.figures;
+    const walk = createWalk(walkOptions);
+    const gait = createGait(person, cast.footingUnder);
+    const body = { x: lane, z: 0, facing: 0, striding: 0 };
+    const print = { ...body };
+
+    /** Find where the body is after a number of cycles, facing outward while it stands at an end. */
+    function walkerAt(cycles, target) {
+      const { isReturning, leaving, arriving } = walk.legAt(cycles, target);
+      const turning = leaving * (1 - arriving);
+      target.x = lane;
+      target.facing = outward + (isReturning ? 1 : -1) * outward * turning;
+      return target;
+    }
+
+    const printAt = (cycles) => walkerAt(cycles, print);
+
+    return (time, dt) => {
+      const cycles = walk.cyclesAt(time);
+      walkerAt(cycles, body);
+      cast.stand(person, body.x, cast.footingAt(body.z), body.z, body.facing);
+      gait.placeFeet(cycles, body, printAt);
+      greeter.update(dt, lifeboat, false);
+      const { striding } = body;
+      const beat = cycles * Math.PI * 2;
+      gait.swayHips(cycles, striding);
+      person.pose.curve = 0.006 * Math.sin(time * 1.6 + seed);
+      watchBoat(person, greeter, 0.2 * drift(time, 21, seed), dt);
+      greeter.stand(-0.11 * Math.sin(beat) * striding, lerp(0.03, 0.07, striding));
+      for (let i = 0; i < 2; i++) gait.swingHand(i, cycles, striding);
+      greeter.wave();
+      person.solve();
+    };
+  }
+
+  return {
+    createCast,
+    createWalk,
+    createGait,
+    createStroller,
+    lookOf,
+    layHand,
+    JACKET,
+    FITTED_TOP,
+    RAMP,
+    EASE_SECONDS,
+  };
 })();

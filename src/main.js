@@ -385,6 +385,7 @@
       WeirPool.util.disposeObject(resident.scenery);
       residentReaches.delete(id);
       if (id === "richmond") WeirPool.richmondBridgePeople?.dispose?.();
+      if (id === "richmond-riverside") WeirPool.richmondStrollers?.dispose();
     }
     water.removeReachSurface(id);
     water.releaseReach(id);
@@ -1072,6 +1073,7 @@
     slipway.update(time, dt, boat, launch);
     footbridgePeople.update({ time, dt, boat });
     WeirPool.richmondBridgePeople?.update({ time, dt, boat });
+    WeirPool.richmondStrollers?.update({ time, dt, boat });
     lockPeople.update({ time, dt, boat });
     pontoonWatcher.update({ time, dt, boat });
     lifeboat.crew[0].person.visible = !cameras.hidesHelm();

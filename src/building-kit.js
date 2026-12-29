@@ -566,6 +566,40 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
       addPatch(wall, [from, foot + (height * i) / up - bar / 2, width, bar], plain, frame, 0.16);
   }
 
+  /**
+   * Set a sash window with small panes into a wall, by the middle of it.
+   * @param {object} wall From createWall.
+   * @param {number[]} place Its middle, foot, width and height in metres.
+   * @param {object} [look] How many panes across and up, the colour of the frame, and the colours of the sill and of a shallow
+   *   brick arch over it, if it has them.
+   */
+  function addPanedSash(
+    wall,
+    [middle, foot, width, height],
+    { panes: [across, up] = [3, 4], frame = 0xffffff, sill = null, head = null } = {},
+  ) {
+    const [from, top, bar] = [middle - width / 2, foot + height, 0.045];
+    const { plain, brick } = surfaces;
+    if (head !== null) {
+      const outer = crownOf(middle, top + 0.16, width / 2 + 0.14, 0.2);
+      const inner = crownOf(middle, top - 0.01, width / 2, 0.1);
+      const springs = [
+        [middle - width / 2 - 0.08, top - 0.04],
+        [middle + width / 2 + 0.08, top - 0.04],
+      ];
+      clad(wall, [...springs, ...outer], brick, head, 0.02);
+      clad(wall, inner, plain, frame, 0.05);
+    }
+    addOpening(wall, "sash", [from, foot, width, height], 0.06, frame);
+    for (let i = 1; i < across; i++)
+      addPatch(wall, [from + (width * i) / across - bar / 2, foot, bar, height], plain, frame, 0.1);
+    for (let i = 1; i < up; i++)
+      if (i * 2 !== up)
+        addPatch(wall, [from, foot + (height * i) / up - bar / 2, width, bar], plain, frame, 0.1);
+    if (sill !== null)
+      addBar(wall, [from - 0.12, from + width + 0.12], [foot - 0.12, foot], [0, 0.18], sill);
+  }
+
   /** Raise a brick chimney with a cap, and so many pots standing in a row on it. */
   function addChimney(
     frame,
@@ -1013,6 +1047,7 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
     addTallPanes,
     addPatch,
     addBarredWindow,
+    addPanedSash,
     addChimney,
     addParasol,
     addPicnicTable,

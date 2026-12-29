@@ -26,6 +26,8 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
   const clear = [...quay, [677, -3326], [833, -3245], [956, -3125]];
 
   const cholmondeley = WeirPool.richmondCholmondeley;
+  const slip = WeirPool.waterLaneSlip;
+  const lane = WeirPool.waterLane;
   const asgillGarden = [
     [528, -3372],
     [541, -3362],
@@ -66,24 +68,33 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     const kit = WeirPool.createBuildingKit({ name: "richmond-riverside", seed: 3057 });
     const { COLOR, surfaces, addMass, addBar, addOpening, addSlopedRoof, addChimney } = kit;
     const bridge = kit.createFrame([840, -3180], [46, 49]);
-    const pier = kit.createFrame([840, -3180], [107, 61]);
+    /** The row by the White Cross, at the level of the quay, and the same with its floors lowered from the terrace by the bridge. */
+    const quayRow = kit.createFrame([873, -3161.2], [107, 61]);
+    const lowered = (frame) => ({ at: (u, y, v) => frame.at(u, y - 2, v) });
+    const pier = lowered(quayRow);
+    /** The row upstream of Water Lane, on the same line but as much further on as the lane is wide. */
+    const laneRow = lowered(kit.createFrame([878.2, -3158.2], [107, 61]));
 
-    /** Set a white-silled sash into a wall, by the middle of it, its foot and its size. */
+    /** Set a white-silled, small-paned sash into a wall, by the middle of it, its foot and its size. */
     function silled(wall, [middle, foot, width, height]) {
-      addOpening(wall, "sash", [middle - width / 2, foot, width, height]);
-      addBar(
-        wall,
-        [middle - width / 2 - 0.12, middle + width / 2 + 0.12],
-        [foot - 0.12, foot],
-        [0, 0.18],
-        COLOR.white,
-      );
+      kit.addPanedSash(wall, [middle, foot, width, height], { sill: COLOR.white });
     }
 
     /** Fill a window box or hanging basket with greenery and a few flowers. */
     function flowers(wall, x, y) {
       kit.addTopiary(wall.at(x, y, 0.3), 0.34, COLOR.box);
       for (const dx of [-0.2, 0.2]) kit.addTopiary(wall.at(x + dx, y, 0.52), 0.13, 0xa93752);
+    }
+
+    /** Fill a box on a window's sill with trailing greenery, by its middle, height and width. */
+    function windowBox(wall, middle, y, width) {
+      addBar(wall, [middle - width / 2, middle + width / 2], [y, y + 0.16], [0.18, 0.42], 0x5a4a3a);
+      const count = Math.ceil(width / 0.32);
+      for (let i = 0; i < count; i++) {
+        const s = middle + ((i + 0.5) / count - 0.5) * width;
+        const leaf = i % 3 === 1 ? 0x7f8a3a : COLOR.box;
+        kit.addTopiary(wall.at(s, y - 0.02, 0.34), 0.17 + (i % 2) * 0.05, leaf);
+      }
     }
 
     /** Fix the gilded ram on its white shield to the band below the top floor. */
@@ -165,10 +176,21 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       for (let i = 0; i < 3; i++) {
         const face = kit.createWall(pier, bay[i], bay[i + 1]);
         kit.cladStrip(face, [2, 6.35], surfaces.render, COLOR.white);
-        addOpening(face, "sash", [0.12, 3.3, face.length - 0.24, 2.3]);
+        kit.addPanedSash(face, [face.length / 2, 3.5, face.length - 0.3, 2.2]);
+        windowBox(face, face.length / 2, 3.42, face.length - 0.35);
+        kit.addBar(face, [0, face.length], [6.12, 6.35], [0, 0.12], COLOR.charcoal);
       }
+      kit.addPatch(
+        kit.createWall(pier, bay[1], bay[2]),
+        [0.3, 2.35, 1.8, 0.62],
+        surfaces.plain,
+        COLOR.charcoal,
+        0.05,
+      );
       kit.addDeck(pier, bay, 6.35, COLOR.slate);
       for (const x of [0.9, 3.6, 4.6, 7.4]) flowers(wall, x, 4.9);
+      windowBox(wall, 2.2, 3.22, 1.3);
+      for (const x of [3, 6, 9.2]) windowBox(wall, x, 6.9, 1.2);
     }
 
     /** The side to the beer garden: paired arched sashes, the brewery's black board and two white bays. */
@@ -215,8 +237,8 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
 
     /** The arched boat stores upstream of the beer garden, under a balustraded garden terrace. */
     function boatArches() {
-      const front = kit.createWall(pier, [-121, 9.6], [-100, 9.6]);
-      addMass(pier, [-121, -100, 9.6, 24], [-0.1, 4], surfaces.render, 0xa8976f, 0x6f8446);
+      const front = kit.createWall(quayRow, [-121, 9.6], [-100, 9.6]);
+      addMass(quayRow, [-121, -100, 9.6, 24], [-0.1, 4], surfaces.render, 0xa8976f, 0x6f8446);
       for (let i = 0; i < 10; i++) {
         const x = 1.05 + i * 2.1;
         kit.clad(front, kit.archOf(x, 0, 1.86, 3.2), surfaces.render, COLOR.stone, 0.03);
@@ -225,10 +247,10 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
         addBar(front, [x - 0.78, x + 0.78], [2.16, 2.24], [0.06, 0.1], COLOR.stone);
       }
       addBar(front, [-0.1, 21.1], [3.6, 4.05], [0, 0.3], COLOR.stone);
-      balustrade(-121, -100, 9.6, 4.05, 7, pier);
+      balustrade(-121, -100, 9.6, 4.05, 7, quayRow);
       for (let u = -119.5; u < -100.5; u += 2.4) {
         const size = 0.8 + ((u * 7) % 3) * 0.14;
-        kit.addTopiary(pier.at(u, 4.6, 12 + ((u * 3) % 2)), size, COLOR.box);
+        kit.addTopiary(quayRow.at(u, 4.6, 12 + ((u * 3) % 2)), size, COLOR.box);
       }
     }
 
@@ -364,125 +386,62 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       addSlopedRoof(bridge, tower, { eaves: 20.73, crown: 21.95, inset: 1.5, color: COLOR.slate });
     }
 
-    /** The two houses between the pub and the white hall share a tiled roofline. */
-    function neighbours() {
-      const buff = 0xbba37d;
-      for (const [from, to, surface, paint] of [
-        [-62, -52, surfaces.brick, 0x896e54],
-        [-52, -41, surfaces.render, buff],
-      ]) {
-        const rect = [from, to, 18, 30];
-        addMass(pier, rect, [1.95, 12.2], surface, paint);
-        addSlopedRoof(pier, rect, { eaves: 12.2, crown: 15.2, inset: 2.8, color: COLOR.tile });
-        const wall = kit.wallsOf(pier, rect).front;
-        addBar(wall, [0, wall.length], [11.92, 12.12], [0, 0.19], COLOR.charcoal);
-        addBar(wall, [0, 0.1], [2, 12], [0, 0.12], COLOR.charcoal);
-      }
-      const brick = kit.createWall(pier, [-62, 18], [-52, 18]);
-      for (const u of [1.7, 5, 8.3]) {
-        for (const y of [2.8, 6.05, 9.42]) {
-          const door = u === 5 && y === 2.8;
-          addOpening(brick, door ? "doors" : "sash", [
-            u - 0.74,
-            door ? 2 : y,
-            1.48,
-            door ? 2.92 : 2.12,
-          ]);
-          addBar(
-            brick,
-            [u - 0.87, u + 0.87],
-            [y + 2.12, y + 2.32],
-            [0, 0.1],
-            door ? COLOR.white : COLOR.brownBrick,
-          );
+    /** Score the joints of large stone blocks into the white hall's ground floor, between its arches. */
+    function stoneJoints(wall) {
+      const joint = 0xc3c5c0;
+      for (const [from, to] of [
+        [0, 3.4],
+        [5.6, 7.4],
+        [9.6, 11.4],
+        [13.6, 15.4],
+        [17.6, 21],
+      ])
+        for (let row = 1; row < 7; row++) {
+          const y = 2 + row * 0.52;
+          kit.addPatch(wall, [from, y, to - from, 0.035], surfaces.plain, joint, 0.04);
+          for (let s = from + (row % 2 ? 0.45 : 0.9); s < to; s += 0.9)
+            kit.addPatch(wall, [s, y - 0.52, 0.035, 0.52], surfaces.plain, joint, 0.04);
         }
-      }
-      addChimney(pier, [-52.5, -51.6, 21, 22.3], [12, 16], {
-        pots: 2,
-        color: COLOR.brownBrick,
-        potColor: COLOR.tile,
-      });
+    }
 
-      /** Splay the side windows of the full-height bay and the smaller projecting oriel. */
-      function bay(mid, half, projection, low, high) {
-        const plan = [
-          [mid - half, 18],
-          [mid - half * 0.54, 18 - projection],
-          [mid + half * 0.54, 18 - projection],
-          [mid + half, 18],
-        ];
-        for (let i = 0; i < 3; i++) {
-          const wall = kit.createWall(pier, plan[i], plan[i + 1]);
-          kit.cladStrip(wall, [low, high], surfaces.render, buff);
-          const width = Math.min(1.56, wall.length * 0.73);
-          for (const y of [2.8, 6.05, 9.42]) {
-            if (y < low) continue;
-            const door = y === 2.8 && i === 1;
-            addOpening(wall, door ? "doors" : "sash", [
-              (wall.length - width) / 2,
-              door ? 2 : y,
-              width,
-              door ? 2.95 : 2.1,
-            ]);
-            addBar(wall, [0, wall.length], [y + 2.26, y + 2.36], [0, 0.06], COLOR.stone);
-          }
-          addBar(wall, [0, wall.length], [high - 0.13, high], [0, 0.09], COLOR.charcoal);
-        }
-        kit.addDeck(pier, plan, high, COLOR.slate);
-        if (low > 2) kit.addDeck(pier, plan, low, COLOR.timber);
-      }
-      bay(-48.9, 3, 1.38, 2, 12.2);
-      bay(-43.3, 1.38, 0.83, 5.42, 11.96);
-      const lower = kit.createWall(pier, [-45.9, 18], [-41, 18]);
-      addOpening(lower, "casement", [0.74, 2.65, 3.38, 2.1]);
-      for (const mid of [-49.66, -48.14, -43.3]) {
-        const rect = [mid - 0.74, mid + 0.74, 18.12, 20.5];
-        addMass(pier, rect, [12.2, 13.82], surfaces.render, COLOR.white);
-        const face = kit.wallsOf(pier, rect).front;
-        addOpening(face, "dormer", [0.1, 12.25, 1.28, 1.48]);
-        kit.clad(
-          face,
-          [
-            [0, 13.82],
-            [1.48, 13.82],
-            [0.74, 14.51],
-          ],
-          surfaces.render,
-          COLOR.white,
+    /** Hang a dark canvas awning, shaped as a quarter of a dome, in the head of an arch by its middle and spring. */
+    function domedAwning(wall, middle, spring, radius) {
+      const [around, out] = [8, 3];
+      /** Find a place on the canvas, by steps around the arch and out from the wall. */
+      const at = (i, k) => {
+        const turn = util.lerp(0.03, 0.97, i / around) * Math.PI;
+        const lean = (k / out) * (Math.PI / 2);
+        return wall.at(
+          middle + Math.cos(turn) * radius,
+          spring + Math.sin(turn) * Math.cos(lean) * radius,
+          0.1 + Math.sin(turn) * Math.sin(lean) * radius * 0.75,
         );
-        for (const u of [0, 1.48]) {
-          kit.addBrace(face, [u, 13.82], [0.74, 14.51], COLOR.charcoal);
-          kit.addPanel(
-            surfaces.roof,
-            [
-              face.at(u, 13.82, 0.05),
-              face.at(0.74, 14.51, 0.05),
-              face.at(0.74, 14.51, -2.4),
-              face.at(u, 13.82, -2.4),
-            ],
-            [
-              [0, 0],
-              [1, 0],
-              [1, 2.45],
-              [0, 2.45],
-            ],
-            COLOR.tile,
-          );
+      };
+      const uvs = [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ];
+      for (let i = 0; i < around; i++)
+        for (let k = 0; k < out; k++) {
+          const corners = [at(i, k), at(i, k + 1), at(i + 1, k + 1), at(i + 1, k)];
+          kit.addPanel(surfaces.plain, corners, uvs, 0x3b4450);
         }
-      }
     }
 
     /** Four tall fanlights, a recessed upper gallery and a café on the paved apron. */
     function riversideHall() {
       const base = [-41, -20, 18, 30];
       const upper = [-41, -20, 19.6, 30];
-      addMass(pier, base, [1.95, 11.4], surfaces.render, COLOR.white);
-      addMass(pier, upper, [11.4, 14.6], surfaces.render, COLOR.offWhite);
-      addSlopedRoof(pier, upper, { eaves: 14.6, crown: 16.5, inset: 4, color: COLOR.slate });
-      const wall = kit.wallsOf(pier, base).front;
-      const gallery = kit.wallsOf(pier, upper).front;
+      addMass(laneRow, base, [1.95, 11.4], surfaces.render, COLOR.white);
+      addMass(laneRow, upper, [11.4, 14.6], surfaces.render, COLOR.offWhite);
+      addSlopedRoof(laneRow, upper, { eaves: 14.6, crown: 16.5, inset: 4, color: COLOR.slate });
+      const wall = kit.wallsOf(laneRow, base).front;
+      const gallery = kit.wallsOf(laneRow, upper).front;
       for (const x of [4.5, 8.5, 12.5, 16.5]) {
-        kit.clad(wall, kit.archOf(x, 2, 2.7, 3.49), surfaces.plain, 0x243334, 0.03);
+        kit.clad(wall, kit.archOf(x, 2, 2.1, 3.1), surfaces.plain, 0x8a97a3, 0.05);
+        kit.addPatch(wall, [x - 0.03, 2, 0.06, 3], surfaces.plain, 0x66737f, 0.09);
         kit.clad(wall, kit.archOf(x, 5.96, 2.94, 4.92), surfaces.render, COLOR.stone, 0.02);
         kit.clad(wall, kit.archOf(x, 6.12, 2.56, 4.44), surfaces.plain, 0x273946, 0.04);
         for (const dx of [-0.86, 0, 0.86])
@@ -501,15 +460,22 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
         const x = 1.75 + 3.5 * i;
         kit.clad(gallery, kit.archOf(x, 11.5, 2.46, 2.53), surfaces.plain, 0x65717a, 0.04);
       }
-      for (const x of [0.25, 2.5, 6.5, 10.5, 14.5, 18.5, 20.75]) {
-        addBar(wall, [x - 0.18, x + 0.18], [5.75, 11.18], [0, 0.25], COLOR.offWhite);
-        addBar(wall, [x - 0.25, x + 0.25], [10.79, 11.16], [0, 0.36], COLOR.white);
+      stoneJoints(wall);
+      for (const x of [4.5, 8.5, 12.5, 16.5]) domedAwning(wall, x, 9.3, 1.4);
+      for (const x of [0.4, 2.2, 2.8, 6.2, 6.8, 10.2, 10.8, 14.2, 14.8, 18.2, 18.8, 20.6]) {
+        addBar(wall, [x - 0.17, x + 0.17], [5.75, 10.8], [0, 0.28], COLOR.offWhite);
+        addBar(wall, [x - 0.24, x + 0.24], [10.62, 10.86], [0, 0.38], COLOR.white);
+        addBar(wall, [x - 0.24, x + 0.24], [5.77, 6.02], [0, 0.36], COLOR.white);
+      }
+      for (let x = 0.2; x < 21; x += 0.42)
+        addBar(wall, [x, x + 0.2], [10.95, 11.2], [0, 0.4], COLOR.white);
+      for (const x of [0.25, 4.5, 8.5, 12.5, 16.5, 20.75]) {
         addBar(wall, [x - 0.21, x + 0.21], [11.4, 12.35], [0, 0.4], COLOR.white);
       }
       for (const y of [5.77, 11.42, 12.46])
         addBar(wall, [0, 21], [y - 0.2, y], [0, 0.48], COLOR.white);
       kit.addRailing(
-        pier,
+        laneRow,
         [
           [-41, 17.82],
           [-20, 17.82],
@@ -519,12 +485,17 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
         0.9,
       );
       const cupola = [-31.7, -29.3, 23, 25.4];
-      addMass(pier, cupola, [16, 18.45], surfaces.render, COLOR.white);
-      for (const face of Object.values(kit.wallsOf(pier, cupola)))
+      addMass(laneRow, cupola, [16, 18.45], surfaces.render, COLOR.white);
+      for (const face of Object.values(kit.wallsOf(laneRow, cupola)))
         kit.clad(face, kit.archOf(1.2, 16.65, 1.24, 1.56), surfaces.plain, COLOR.charcoal, 0.03);
-      addSlopedRoof(pier, cupola, { eaves: 18.45, crown: 19.48, inset: 1.15, color: COLOR.slate });
-      addMass(pier, [-30.57, -30.43, 24.13, 24.27], [19.44, 20.26], surfaces.plain, COLOR.gold);
-      const patio = { at: (u, y, v) => pier.at(u, y + 2, v) };
+      addSlopedRoof(laneRow, cupola, {
+        eaves: 18.45,
+        crown: 19.48,
+        inset: 1.15,
+        color: COLOR.slate,
+      });
+      addMass(laneRow, [-30.57, -30.43, 24.13, 24.27], [19.44, 20.26], surfaces.plain, COLOR.gold);
+      const patio = { at: (u, y, v) => laneRow.at(u, y + 2, v) };
       kit.addParasol(patio, [-28.5, 16], 0xaf3035);
       for (const u of [-48, -44.5, -40, -36.5, -27, -23.5]) {
         addMass(patio, [u - 0.46, u + 0.46, 12.64, 13.56], [0.71, 0.8], surfaces.timber, 0xc49863);
@@ -794,7 +765,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
         balustrade(start + 4, end - 4, inland + 3, eaves + 2.8, 6);
         lantern(start + width / 2, inland + 5, eaves + 2.8, 1);
         const patio = { at: (u, y, v) => frame.at(u, y + 2, v) };
-        for (const u of [36, 54]) {
+        for (const u of [32.6, 36.2, 39.8, 52.2, 55.8, 59.4]) {
           kit.addPicnicTable(patio, [u, 17.9], COLOR.timber);
           kit.addParasol(patio, [u, 19], 0xb2382d);
         }
@@ -811,166 +782,15 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     house(bridge, 19, 11, 23, 3, 0xe5ce9c, "stucco");
     riversideHall();
     yield;
-    neighbours();
     whiteCross();
+    lane.build(kit);
     house(pier, -139, 17, 29, 2, 0xb28e69);
     const gardens = kit.createFrame([703, -3082], [-1, -0.72]);
     house(gardens, -55, 32, 5, 4, 0x9d5440);
     house(gardens, -20, 25, 9, 3, 0xd1ac79);
     yield;
 
-    /** Seat small groups along the grass edges and leave the cross paths and stairs open. */
-    function lawnVisitors() {
-      const random = util.seededRandom(1891);
-      const parts = [];
-      const pick = (colors) => colors[Math.floor(random() * colors.length)];
-      const shirts = [0xa54339, 0xf4e2be, 0x3b536a, 0x78969f, 0x857f55, 0x34383b, 0xb4678a];
-      for (const [start, end] of [
-        [17, 42],
-        [50, 71],
-        [78, 87],
-      ]) {
-        for (let tier = 0; tier < 3; tier++) {
-          const y = ((tier + 1) * 2) / 3;
-          const v = 5 + tier * 3;
-          for (
-            let group = start + 0.6 + random() * 2.4;
-            group < end - 2;
-            group += 6 + random() * 4
-          ) {
-            const count = 2 + Math.floor(random() * 2);
-            for (let i = 0; i < count; i++) {
-              const u = group + i * 0.78;
-              const angle = (i ? -1 : 1) * random() * 0.55;
-              const c = Math.cos(angle),
-                s = Math.sin(angle);
-              const lean = random() * 0.21 - 0.12;
-              const at = (x, h, z) => bridge.at(u + x * c + z * s, y + h, v + 0.09 + x * s - z * c);
-              const shirt = pick(shirts);
-              const legs = pick([0x303846, 0x537396, 0x6a6155]);
-              const skin = pick([0xc88d6e, 0xeac2a2, 0x86553e, 0xb57751]);
-              const limb = (a, b, r, color, tip = r) =>
-                parts.push({ geometry: util.rodBetween(a, b, r, 6, tip), color });
-              limb(at(0, 0.06, 0), at(0, 0.59, lean), 0.15, shirt, 0.2);
-              const head = at(0, 0.77, lean + 0.03);
-              parts.push({
-                geometry: new THREE.SphereGeometry(0.115, 7, 5)
-                  .scale(1, 1.21, 1)
-                  .translate(...head),
-                color: skin,
-              });
-              parts.push({
-                geometry: new THREE.SphereGeometry(0.123, 7, 3, 0, 2 * Math.PI, 1.37)
-                  .scale(1, 1.2, 1)
-                  .translate(...head),
-                color: pick([0x352a26, 0x614133, 0xb59862, 0x423a38]),
-              });
-              for (const side of [-1, 1]) {
-                const x = side * 0.105;
-                const knee = at(x * 1.3, 0.07, 0.42);
-                const ankle = at(x * 1.4, -0.36, 0.53);
-                limb(at(x, 0.09, 0), knee, 0.089, legs);
-                limb(knee, ankle, 0.064, legs);
-                limb(ankle, at(x * 1.4, -0.39, 0.69), 0.064, COLOR.charcoal);
-                const elbow = at(x * 2, 0.29, 0.13);
-                limb(at(x * 1.65, 0.55, lean), elbow, 0.062, shirt);
-                limb(elbow, at(x, 0.18, 0.37), 0.045, skin);
-              }
-            }
-          }
-        }
-      }
-      const people = new THREE.Mesh(
-        util.mergeParts(parts),
-        new THREE.MeshStandardMaterial({ vertexColors: true }),
-      );
-      people.name = "richmond-lawn-visitors";
-      people.castShadow = people.receiveShadow = true;
-      kit.group.add(people);
-    }
-
-    /** Recess the stairs through each terrace so the railings stop at their landings. */
-    function promenade(frame, from, to, stairs, tiers) {
-      const top = tiers ? 14 : 10;
-      addMass(frame, [from, to, top, 25], [-0.2, 2], surfaces.brick, 0x837864, COLOR.paving);
-      let left = from;
-      for (const right of [...stairs, to]) {
-        for (let tier = 0; tier < tiers; tier++) {
-          const front = 5 + tier * 3;
-          const height = (2 * (tier + 1)) / tiers;
-          addMass(
-            frame,
-            [left, right, front, front + 3],
-            [-0.1, height],
-            surfaces.brick,
-            0x80735f,
-            0x799549,
-          );
-          addMass(
-            frame,
-            [left, right, front + 1.92, front + 3],
-            [height, height + 0.025],
-            surfaces.plain,
-            COLOR.paving,
-          );
-          if (right - left > 10 && tier === 0) {
-            const x = left + 2;
-            for (const u of [x, x + 1.55])
-              addMass(
-                frame,
-                [u, u + 0.1, front + 1, front + 1.48],
-                [height, height + 0.46],
-                surfaces.plain,
-                COLOR.black,
-              );
-            addMass(
-              frame,
-              [x - 0.18, x + 1.82, front + 1, front + 1.5],
-              [height + 0.45, height + 0.54],
-              surfaces.timber,
-              COLOR.timber,
-            );
-            addMass(
-              frame,
-              [x - 0.18, x + 1.82, front + 1.44, front + 1.52],
-              [height + 0.54, height + 0.95],
-              surfaces.timber,
-              COLOR.timber,
-            );
-          }
-        }
-        // The boat arches, the beer garden and the pub's forecourt take the place of the railing.
-        const runs = frame === pier && left < -95 && right > -78 ? [[-78, right]] : [[left, right]];
-        for (const [start, end] of runs)
-          kit.addRailing(
-            frame,
-            [
-              [start, top],
-              [end, top],
-            ],
-            2,
-            COLOR.black,
-          );
-        if (right === to) break;
-        for (let step = 0; step < 12; step++) {
-          const offset = tiers ? 3 * Math.floor(step / 4) + 0.48 * (step % 4) : (step * 5) / 12;
-          const depth = tiers ? (step % 4 === 3 ? 1.56 : 0.48) : 5 / 12;
-          addMass(
-            frame,
-            [right, right + 4, 5 + offset, 5 + offset + depth],
-            [-0.1, (step + 1) / 6],
-            surfaces.plain,
-            COLOR.paving,
-          );
-        }
-        left = right + 4;
-      }
-    }
-    promenade(bridge, 0, 94, [10, 44, 73, 89], 3);
-    yield;
-    lawnVisitors();
-    yield;
-    promenade(pier, -119, 0, [-75, -33], 0);
+    WeirPool.richmondTerraces.build(kit, bridge);
     yield;
     const villas = kit.createFrame([679, -3128], [-1, -0.55]);
     for (const [i, from] of [0, 16, 36, 51, 73, 95, 112, 130].entries()) {
@@ -1021,10 +841,8 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       ["willow", 753, -3138, 13, 17],
       ["oak", 736, -3146, 20, 18],
       ["willow", 717, -3161, 14, 15],
-      ["oak", 841, -3196, 16, 15],
-      ["ash", 854, -3184, 17, 17],
       ["oak", 865, -3173, 15, 15],
-      ["ash", 785, -3221, 9, 8],
+      ["ash", 874, -3164, 16, 14],
       ["oak", 797, -3262, 19, 16],
       ["cedar", 760, -3285, 22, 17],
       ["willow", 438, -3281, 12, 13],
@@ -1185,12 +1003,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
   function lamps(line, positions, out) {
     return positions.flatMap((along) => {
       const { x, z } = WeirPool.moorings.besideLine(line, along, out, 0.2);
-      const at = (height) => [x, ground + height, z];
-      return [
-        { geometry: util.rodBetween(at(0), at(4), 0.1), color: 0x24292b },
-        { geometry: util.rodBetween(at(4), at(4.7), 0.22, 4, 0.38), color: 0xffedc4 },
-        { geometry: util.rodBetween(at(4.7), at(5), 0.48, 4, 0.04), color: 0x24292b },
-      ];
+      return WeirPool.richmondTerraces.lampAt(x, z);
     });
   }
 
@@ -1205,7 +1018,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       (i > reach.map.cuts.find((cut) => cut.direction === "downstream").edge &&
         !cholmondeley.isPlantedBank(x) &&
         !isTowpathBank(x)),
-    isWallBuiltAt: () => false,
+    isWallBuiltAt: slip.isAtHead,
     isIslandWalledAt: () => false,
     isIslandWallBuiltAt: () => false,
     fitIsland: (outline) => outline,
@@ -1257,9 +1070,12 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       ),
       line(walk, "#b8ada0", 12, "butt"),
     ],
+    describePaving: lane.describePaving,
     describeBuildings,
     listPlants: () => [],
     listOvergrowth: () => [
+      ...slip.listPlants(),
+      ...lane.listPlants(),
       ...trees(),
       ...hedges(),
       ...cholmondeley.listPlants(),
@@ -1273,6 +1089,8 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     ],
     buildLandmarks: buildFront,
     listParts: () => [
+      ...slip.listParts(),
+      ...lane.listParts(),
       ...WeirPool.richmondBoathouses.riversideParts(),
       ...lamps(quay, [9, 29, 49, 69, 89, 109, 141, 165, 190, 215, 241], 3),
       ...lamps(cholmondeley.walk, [30, 75, 120, 165, 210], 2.4),
