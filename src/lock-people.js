@@ -1,7 +1,7 @@
-/* People about the locks: the keepers working the gate controls, visitors on the island and paddlers on the rollers' steps. */
+/* People about the locks: the keepers working the gate controls and visitors on the island. */
 
 /**
- * Create the people about the locks. They are two meshes: the keepers with their controls, and everyone else.
+ * Create the people about the locks. They are three meshes: the keepers with their controls, the visitors, and the paddlers.
  *
  * Each figure has its own space, with its origin on the ground between its feet, facing +Z with +X to its left. Each
  * control pedestal has the same, with its operator on the -Z side.
@@ -9,7 +9,7 @@
  * @returns {{group: THREE.Group, update: Function}} The people, and update({ time, dt, boat }), to be called every frame.
  */
 WeirPool.createLockPeople = () => {
-  const { world, util, lockIslandFrame, LOCK_CONTROL, LOCK_PORTAGE, lockRollerHeight } = WeirPool;
+  const { world, util, lockIslandFrame, LOCK_CONTROL } = WeirPool;
   const { createRig, addFigure, blob, shell, BODY, SHIRT } = WeirPool.figures;
   const { drift, watch, settle, shiftWeight, hangHand } = WeirPool.figures;
   const { lerp, smoothstep } = util;
@@ -19,7 +19,6 @@ WeirPool.createLockPeople = () => {
   const X_AXIS = new THREE.Vector3(1, 0, 0);
   const Z_AXIS = new THREE.Vector3(0, 0, 1);
   const LEFT = 0;
-  const RIGHT = 1;
   const SIDES = [1, -1];
   const HEAD_RISE = BODY.waist + BODY.neckRise + BODY.neck;
   const HIP_HEIGHT = 0.935;
@@ -81,10 +80,6 @@ WeirPool.createLockPeople = () => {
     { skin: 0xe6b497, hair: 0xc9c6bf },
     { skin: 0x6b4430, hair: 0x17110f },
     { skin: 0xe2ac8d, hair: 0xa9632f, hasPonytail: true },
-  ];
-  const PADDLERS = [
-    { top: 0x2a2d31, vest: 0xe2502c, skin: 0xd49a78, hair: 0x6b4a2c },
-    { top: 0x2a2d31, vest: 0x2a7a8c, skin: 0xb98060, hair: 0x201914, hasPonytail: true },
   ];
 
   const boatPosition = new THREE.Vector3();
@@ -539,56 +534,6 @@ WeirPool.createLockPeople = () => {
     });
   }
 
-  /** A paddler stepping up beside the rollers with a kayak on their left shoulder. */
-  function addPaddler(crowd, look, i) {
-    const { origin, direction } = world.ROLLERS;
-    const along = LOCK_PORTAGE.along[i];
-    const [dx, dz] = direction;
-    const base = lockRollerHeight(along) + 0.05;
-    const person = addPerson(crowd, {
-      at: [
-        origin[0] + dx * along - dz * LOCK_PORTAGE.across,
-        base,
-        origin[1] + dz * along + dx * LOCK_PORTAGE.across,
-      ],
-      facing: direction,
-      look: {
-        ...look,
-        sleeve: 0.6,
-        bottoms: 0x1d2024,
-        leg: 2,
-        socks: null,
-        hasOpenHands: true,
-      },
-    });
-    addHair(crowd, person, look.hair);
-    settle(person, { y: HIP_HEIGHT - 0.03, pitch: 0.05 });
-    const stepUnder = (ahead) => lockRollerHeight(along + ahead) + 0.09 - base;
-    const stride = i ? -1 : 1;
-    plantFeet(
-      person,
-      SIDES.map((side) => {
-        const ahead = side * stride * 0.17;
-        return [side * 0.1, ahead, stepUnder(ahead)];
-      }),
-    );
-    const [left, right] = person.pose.hands;
-    left.grip.set(0.52, 1.39, 0.13);
-    left.wrist = new THREE.Vector3(-0.1, -1, -0.15).normalize();
-    left.bar.set(0, -0.15, 1).normalize();
-    left.elbow.set(0.4, -1, -0.2);
-    person.pose.sway = -0.04;
-    crowd.animations.push((time) => {
-      person.pose.curve = 0.008 * Math.sin(time * 1.8 + i * 2);
-      person.pose.turn = 0.15 * drift(time, 13, i) - 0.1;
-      person.pose.tilt = -0.12;
-      person.solveTorso();
-      hangHand(right, RIGHT);
-      ARM_POSES.hang(right, RIGHT, person.shoulders[RIGHT]);
-      person.solve();
-    });
-  }
-
   /* ---------- Assembly ---------- */
 
   const group = new THREE.Group();
@@ -596,7 +541,8 @@ WeirPool.createLockPeople = () => {
   for (const keeper of KEEPERS) addKeeper(keepers, keeper);
   const others = createCrowd(lockIslandFrame.toWorld(95, 10));
   VISITORS.forEach((visitor, i) => addVisitor(others, visitor, i));
-  PADDLERS.forEach((look, i) => addPaddler(others, look, i));
+  const paddlers = WeirPool.createLockPaddlers();
+  group.add(paddlers.mesh);
 
   const crowds = [
     [keepers, 50],
@@ -621,6 +567,7 @@ WeirPool.createLockPeople = () => {
       for (const animate of crowd.animations) animate(time, dt);
       crowd.rig.commit();
     }
+    paddlers.update({ time, dt, boat });
   }
 
   return { group, update };

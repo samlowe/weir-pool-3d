@@ -186,7 +186,7 @@ WeirPool.footbridgeGreeting = (() => {
    * @param {object} options
    * @param {object} options.manner notice, the range of distances in metres at which they may start; waves, the names of the ways
    *   they wave, with the one for a distant boat first; bout and gap, ranges of seconds for a wave and the pause after it; and
-   *   optionally arm (0 left, 1 right, otherwise either), bothArms (the chance of using both), turnLimit (how far round they will
+   *   optionally arm (0 left, 1 right, otherwise either), freeArm (tells which hand is free just now, or null if neither is), bothArms (the chance of using both), turnLimit (how far round they will
    *   step, in radians) and bounce (how far they dip as they wave, in metres), lean (how far they lean over the parapet, in radians), tuck (how much further forward their
    *   elbows stay than usual, in radians), sight (how far round they can see the boat, in radians) and
    *   isWalking.
@@ -203,6 +203,7 @@ WeirPool.footbridgeGreeting = (() => {
     const settledPitch = pose.pitch;
     const {
       arm: onlyArm,
+      freeArm = () => onlyArm,
       bothArms = 0,
       turnLimit = Infinity,
       bounce = 0,
@@ -295,7 +296,7 @@ WeirPool.footbridgeGreeting = (() => {
     function chooseArms() {
       const isBoth = random() < bothArms;
       const nearer = state.off > 0 ? 0 : 1;
-      const chosen = onlyArm ?? (random() < 0.8 ? nearer : 1 - nearer);
+      const chosen = freeArm() ?? (random() < 0.8 ? nearer : 1 - nearer);
       for (let i = 0; i < 2; i++) isUsed[i] = isBoth || i === chosen;
     }
 
@@ -317,8 +318,9 @@ WeirPool.footbridgeGreeting = (() => {
     const facingOut = () =>
       Math.abs(person.x) > 0.6 ? Math.sin(person.facing + state.turn) * Math.sign(person.x) : 0;
 
-    /** Tell whether the walker is about to pass close in front, where a raised arm would be in his way. */
+    /** Tell whether their hands are full, or the walker is about to pass close in front, where a raised arm would be in his way. */
     function isGivingWay() {
+      if (freeArm() === null) return true;
       if (manner.isWalking || facingOut() > 0.5) return false;
       const { z, way } = walker;
       const beyond = way === 0 ? Math.abs(person.z - z) : (person.z - z) * way;

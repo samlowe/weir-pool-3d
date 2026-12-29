@@ -143,7 +143,8 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/lock-chambers.js`: the inside of the launch and barge locks: walls, coping, ladders and chains
 - `src/lock-entrance.js`: the river entrance to the barge lock: its walls and timber posts, the island's nose, and the quay and walkway on the Ham bank
 - `src/lock-contact.js`: room for the lifeboat inside those two locks, and bumps against their walls, gates and the posts outside the barge lock
-- `src/lock-people.js`: the lock-keepers at the gate controls, visitors on the lock island and paddlers on the steps
+- `src/lock-people.js`: the lock-keepers at the gate controls and visitors on the lock island
+- `src/lock-paddlers.js`: the two paddlers carrying a kayak to and fro over the rollers
 - `src/yarmouth-belle.js`, `src/rowing-boats.js`, `src/paddleboarders.js`: models of the other craft and the people in them
 - `src/hammertons-ferry.js`: Hammerton's Ferry, with its ferryman and passengers
 - `src/kayaks.js`: sit-on-top kayaks and their paddlers

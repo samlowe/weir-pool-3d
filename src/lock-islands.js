@@ -156,8 +156,11 @@ WeirPool.lockControlPosts = () => {
 };
 WeirPool.LOCK_CONTROL = LOCK_CONTROL;
 
-/** Where two paddlers carry a kayak up the rollers' steps: their places along the slope, and across it. */
-WeirPool.LOCK_PORTAGE = { along: [-1.3, 1.1], across: 1.05 };
+/** Where paddlers carry a kayak beside the rollers: how far across the slope, and the steps along it in metres. */
+WeirPool.LOCK_PORTAGE = {
+  across: 1.05,
+  steps: { from: -4.9, to: 5.8, every: 0.75, height: 0.085 },
+};
 
 /** Find the height of the rollers' slope at a distance along them. */
 WeirPool.lockRollerHeight = (along) => {
@@ -1082,7 +1085,7 @@ WeirPool.createLockIslands = () => {
     const { origin, direction, width, profile, wallWidth } = ROLLERS;
     const slope = createFrame(origin, direction, 0);
     const tracks = [3.3, 5.8, 8.3];
-    const { across: walkway } = WeirPool.LOCK_PORTAGE;
+    const { across: walkway, steps } = WeirPool.LOCK_PORTAGE;
     for (let i = 1; i < profile.length; i++) {
       const [[a0, y0], [a1, y1]] = [profile[i - 1], profile[i]];
       const corners = [
@@ -1124,11 +1127,11 @@ WeirPool.createLockIslands = () => {
       for (const track of tracks)
         addRod(slope, [along, y, track - 0.8], [along, y, track + 0.8], 0.085, COLOR.roller, 7);
     }
-    for (let along = -4.9; along < 5.8; along += 0.75)
+    for (let along = steps.from; along < steps.to; along += steps.every)
       addBox(
         slope,
         [0.14, 0.09, 1.8],
-        [along, rollerHeight(along) + 0.04, walkway],
+        [along, rollerHeight(along) + steps.height - 0.045, walkway],
         COLOR.concrete,
       );
 
@@ -1182,7 +1185,6 @@ WeirPool.createLockIslands = () => {
     const rail = (across) =>
       [-4.6, -0.4, 5.9, 7.9, 12.2].map((along) => [along, rollerHeight(along) + 0.05, across]);
     addRailing(slope, rail(walkway + 1), COLOR.white, { spacing: 2 });
-    addCarriedKayak(slope);
     addKayak(
       slope,
       [2.2, rollerHeight(2.2) + 0.45, tracks[1]],
@@ -1207,19 +1209,6 @@ WeirPool.createLockIslands = () => {
       );
       addTurned(frame, hull.translate(0, y, 0).rotateZ(pitch), at, shade);
     }
-  }
-
-  /** Carry a kayak on the shoulders of the two paddlers on the steps. */
-  function addCarriedKayak(slope) {
-    const { along: carried, across } = WeirPool.LOCK_PORTAGE;
-    const [low, high] = carried.map(rollerHeight);
-    addKayak(
-      slope,
-      [-0.1, (low + high) / 2 + 1.56, across - 0.36],
-      4.4,
-      0xf2b21b,
-      Math.atan2(high - low, carried[1] - carried[0]),
-    );
   }
 
   /* ---------- Materials ---------- */

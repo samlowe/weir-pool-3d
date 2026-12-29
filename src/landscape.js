@@ -122,10 +122,13 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
       [-342.7, -104.6],
     ],
   ];
-  /** Tell whether a step of a bank is part of one of them. */
+  /** Tell whether a step of a bank is part of one of them, or of the walls round the lock islands. */
   const isStoneStep = ({ kind, x0, z0, x1, z1 }) =>
     kind === "wall" &&
-    STONE_WALLS.some((wall) => util.distanceToPolyline((x0 + x1) / 2, (z0 + z1) / 2, wall) < 0.3);
+    (world.isLockIslandEdge((x0 + x1) / 2, (z0 + z1) / 2) ||
+      STONE_WALLS.some(
+        (wall) => util.distanceToPolyline((x0 + x1) / 2, (z0 + z1) / 2, wall) < 0.3,
+      ));
 
   /**
    * Trace a bank of this reach.
@@ -535,7 +538,7 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
       bankMaterials,
     ),
     ...WeirPool.stoneWall.build(banks.flatMap(({ steps }) => steps).filter(isStoneStep), {
-      name: "wharf-stone-wall",
+      name: "teddington-stone-wall",
       seed: 1859,
       tint: [0.95, 0.93, 0.86],
       ivyAt: () => 0.3,
