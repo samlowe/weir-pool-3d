@@ -1,5 +1,6 @@
 {
   "name": "weir-pool-3d",
+  "version": "0.1.0",
   "private": true,
   "description": "Development tools only: the game itself needs no install or build",
   "license": "MIT",
