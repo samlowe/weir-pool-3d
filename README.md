@@ -54,6 +54,11 @@ Add `#view=helm` to the address to start in a view (`replay`, `chase`, `helm`, `
 `slipway`, `weir`, `helicopter`, `drone`, `orbit`), `&skip=30` to start 30 seconds into the run, or `&fixed` to stop the resolution
 adapting to your machine.
 
+`fr` shows frame rate figures in a corner of the screen (`fr=off` hides them). In turn: frames a second, the average frame
+time and that of the slowest 1% of frames; `JS`, the time each frame spends in JavaScript (not on the graphics card); the
+quality tier, from `t0` (best) to `t5` (worst), and the drawing size; the draw calls and triangles (`tris`) of the main view;
+and the graphics card. Use `#fr&fixed` to compare browsers at the same quality.
+
 `sky=overcast` sets the conditions (`afternoon`, `golden-hour`, `overcast`). Anything else gives the usual sunny
 afternoon. `flow=300` sets the river flow in cumecs. Join options with `&`, as in `#sky=golden-hour&place=footbridge`.
 
@@ -151,6 +156,7 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/river-routes.js`, `src/river-traffic.js`: where the other craft go, how they give way, and how they ride the lifeboat's wash
 - `src/wildlife-models.js`, `src/wildlife.js`: the swans, ducks and seal, and how they behave
 - `src/chart.js`: the map in the corner
+- `src/frame-stats.js`: the frame rate figures shown with `fr`
 - `src/places.js`: the places in the Go to menu, and starting positions from the address
 - `src/resume.js`: carrying on from the same place when the page has to reload because the browser dropped its graphics
 - `src/dynamics.js`, `src/hulls.js`, `src/craft-contact.js`: handling, and collisions with banks and other craft

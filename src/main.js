@@ -1035,6 +1035,10 @@
   }
 
   const chart = WeirPool.createChart(element("map"));
+  const frameStats =
+    options.has("fr") && options.get("fr") !== "off"
+      ? WeirPool.createFrameStats(renderer, () => tierIndex)
+      : null;
 
   /** Run the boat physics in fixed steps. */
   function simulate(dt) {
@@ -1061,6 +1065,7 @@
 
   /** Advance and draw one frame, changing the resolution first if need be, never after drawing. */
   function frame(now) {
+    const workStart = frameStats ? performance.now() : 0;
     const elapsed = Math.max(0, now - lastFrame);
     lastFrame = now;
     if (!options.has("fixed") && !didBuildLastFrame) adaptQuality(elapsed, elapsed / 1000);
@@ -1109,6 +1114,7 @@
     refreshStatus(dt);
     refreshSpeed();
     didBuildLastFrame = !isTravelPaused && buildReachesAhead(elapsed);
+    frameStats?.update(now, workStart);
   }
 
   /** Describe the trip as it stands in the terms of the page address, with autopilot added if that is driving. */
