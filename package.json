@@ -1,0 +1,17 @@
+{
+  "name": "weir-pool-3d",
+  "private": true,
+  "description": "Development tools only: the game itself needs no install or build",
+  "license": "MIT",
+  "scripts": {
+    "check": "./lfc.sh"
+  },
+  "devDependencies": {
+    "oxfmt": "0.84.0",
+    "oxlint": "1.99.0",
+    "typescript": "7.1.2"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  }
+}

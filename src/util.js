@@ -141,17 +141,133 @@ WeirPool.util = (() => {
     return samples;
   }
 
+  /** Create a 2D drawing canvas, using OffscreenCanvas when running inside a Web Worker. */
+  function createCanvas(width, height) {
+    if (typeof document !== "undefined") {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      return canvas;
+    }
+    return new OffscreenCanvas(width, height);
+  }
+
+  /** Free a canvas or OffscreenCanvas backing store immediately. */
+  function releaseCanvas(canvas) {
+    if (canvas) canvas.width = canvas.height = 0;
+  }
+
+  /**
+   * Free a texture's backing canvas or pixel array once Three.js has uploaded it to the graphics card.
+   * Only use this on static textures that will not be redrawn or re-uploaded after first draw.
+   * @param {THREE.Texture} texture The texture whose memory can be let go after upload.
+   * @returns {THREE.Texture} The same texture.
+   */
+  function releaseAfterUpload(texture) {
+    texture.onUpdate = () => {
+      texture.onUpdate = null;
+      const { image } = texture;
+      if (!image) return;
+      const isHtmlCanvas =
+        typeof HTMLCanvasElement !== "undefined" && image instanceof HTMLCanvasElement;
+      const isOffscreen =
+        typeof OffscreenCanvas !== "undefined" && image instanceof OffscreenCanvas;
+      if (isHtmlCanvas || isOffscreen) image.width = image.height = 0;
+      else if (image.data) image.data = null;
+    };
+    return texture;
+  }
+
+  /** Keep a texture's canvas after its upload, for one that reaches built later need to copy, and return it. */
+  function keepImage(texture) {
+    texture.onUpdate = null;
+    return texture;
+  }
+
+  /**
+   * Do all that is left of some work that is written as a generator, so that it can also be done a step at a time.
+   * @param {Generator} steps The work, which yields wherever it may be broken off.
+   * @returns {*} What it returns.
+   */
+  function finishSteps(steps) {
+    let step = steps.next();
+    while (!step.done) step = steps.next();
+    return step.value;
+  }
+
+  /** Let go of an attribute's array. Suits onUpload, which calls it on the attribute. */
+  function dropArray() {
+    this.array = null;
+  }
+
+  /** Mark an indexed geometry's shape as changing while the game runs, so that releaseGeometry leaves alone all that its normals need. */
+  function keepShape({ index, attributes: { position, normal } }) {
+    for (const attribute of [index, position, normal]) attribute.setUsage(THREE.DynamicDrawUsage);
+  }
+
+  /**
+   * Free the arrays of a mesh's geometry (and all LOD geometries on a plant batch) once Three.js has uploaded them to the
+   * graphics card, except any marked as dynamic. Each bounding sphere is worked out first so nothing reads nulled arrays.
+   * @param {THREE.Object3D} mesh A mesh or points. Skinned meshes with no bounding sphere yet are left alone, as they are measured
+   *   from their positions when first drawn.
+   */
+  function releaseGeometry(mesh) {
+    if (mesh.isSkinnedMesh && !mesh.boundingSphere) return;
+    const geometries = mesh.userData.plantLod?.geometries ?? [mesh.geometry];
+    for (const geometry of geometries) {
+      if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+      for (const attribute of [...Object.values(geometry.attributes), geometry.index])
+        if (attribute?.usage === THREE.StaticDrawUsage) attribute.onUpload(dropArray);
+    }
+  }
+
+  /**
+   * Dispose all owned GPU geometries, instanced/skinned buffers, non-shared materials and non-shared textures under a root object.
+   * Shared assets tagged with userData.shared = true are left intact.
+   * @param {THREE.Object3D} root Root object or reach group to dispose.
+   */
+  function disposeObject(root) {
+    const disposedGeometries = new Set();
+    const disposedMaterials = new Set();
+    const disposedTextures = new Set();
+    root.traverse((object) => {
+      const geometries =
+        object.userData?.plantLod?.geometries ?? (object.geometry ? [object.geometry] : []);
+      for (const geometry of geometries) {
+        if (geometry && !disposedGeometries.has(geometry)) {
+          disposedGeometries.add(geometry);
+          geometry.dispose();
+        }
+      }
+      if (object.isInstancedMesh) object.dispose();
+      if (object.isSkinnedMesh) object.skeleton?.dispose();
+      const materials = [object.material, object.customDepthMaterial].flat().filter(Boolean);
+      for (const material of materials) {
+        if (disposedMaterials.has(material)) continue;
+        disposedMaterials.add(material);
+        const textures = [material.map, ...(material.userData?.textures ?? [])].filter(Boolean);
+        for (const texture of textures) {
+          if (!texture.userData?.shared && !disposedTextures.has(texture)) {
+            disposedTextures.add(texture);
+            texture.dispose();
+          }
+        }
+        if (!material.userData?.shared) material.dispose();
+      }
+    });
+  }
+
   /** Draw onto a new canvas and wrap it as a colour texture. */
   function canvasTexture(width, height, draw, { repeat = false, color = true } = {}) {
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    draw(canvas.getContext("2d"), width, height);
+    const canvas = createCanvas(width, height);
+    const contextOptions =
+      Math.max(width, height) <= 512 ? { willReadFrequently: true } : undefined;
+    draw(canvas.getContext("2d", contextOptions), width, height);
     const texture = new THREE.CanvasTexture(canvas);
     if (color) texture.colorSpace = THREE.SRGBColorSpace;
     if (repeat) texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     texture.anisotropy = 8;
-    return texture;
+    return releaseAfterUpload(texture);
   }
 
   /** Copy an attribute's values into a longer array from a vertex onwards, repeating them as an index asks. */
@@ -219,11 +335,50 @@ WeirPool.util = (() => {
     return new THREE.BoxGeometry(width, height, depth).rotateY(angle).translate(x, y, z);
   }
 
-  /** Create a cylinder geometry running between two points. */
-  function rodBetween(start, end, radius, sides = 6, endRadius = radius) {
+  /**
+   * Describe a line between two map points as axes to build along.
+   * @returns {{length: number, dirX: number, dirZ: number, angle: number, at: function(number, number, number): number[]}} Its length and
+   *   unit direction, the rotation about Y that turns +Z to face along it, and at(), which turns metres across, up and along it into
+   *   a world position.
+   */
+  function frameBetween([ax, az], [bx, bz]) {
+    const length = Math.hypot(bx - ax, bz - az);
+    const dx = (bx - ax) / length;
+    const dz = (bz - az) / length;
+    return {
+      length,
+      dirX: dx,
+      dirZ: dz,
+      angle: Math.atan2(dx, dz),
+      at: (across, y, along) => [ax + dx * along - dz * across, y, az + dz * along + dx * across],
+    };
+  }
+
+  /** Create a box centred on a position in the axes of a line from frameBetween. */
+  const framedBox = (frame, width, height, depth, across, y, along) =>
+    boxAt(width, height, depth, ...frame.at(across, y, along), frame.angle);
+
+  /**
+   * Create a cylinder geometry running between two points.
+   * @param {number[]} start Start point as [x, y, z].
+   * @param {number[]} end End point as [x, y, z].
+   * @param {number} radius Radius at start in metres.
+   * @param {number} [sides] Radial segments; defaults to 6.
+   * @param {number} [endRadius] Radius at end in metres; defaults to radius.
+   * @param {boolean} [openEnded] Whether to omit the end caps; defaults to false.
+   * @returns {THREE.CylinderGeometry} Positioned cylinder geometry.
+   */
+  function rodBetween(start, end, radius, sides = 6, endRadius = radius, openEnded = false) {
     const from = new THREE.Vector3(...start);
     const axis = new THREE.Vector3(...end).sub(from);
-    const geometry = new THREE.CylinderGeometry(endRadius, radius, axis.length(), sides);
+    const geometry = new THREE.CylinderGeometry(
+      endRadius,
+      radius,
+      axis.length(),
+      sides,
+      1,
+      openEnded,
+    );
     const turn = new THREE.Quaternion().setFromUnitVectors(
       new THREE.Vector3(0, 1, 0),
       axis.clone().normalize(),
@@ -307,10 +462,20 @@ WeirPool.util = (() => {
     closestOnPolyline,
     distanceToPolyline,
     walkPolyline,
+    finishSteps,
+    createCanvas,
+    releaseCanvas,
+    releaseAfterUpload,
+    keepImage,
+    releaseGeometry,
+    disposeObject,
+    keepShape,
     canvasTexture,
     mergeParts,
     lightBothSides,
     boxAt,
+    frameBetween,
+    framedBox,
     rodBetween,
     gangwayParts,
   };

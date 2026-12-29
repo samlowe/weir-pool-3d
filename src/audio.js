@@ -210,7 +210,10 @@ WeirPool.createAudio = () => {
     voices.engine.place(listener, stern, boat.engineTilt ? 0 : nearness);
     voices.wash.place(listener, stern, pace * pace * 0.5 * nearness);
     voices.hull.place(listener, pointOnBoat(boat, BOW), nearness);
-    voices.weir.set(0.75 / (1 + toWeir / 16), weirPan(listener));
+    voices.weir.set(
+      (0.75 * WeirPool.riverFlow.weirVigour()) / (1 + toWeir / 16),
+      weirPan(listener),
+    );
     sounds.engine.update(boat, nearness);
     sounds.hull.update();
     updateTractor(listener, launch);

@@ -1,6 +1,6 @@
 /* Blackbirds singing from the trees along the river, played from short recorded phrases. */
 WeirPool.createBirdsong = (context, voices) => {
-  const { world, util } = WeirPool;
+  const { world, util, reaches } = WeirPool;
 
   const RECORDINGS = "src/birdsong-recordings.js";
   const EARSHOT = 110;
@@ -8,17 +8,22 @@ WeirPool.createBirdsong = (context, voices) => {
   const LEVEL = 0.7;
   const PERCH = { spacing: 16, furthestInland: 45, height: 7 };
 
-  const perches = findPerches();
+  const perchesByReach = new Map();
   const singers = voices.map((voice) => ({ voice, perch: null, until: 0 }));
   let recording = null;
   let lastPhrase = -1;
   let nextSong = 0;
 
-  /** Find the lock island's oaks, and places in the mapped woods close to the water. */
-  function findPerches() {
-    const woods = MAP_DATA.woods.map(util.toPoints);
-    const found = WeirPool.lockIslandPlants().filter(({ species }) => species === "oak");
-    const { minX, maxX, minZ, maxZ } = world.bounds;
+  /** Find wood perches for one reach once its clearance field is ready, caching the result. */
+  function perchesFor(reach) {
+    if (perchesByReach.has(reach.id)) return perchesByReach.get(reach.id);
+    if (!world.isReachReady(reach.id)) return [];
+    const found =
+      reach.id === "weir"
+        ? WeirPool.lockIslandPlants().filter(({ species }) => species === "oak")
+        : [];
+    const { minX, maxX, minZ, maxZ } = reach.bounds;
+    const woods = reach.map?.woods ?? MAP_DATA.woods.map(util.toPoints);
     for (let x = minX; x < maxX; x += PERCH.spacing) {
       for (let z = minZ; z < maxZ; z += PERCH.spacing) {
         const inland = -world.clearance(x, z);
@@ -26,8 +31,12 @@ WeirPool.createBirdsong = (context, voices) => {
         if (woods.some((wood) => util.pointInPolygon(x, z, wood))) found.push({ x, z });
       }
     }
-    return found.map(({ x, z }) => ({ x, y: world.LEVELS.ground + PERCH.height, z }));
+    const list = found.map(({ x, z }) => ({ x, y: world.LEVELS.ground + PERCH.height, z }));
+    perchesByReach.set(reach.id, list);
+    return list;
   }
+
+  perchesFor(reaches.find("weir"));
 
   /** Fetch the recordings with a script tag, which unlike fetch also works for a page opened from disk. */
   function loadRecordings() {
@@ -77,7 +86,18 @@ WeirPool.createBirdsong = (context, voices) => {
     if (now >= nextSong) {
       nextSong = now + util.lerp(...REST_SECONDS, Math.random());
       const isInEarshot = ({ x, z }) => Math.hypot(x - listener.x, z - listener.z) < EARSHOT;
-      const nearby = perches.filter(isInEarshot);
+      const nearby = [];
+      for (const reach of reaches.all()) {
+        const { minX, maxX, minZ, maxZ } = reach.bounds;
+        if (
+          listener.x < minX - EARSHOT ||
+          listener.x > maxX + EARSHOT ||
+          listener.z < minZ - EARSHOT ||
+          listener.z > maxZ + EARSHOT
+        )
+          continue;
+        for (const perch of perchesFor(reach)) if (isInEarshot(perch)) nearby.push(perch);
+      }
       const singer = singers.find(({ until }) => until <= now);
       if (singer && nearby.length)
         sing(singer, nearby[Math.floor(Math.random() * nearby.length)], now);

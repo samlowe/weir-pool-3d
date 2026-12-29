@@ -202,12 +202,17 @@ WeirPool.figures = (() => {
   let clothMaterial = null;
 
   /** The matte vertex-coloured material shared by every rig. */
-  const getClothMaterial = () =>
-    (clothMaterial ??= new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.78,
-      envMapIntensity: 0.7,
-    }));
+  function getClothMaterial() {
+    if (!clothMaterial) {
+      clothMaterial = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.78,
+        envMapIntensity: 0.7,
+      });
+      clothMaterial.userData.shared = true;
+    }
+    return clothMaterial;
+  }
 
   /** Bone matrices written directly by a rig, in the craft's own space, instead of read from bone objects. */
   class DirectSkeleton extends THREE.Skeleton {

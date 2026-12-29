@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>World check</title>
+    <style>
+      body {
+        max-width: 60rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+      }
+      li {
+        margin: 0.3rem 0;
+        overflow-wrap: anywhere;
+      }
+      .pass::marker {
+        content: "Pass  ";
+        color: #17703a;
+      }
+      .fail::marker {
+        content: "FAIL  ";
+        color: #b3261e;
+      }
+      #results {
+        padding-left: 4rem;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>World check</h1>
+    <p>
+      Builds the river without drawing it, and compares it with a baseline saved earlier: clearance,
+      current, plants, structures, moored boats, routes, places and painted ground. Use it to show
+      that a change to the code has left the world as it was.
+    </p>
+    <p>
+      <strong>Serve the project over http</strong>, for example with
+      <code>python3 -m http.server</code> in its folder, then open
+      <code>/tools/world-check.html</code>. It does not work when opened as a file.
+    </p>
+    <p>
+      <strong>A baseline is only good for the browser and machine that saved it</strong>, because
+      browsers differ in how they draw shapes on a canvas, and the clearance comes from one. Save
+      one before changing anything, and do not commit it.
+    </p>
+    <p>
+      <button id="save" disabled>Save baseline</button>
+      <label>Compare with: <input id="baseline" type="file" accept=".json" disabled /></label>
+    </p>
+    <p id="status" role="status">Loading the river&hellip;</p>
+    <ul id="results"></ul>
+    <script src="world-check.js"></script>
+  </body>
+</html>
