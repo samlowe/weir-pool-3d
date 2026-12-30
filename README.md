@@ -104,6 +104,7 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/conditions.js`: the settings for each choice in the Conditions menu
 - `src/lifeboat.js`, `src/people.js`: the boat, and the figures used for its crew and the tractor driver
 - `src/structures.js`, `src/landscape.js`: weir, bridges, pontoons, buildings, banks and trees
+- `src/weir-sluices.js`: the Middlesex end of the weir: the white sluice bridge, the low stepped weir and the boom upstream
 - `src/obelisk.js`: the Teddington Obelisk and its railings on the Ham bank
 - `src/jointed-figures.js`, `src/footbridge-people.js`: light, posable figures, and the people on the footbridge
 - `src/slipway.js`: the lifeboat slipway, launch tractor, trailer and driver
@@ -114,6 +115,7 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/wharf-flats.js`: the terraced flats and paved quays around the Wharf and the lifeboat slipway
 - `src/riverside-flats.js`: the flats upstream of the Anglers, with their garden and river wall
 - `src/manor-road-flats.js`: Duncombe, Bowater and Feversham Houses, with their lawn and river edge
+- `src/lensbury.js`: the Lensbury behind the Middlesex end of the weir: its low club building, main house and trees
 - `src/twickenham-road.js`: the buildings and river edge downstream of the lifeboat slipway
 - `src/boat-test-reach.js`: the pair of pontoons used for boat handling tests, and the moorings, boathouse and flats around them
 - `src/mallard-place.js`: the terraces, flats, lawns, river wall and pontoon at Mallard Place

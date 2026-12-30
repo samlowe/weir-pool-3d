@@ -245,6 +245,7 @@
     WeirPool.createWharfFlats,
     WeirPool.createRiversideFlats,
     WeirPool.createManorRoadFlats,
+    WeirPool.lensbury.create,
     WeirPool.createTwickenhamRoad,
     WeirPool.createBoatTestReach,
     WeirPool.createMallardPlace,

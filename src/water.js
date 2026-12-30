@@ -1037,6 +1037,8 @@ WeirPool.createWater = (renderer, sky) => {
 
   /** Build the white cascade that pours over the weir: a solid sheet with a ragged veil thrown in front. */
   function createCascade() {
+    /** How far each metre of a profile reaches out where the weir runs hardest. */
+    const FULL_REACH = 1.22;
     const SHEET = [
       [-0.9, 2.04, 0],
       [-0.35, 2.03, 0.05],
@@ -1051,6 +1053,17 @@ WeirPool.createWater = (renderer, sky) => {
       [2.5, 0.3, 1.35],
       [3.2, 0.2, 1.55],
       [4.0, 0.12, 1.78],
+      [4.9, 0.03, 2],
+    ];
+    /** Down the steps at the weir's low end, whose edges are widened below by how hard the weir runs. */
+    const STEPPED = [
+      [-0.9, 2.04, 0],
+      [0.05, 2, 0.12],
+      ...world.WEIR_STEPS.flatMap(({ edge, top }) => [
+        [(edge - 0.98) / FULL_REACH, top, 0.5],
+        [edge / FULL_REACH, top - 0.03, 0.06],
+      ]),
+      [3.75, 0.12, 1.2],
       [4.9, 0.03, 2],
     ];
     const VEIL = [
@@ -1121,7 +1134,11 @@ WeirPool.createWater = (renderer, sky) => {
       [VEIL, 1],
     ]) {
       let along = 0;
-      for (let i = 1; i < world.weir.length; i++) along += sweep(profile, veil, i, along);
+      for (let i = 1; i < world.weir.length; i++) {
+        const isStepped = i >= world.weir.length - 2;
+        if (isStepped && veil) continue;
+        along += sweep(isStepped ? STEPPED : profile, veil, i, along);
+      }
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));

@@ -99,7 +99,16 @@ WeirPool.world = (() => {
   const ferryForeshore = [...FERRY_SLIP.shore, ...FERRY_INLAND_LINE.slice(1, -1).reverse()];
 
   const tidalWater = reachLaunchGate(followFerryKerb(toPoints(MAP_DATA.tidalWater)));
-  const upperWater = toPoints(MAP_DATA.upperWater);
+  /** The river above the weir as mapped, with a strip of bank behind the weir's low end that is really open water. */
+  const mappedUpperWater = toPoints(MAP_DATA.upperWater);
+  const upperWater = openToWeir(mappedUpperWater);
+  /** The steps that the weir's low end falls down: metres out to the edge of each, and its height. */
+  const WEIR_STEPS = [
+    { edge: 1.1, top: 1.6 },
+    { edge: 2.2, top: 1.15 },
+    { edge: 3.3, top: 0.7 },
+    { edge: 4.3, top: 0.28 },
+  ];
   const lockGates = MAP_DATA.lockGates.map(toPoints);
   const isSamePlace = ([ax, az], [bx, bz]) => Math.hypot(ax - bx, az - bz) < 0.1;
 
@@ -969,6 +978,16 @@ WeirPool.world = (() => {
     );
   }
 
+  /** Bring the upper river's outline up to the low end of the weir, in place of the strip of bank that is mapped behind it. */
+  function openToWeir(outline) {
+    const [start, bend, end] = toPoints(MAP_DATA.weir).slice(-3);
+    const from = outline.findIndex(([x, z]) => Math.hypot(x - 116.2, z - 103.8) < 0.1);
+    const to = outline.findIndex(
+      (point) => Math.hypot(point[0] - start[0], point[1] - start[1]) < 0.1,
+    );
+    return [...outline.slice(0, from + 1), end, bend, ...outline.slice(to)];
+  }
+
   /** Draw every body of water in white, for cutting holes in the ground. */
   function createWaterMask() {
     const scale = 2;
@@ -1588,6 +1607,8 @@ WeirPool.world = (() => {
     isMallardWall,
     isGardenWall,
     upperWater,
+    mappedUpperWater,
+    WEIR_STEPS,
     locks,
     lockPools,
     tidalChambers,

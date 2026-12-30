@@ -242,7 +242,8 @@ WeirPool.createOrdinaryBuildings = (() => {
    * @param {object[]} buildings From the map data: each with flat points, levels if known, builtLevels to build it to another height
    *   without changing the looks that chance gives the rest, hasBalconies if it is false for a large one by the river, isOld if a large
    *   one has the walls and windows of a house, isRendered if whether it has pale walls is known, and roofTint, the red, green and blue
-   *   that its roof tiles are multiplied by. Those marked as a landmark or a station are left out, as they are built one by one.
+   *   that its roof tiles are multiplied by, and isBuiltElsewhere to leave it out without changing the looks of the rest. Those marked as
+   *   a landmark or a station are also left out, as they are built one by one.
    * @param {() => number} chance Random numbers from 0 to 1, for their looks.
    * @param {object} [materials] What an earlier call returned, to share its textures instead of painting more.
    * @returns {{group: THREE.Group, materials: object}} The buildings, and what they are made of.
@@ -250,11 +251,16 @@ WeirPool.createOrdinaryBuildings = (() => {
   return (buildings, chance, materials) => {
     const wallMaterials = materials?.walls ?? createWallMaterials(chance);
     const emptyMesh = () => ({ positions: [], normals: [], uvs: [], colors: [] });
-    const facades = FACADES.map(emptyMesh);
-    const pitched = emptyMesh();
-    const details = [];
+    const emptyParts = () => ({
+      facades: FACADES.map(emptyMesh),
+      pitched: emptyMesh(),
+      details: [],
+    });
+    const shown = emptyParts();
+    const leftOut = emptyParts();
     for (const building of buildings) {
       if (building.landmark || building.station) continue;
+      const { facades, pitched, details } = building.isBuiltElsewhere ? leftOut : shown;
       let points = toPoints(building.points);
       const signedArea =
         points.reduce(
@@ -355,6 +361,7 @@ WeirPool.createOrdinaryBuildings = (() => {
         });
       }
     }
+    const { facades, pitched, details } = shown;
     const roofMaterial = materials?.roof ?? createRoofMaterial(chance);
     const detailMaterial =
       materials?.detail ??
