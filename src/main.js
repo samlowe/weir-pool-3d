@@ -235,10 +235,9 @@
     addScenery: addReach,
     removeReach,
   });
-  const ferryRoad = WeirPool.createFerryRoad();
   const fixedScenery = [structures.group];
   for (const createScenery of [
-    () => ferryRoad,
+    WeirPool.createFerryRoad,
     WeirPool.createQuayWest,
     WeirPool.createFerrySlipway,
     WeirPool.createFootbridgeBeach,
@@ -263,6 +262,7 @@
     addToScene([scenery]);
     fixedScenery.push(scenery);
   }
+  const flagged = fixedScenery.filter(({ userData }) => userData.animateFlags);
   const weirPoolPeople = WeirPool.createWeirPoolPeople(fixedScenery);
   unreflected.push(weirPoolPeople.group);
   addToScene([weirPoolPeople.group], { isReflected: false });
@@ -1085,7 +1085,7 @@
     lifeboat.root.position.set(boat.x, boat.y, boat.z);
     lifeboat.root.rotation.set(boat.pitch, boat.heading, boat.roll);
     lifeboat.animate(boat, time, dt);
-    if (ferryRoad.visible) ferryRoad.userData.animateFlags(time);
+    for (const { visible, userData } of flagged) if (visible) userData.animateFlags(time);
     slipway.update(time, dt, boat, launch);
     footbridgePeople.update({ time, dt, boat });
     WeirPool.richmondBridgePeople?.update({ time, dt, boat });

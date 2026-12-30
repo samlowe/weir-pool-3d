@@ -1415,22 +1415,33 @@ WeirPool.createWharfFlats = () => {
     }
   }
 
-  /** Fly the institution's flag from a pole beside the slipway. */
+  /** Raise the institution's flag on a pole beside the slipway. */
   function addFlag([x, y, z]) {
     props.push({
       geometry: new THREE.CylinderGeometry(0.05, 0.09, 10, 7).translate(x, y + 5, z),
       color: 0xf4f4f4,
     });
-    const pole = {
-      at: (along, height, out) => [
-        x - along * 0.8 + out * 0.6,
-        GROUND + height,
-        z - along * 0.6 - out * 0.8,
-      ],
-    };
-    const reverse = { at: (along, height, out) => pole.at(-along, height, -out) };
-    addOpening(pole, "flag", 1.35, 8.2, 2.6, 1.6, 0);
-    addOpening(reverse, "flag", -1.35, 8.2, 2.6, 1.6, 0);
+    const size = { width: 2.6, height: 1.6 };
+    const flag = WeirPool.flags.createFlag({ x: 1.35, y: 9, z: 0, ...size, phase: 0.9 });
+    const { uv } = flag.geometry.attributes;
+    const [left, top, across, down] = ATLAS.flag;
+    for (let i = 0; i < uv.count; i++)
+      uv.setXY(
+        i,
+        (left + uv.getX(i) * across) / ATLAS_SIZE,
+        1 - (top + (1 - uv.getY(i)) * down) / ATLAS_SIZE,
+      );
+    const material = new THREE.MeshStandardMaterial({
+      map: openingsTexture,
+      vertexColors: true,
+      side: THREE.DoubleSide,
+      roughness: 0.8,
+    });
+    const mesh = WeirPool.flags.createMesh(flag, material, "lifeboat-station-flag");
+    mesh.position.set(x, GROUND, z);
+    mesh.rotation.y = Math.atan2(0.6, -0.8);
+    group.add(mesh);
+    group.userData.animateFlags = (time) => WeirPool.flags.fly(flag, time);
   }
 
   /** Find a world position from metres down the slipway and metres to its left as seen from the river. */
@@ -1477,22 +1488,19 @@ WeirPool.createWharfFlats = () => {
       addCar(flats.at(33.5, 0, 8 + i * 2.8), alongRow, paint),
     );
     addCar(besideSlip(-22, -2.8), alongRow + 0.3, 0xf1f1ee, true);
-    addNotice(besideSlip(28.3, -8.4));
-    addNotice([-406.6, GROUND, -163.9]);
   }
 
-  /** Fix a small white notice to the river wall, facing across the river. */
-  function addNotice([x, y, z]) {
-    const [dx, dz] = [-0.723, -0.691];
-    const wall = {
-      at: (along, height, out) => [
-        x + dx * along - dz * out,
-        y + height,
-        z + dz * along + dx * out,
-      ],
-    };
-    const forward = 1.5;
-    addOpening(wall, "notice", 0, -0.75, 0.6, 0.75, forward);
+  /**
+   * Fix a small white notice on a backing board to the river wall, just under its cap.
+   * @param {{at: Function}} wall Whose at() turns distances along, up from the ground and out into a world position.
+   * @param {number} along The middle of the notice.
+   * @param {number} face How far out the piling stands there.
+   */
+  function addNotice(wall, along, face) {
+    const [bottom, height, half] = [-0.97, 0.75, 0.3];
+    const board = [face - 0.02, face + 0.03];
+    addBar(wall, [along - half, along + half], [bottom, bottom + height], board, COLOR.white);
+    addOpening(wall, "notice", along, bottom, 2 * half, height, face + 0.04);
   }
 
   /** Face the wall to the right of the slipway with deep, pale sheet piling under a concrete cap. */
@@ -1547,6 +1555,15 @@ WeirPool.createWharfFlats = () => {
             shades[step - 1],
           );
         }
+      }
+      if (i === 1) {
+        const wall = {
+          at: (along, y, out) => {
+            const [x, z] = at(along, out);
+            return [x, GROUND + y, z];
+          },
+        };
+        for (const sheet of [4, 18]) addNotice(wall, (sheet + 0.7) * pitch, 0.42);
       }
       const [x, z] = at(length / 2, 0.08);
       addBox(length + 0.3, 0.42, 0.92, [x, GROUND + 0.02, z], COLOR.concrete, Math.atan2(-dz, dx));
@@ -1809,7 +1826,7 @@ WeirPool.createWharfFlats = () => {
     const kinds = {
       walls: { map: createBrickTexture(), roughness: 0.92, ...settingsFor("brick") },
       plain: { roughness: 0.92, ...settingsFor("plain") },
-      openings: { map: createOpeningsTexture(), roughness: 0.35 },
+      openings: { map: openingsTexture, roughness: 0.35 },
       rails: {
         map: createRailTexture(),
         roughness: 0.6,
@@ -1853,6 +1870,7 @@ WeirPool.createWharfFlats = () => {
     add("plants", mergeParts(plantParts()), { map: createLeafTexture(), roughness: 1 }, true);
   }
 
+  const openingsTexture = createOpeningsTexture();
   BLOCKS.forEach(addBlock);
   addLeftQuay();
   addRightQuay();

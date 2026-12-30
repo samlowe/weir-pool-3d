@@ -218,22 +218,12 @@ WeirPool.createFerryRoad = () => {
       /** Mount part of the sign atlas on a rectangle facing the viewer. */
       sign: (name, x, y, z, width, height, phase = null) => {
         const [left, top, w, h] = SIGN_REGIONS[name];
-        const geometry = new THREE.PlaneGeometry(
-          width,
-          height,
-          phase === null ? 1 : 16,
-          phase === null ? 1 : 4,
-        ).translate(x, y, z);
+        const flag =
+          phase === null ? null : WeirPool.flags.createFlag({ x, y, z, width, height, phase });
+        const geometry =
+          flag?.geometry ?? new THREE.PlaneGeometry(width, height).translate(x, y, z);
         const { uv } = geometry.attributes;
-        if (phase !== null)
-          flags.push({
-            geometry,
-            matrix,
-            phase,
-            name,
-            width,
-            origin: [x - width / 2, y + height / 2, z],
-          });
+        if (flag) flags.push({ ...flag, matrix, name });
         for (let i = 0; i < uv.count; i++) {
           uv.setXY(
             i,
@@ -241,7 +231,7 @@ WeirPool.createFerryRoad = () => {
             1 - (top + (1 - uv.getY(i)) * h) / ATLAS_HEIGHT,
           );
         }
-        if (phase === null) add("signs", 0xffffff, geometry);
+        if (!flag) add("signs", 0xffffff, geometry);
       },
       child: (x, y, z, angle = 0) =>
         createFrame(
@@ -2641,58 +2631,12 @@ WeirPool.createFerryRoad = () => {
   const group = new THREE.Group();
   group.userData.patrons = patrons;
   const materials = createMaterials();
-  for (const { geometry, matrix, name } of flags) {
-    geometry.setAttribute(
-      "color",
-      new THREE.BufferAttribute(
-        new Float32Array(geometry.attributes.position.count * 3).fill(1),
-        3,
-      ),
-    );
-    WeirPool.util.keepShape(geometry);
-    const mesh = new THREE.Mesh(geometry, materials.signs);
-    mesh.name = `teddington-${name}-flag`;
-    const hoist = new THREE.Vector3().fromBufferAttribute(geometry.attributes.position, 0);
-    hoist.y -= geometry.parameters.height / 2;
-    geometry.boundingSphere = new THREE.Sphere(
-      hoist,
-      geometry.parameters.width + geometry.parameters.height / 2,
-    );
+  for (const { matrix, name, ...flag } of flags) {
+    const mesh = WeirPool.flags.createMesh(flag, materials.signs, `teddington-${name}-flag`);
     mesh.applyMatrix4(matrix);
     group.add(mesh);
   }
-  /** Send ripples from the fixed hoists to the free edges in a shared, varying breeze. */
-  group.userData.animateFlags = (time) => {
-    for (const { geometry, phase, width, origin } of flags) {
-      const { position } = geometry.attributes;
-      const { widthSegments: cols, heightSegments: rows, height } = geometry.parameters;
-      const step = width / cols;
-      const t = time - 0.24 * phase;
-      const gust = 0.5 + 0.32 * Math.sin(1.13 * t) + 0.18 * Math.sin(2.07 * t + 0.6);
-      // Walk each horizontal seam at constant stitch length: lifting the cloth also extends its reach.
-      for (let row = 0; row <= rows; row++) {
-        const v = row / rows;
-        let [x, y, z] = origin;
-        y -= v * height;
-        for (let col = 1; col <= cols; col++) {
-          const u = col / cols;
-          const wave = 11 * u - 6.8 * time + phase + v * 0.85;
-          const drop = (0.93 - 0.72 * gust) * (0.68 + 0.55 * u) + 0.14 * u * Math.sin(wave);
-          const turn =
-            0.18 * Math.sin(1.5 * t) +
-            (0.24 + 0.24 * u) * Math.sin(wave) +
-            0.12 * Math.sin(1.9 * wave + v);
-          const reach = step * Math.cos(drop);
-          x += reach * Math.cos(turn);
-          y -= step * Math.sin(drop);
-          z += reach * Math.sin(turn);
-          position.setXYZ(row * (cols + 1) + col, x, y, z);
-        }
-      }
-      position.needsUpdate = true;
-      geometry.computeVertexNormals();
-    }
-  };
+  group.userData.animateFlags = (time) => flags.forEach((flag) => WeirPool.flags.fly(flag, time));
   for (const [name, parts] of Object.entries(buckets)) {
     const mesh = new THREE.Mesh(mergeParts(parts), materials[name]);
     mesh.name = `ferry-road-${name}`;

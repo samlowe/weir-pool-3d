@@ -107,7 +107,7 @@ WeirPool.createTwickenhamRoad = () => {
 
   /** Hang a balcony with a solid parapet on a wall, with glazed doors behind it. */
   function addSolidBalcony(wall, [from, to], floor, reach, color, surface = surfaces.timber) {
-    addBar(wall, [from, to], [floor - 0.2, floor], [0, reach], COLOR.concrete);
+    addBar(wall, [from + 0.02, to - 0.02], [floor - 0.2, floor], [0, reach], COLOR.concrete);
     addBar(wall, [from, to], [floor - 0.28, floor + 0.95], [reach, reach + 0.14], color, surface);
     for (const [s0, s1] of [
       [from, from + 0.14],
@@ -434,7 +434,7 @@ WeirPool.createTwickenhamRoad = () => {
       const floor = level * storey;
       const isTop = level === levels - 1;
       if (isTop)
-        for (let s = 1; s < length - 1.5; s += 3.35)
+        for (let s = 6.3; s < 23; s += 3.35)
           addOpening(front, "ribbon", [s, floor + 0.65, 3.25, 1.65]);
       else
         for (const s of [7.4, 9.3, 13, 16.6, 18.4, 21])
