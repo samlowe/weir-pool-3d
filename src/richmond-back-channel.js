@@ -79,10 +79,15 @@ WeirPool.richmondBackChannel = (() => {
     return [x, z];
   };
 
+  const pileHeights = seededRandom(417);
   const piles = Array.from({ length: SLALOM.count }, (_, i) => {
     const [x, z] = mapAt(SLALOM.from + i * SLALOM.spacing, -SLALOM.out);
-    return { x, z, radius: SLALOM.radius };
+    return { x, z, radius: SLALOM.radius, top: SLALOM.top + pileHeights() * 0.5 - 0.25 };
   });
+  /** Height of the dark cap on each pile, in metres. */
+  const PILE_CAP = 0.14;
+  /** Where a bird can stand on top of each pile. */
+  const perches = piles.map(({ x, z, top }) => ({ x, y: top + PILE_CAP, z }));
 
   /** The piles as craft that never move, for the lifeboat's contact with other craft to keep it out of. */
   const obstacles = piles.map(({ x, z, radius }) => {
@@ -123,9 +128,7 @@ WeirPool.richmondBackChannel = (() => {
 
   /** Stand the slalom's posts: old square timbers, weedy below the tide line, each a little taller or shorter than the next. */
   function pileParts() {
-    const random = seededRandom(417);
-    return piles.flatMap(({ x, z, radius }) => {
-      const top = SLALOM.top + random() * 0.5 - 0.25;
+    return piles.flatMap(({ x, z, radius, top }) => {
       const post = ([low, high], color, half = radius) => ({
         geometry: new THREE.BoxGeometry(half * 2, high - low, half * 2)
           .rotateY(line.angle)
@@ -137,7 +140,7 @@ WeirPool.richmondBackChannel = (() => {
         post([0.8, 1.35], COLOR.pileBand, radius - 0.006),
         post([1.35, top], COLOR.pile, radius - 0.012),
         post([top - 0.45, top - 0.33], COLOR.pileTop, radius + 0.012),
-        post([top, top + 0.14], COLOR.pileTop, radius + 0.005),
+        post([top, top + PILE_CAP], COLOR.pileTop, radius + 0.005),
       ];
     });
   }
@@ -712,6 +715,7 @@ WeirPool.richmondBackChannel = (() => {
   return {
     SLALOM,
     piles,
+    perches,
     obstacles,
     replacedBuildings: REPLACED_BUILDINGS,
     draw,

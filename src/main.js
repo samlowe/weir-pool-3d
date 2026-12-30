@@ -207,6 +207,7 @@
     },
   });
   const wildlife = WeirPool.createWildlife();
+  const herons = WeirPool.createHerons({ roosts: WeirPool.listHeronRoosts() });
   const launch = WeirPool.createLaunch();
   const dynamics = WeirPool.createDynamics(traffic.craft, launch);
   const places = WeirPool.createPlaces(dynamics.start);
@@ -222,7 +223,7 @@
   const unreflectedActors = [footbridgePeople.group, lockPeople.group, pontoonWatcher.mesh];
   const unreflected = [spray.group, ...unreflectedActors];
   for (const { group } of [structures, slipway]) WeirPool.occlusion.shade(group);
-  addToScene([structures.group, traffic.group, wildlife.group, slipway.group]);
+  addToScene([structures.group, traffic.group, wildlife.group, herons.group, slipway.group]);
   addToScene(unreflectedActors, { isReflected: false });
   const reachBuilder = WeirPool.createReachBuilder({
     claimReach: water.claimReach,
@@ -1105,6 +1106,7 @@
       isSunny: sky.isSunny() && !riverFlow.isStrong(),
     });
     wildlife.update({ time, dt, boat, camera, craft: traffic.craft });
+    herons.update({ time, dt, boat, camera });
     sky.update(camera, boat, time);
     water.update({
       scene,
@@ -1236,6 +1238,7 @@
       launch,
       traffic,
       wildlife,
+      herons,
       renderer,
       camera,
       frame,

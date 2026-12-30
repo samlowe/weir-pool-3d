@@ -1,10 +1,12 @@
-/* Wildlife models: swans, mallards and a seal, sculpted from blended shapes and posed on the graphics card. */
+/* Wildlife models: swans, mallards, herons and a seal, sculpted from blended shapes and posed on the graphics card. */
 WeirPool.createWildlifeModels = () => {
   const { WAVES } = WeirPool.world;
   const { clamp, lerp, smoothstep } = WeirPool.util;
 
   /** How the vertex shader moves each part of an animal. */
-  const PART = { body: 0, neck: 1, head: 2, foldedWing: 3, openWing: 4 };
+  const PART = { body: 0, neck: 1, head: 2, foldedWing: 3, openWing: 4, leg: 5 };
+  /** Share of the picture's height a bird must fill to be drawn in full detail, a little less to stay so. */
+  const FULL_DETAIL = { from: 0.055, until: 0.045 };
   const MAX_RIPPLES = 220;
   const DISTANT_FINENESS = 0.42;
   const RAY_STEPS = 48;
@@ -359,15 +361,15 @@ WeirPool.createWildlifeModels = () => {
     ]);
   }
 
-  /** Build a pair of small dark eyes on the head. */
-  const eyes = ([x, y, z], radius, detail = [5, 6]) =>
+  /** Build a pair of small eyes on the head, dark unless a colour is given. */
+  const eyes = ([x, y, z], radius, detail = [5, 6], color = 0x050505) =>
     [1, -1].map((side) =>
       sculpt({
         shape: ellipsoid([x * side, y, z], [radius, radius, radius]),
         centre: [x * side, y, z],
         stretch: [radius, radius, radius],
         detail,
-        color: 0x050505,
+        color,
         part: PART.head,
       }),
     );
@@ -511,6 +513,168 @@ WeirPool.createWildlifeModels = () => {
     return assemble(pieces);
   }
 
+  /* ---------- Heron ---------- */
+
+  /** Radians by which a standing heron's body leans back from level. */
+  const HERON_LEAN = 0.6;
+
+  /** Turn the points of a neck, as z, y pairs measured upright from the hip, into the frame of a leaning heron's body. */
+  function neckWhenLeaning(points) {
+    const [sin, cos] = [Math.sin(HERON_LEAN), Math.cos(HERON_LEAN)];
+    return points.flatMap(([z, y]) => [z * cos + y * sin, y * cos - z * sin]);
+  }
+
+  /** Unlike the other animals, a heron is measured from its hip, which its body and legs both turn about. */
+  const HERON_LAYOUT = {
+    neckBase: [0.11, 0.07],
+    shoulder: [0.08, 0.13, 0.08],
+    chest: { centre: [0.12, 0.08], radii: [0.09, 0.1, 0.17], fadeOut: [0.08, 0.32] },
+    wingSpan: 0.8,
+    lean: HERON_LEAN,
+    legLength: 0.43,
+    necks: {
+      rest: neckWhenLeaning([
+        [0.33, 0.27],
+        [-0.03, 0.42],
+        [0.16, 0.5],
+      ]),
+      alert: neckWhenLeaning([
+        [0.33, 0.38],
+        [0, 0.58],
+        [0.14, 0.79],
+      ]),
+      peer: neckWhenLeaning([
+        [0.26, 0.44],
+        [0.16, 0.66],
+        [0.42, 0.63],
+      ]),
+      flight: [0.46, 0.0, 0.14, 0.2, 0.36, 0.16],
+    },
+  };
+
+  /** Build one of a heron's legs, straight down from the hip, with a feathered thigh and spread toes. */
+  function heronLeg(side, tools) {
+    const [SKIN, THIGH] = [0x877a52, 0xa3a9ab];
+    const { legLength } = HERON_LAYOUT;
+    const x = side * 0.042;
+    const solid = (centre, radii, color, tilt = 0) =>
+      tools.sculpt({
+        shape: ellipsoid(centre, radii, tilt),
+        centre,
+        stretch: radii,
+        detail: [8, 6],
+        color,
+        part: PART.leg,
+      });
+    const shin = sweepRings(
+      6,
+      6,
+      (row, angle) => {
+        const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+        const radius = row === 3 ? 0.0125 : 0.0085;
+        return {
+          position: [x + cos * radius, (-legLength * row) / 6, sin * radius],
+          normal: [cos, 0, sin],
+        };
+      },
+      SKIN,
+      () => [PART.leg, 0],
+    );
+    const foot = 0.008 - legLength;
+    return [
+      shin,
+      solid([x, -0.06, 0], [0.032, 0.1, 0.038], THIGH),
+      solid([x, foot, 0.035], [0.007, 0.007, 0.055], SKIN),
+      solid([x + 0.022, foot, 0.026], [0.024, 0.006, 0.036], SKIN),
+      solid([x - 0.022, foot, 0.026], [0.024, 0.006, 0.036], SKIN),
+      solid([x, foot, -0.025], [0.006, 0.006, 0.035], SKIN),
+    ];
+  }
+
+  /** Colour a heron's open wing: grey, with broad dark flight feathers along the back and at the tip. */
+  function heronWingColor(along, back, isUpper) {
+    const flightFeathers = smoothstep(0.42, 0.52, back + smoothstep(0.55, 0.85, along) * 0.5);
+    return mixColors(isUpper ? 0x8d979e : 0x7f878c, 0x23282e, flightFeathers);
+  }
+
+  /** Build a grey heron. */
+  function heronGeometry(fineness) {
+    const tools = toolsFor(fineness);
+    const [GREY, PALE, DARK, WHITE] = [0x858f96, 0xc3c6c4, 0x1d2126, 0xe9e8e2];
+    const body = blend(
+      0.07,
+      ellipsoid([0, 0.05, 0.02], [0.088, 0.1, 0.22]),
+      ellipsoid([0, 0.08, 0.15], [0.068, 0.078, 0.11]),
+      ellipsoid([0, 0.07, -0.25], [0.045, 0.02, 0.12], 0.1),
+    );
+    const wing = ellipsoid([0.068, 0.085, -0.04], [0.036, 0.075, 0.25], 0.1);
+    const head = blend(
+      0.03,
+      ellipsoid([0, 0.004, 0], [0.027, 0.029, 0.048]),
+      ellipsoid([0, -0.002, 0.045], [0.017, 0.018, 0.035]),
+    );
+    const neckColor = (t, x, y) => {
+      const isStreaked = y < 0 && Math.abs(x) < 0.014 && mottle(x, 0, t, 75) > 0.45;
+      return isStreaked ? DARK : mixColors(WHITE, 0xaeb2b1, smoothstep(-0.01, 0.02, y));
+    };
+    return assemble([
+      tools.sculpt({
+        shape: body,
+        centre: [0, 0.06, 0],
+        stretch: [0.085, 0.095, 0.32],
+        detail: [24, 16],
+        color: ([, y, z]) => mixColors(PALE, GREY, smoothstep(0, 0.08, y) + smoothstep(0, -0.2, z)),
+      }),
+      ...[1, -1].map((side) =>
+        tools.sculpt({
+          shape: (x, y, z) => wing(x * side, y, z),
+          centre: [0.068 * side, 0.085, -0.04],
+          stretch: [0.036, 0.075, 0.25],
+          detail: [24, 12],
+          color: ([x, y, z]) =>
+            z > 0.13 || z < -0.2 || y < 0.03
+              ? DARK
+              : mixColors(0x757f86, 0x98a1a6, feathering(z + 1, x + y, 0.06)),
+          part: PART.foldedWing,
+        }),
+      ),
+      ...tools.spreadWings({
+        shoulder: HERON_LAYOUT.shoulder,
+        span: HERON_LAYOUT.wingSpan,
+        chord: 0.38,
+        detail: [12, 10],
+        color: heronWingColor,
+      }),
+      tools.threadNeck(24, 12, (t) => lerp(0.066, 0.023, smoothstep(0.02, 0.5, t)), neckColor),
+      tools.sculpt({
+        shape: head,
+        centre: [0, 0.002, 0.012],
+        stretch: [0.026, 0.028, 0.06],
+        detail: [16, 14],
+        color: ([, y, z]) => (y > 0.006 && y < 0.024 && z < 0.034 ? DARK : WHITE),
+        part: PART.head,
+      }),
+      tools.sculpt({
+        shape: ellipsoid([0, -0.004, 0.12], [0.0115, 0.0125, 0.085]),
+        centre: [0, -0.004, 0.12],
+        stretch: [0.0115, 0.0125, 0.085],
+        detail: [12, 8],
+        color: ([, y]) => (y > 0.002 ? 0x9a7f3a : 0xd0a23c),
+        part: PART.head,
+      }),
+      tools.sculpt({
+        shape: ellipsoid([0, -0.002, -0.095], [0.006, 0.006, 0.075], 0.25),
+        centre: [0, -0.002, -0.095],
+        stretch: [0.006, 0.006, 0.075],
+        detail: [8, 6],
+        color: DARK,
+        part: PART.head,
+      }),
+      ...[1, -1].flatMap((side) => heronLeg(side, tools)),
+      ...tools.eyes([0.0225, 0.009, 0.026], 0.0055, undefined, 0xe3bb35),
+    ]);
+  }
+
   /* ---------- Seal ---------- */
 
   const SEAL_LAYOUT = {
@@ -611,6 +775,7 @@ WeirPool.createWildlifeModels = () => {
     attribute vec4 neckBend; // middle two points of the neck's curve, as z, y
     attribute vec4 headPose; // end of the neck as z, y, then the head's tilt up and its turn to port
     attribute vec3 wingPose; // how far spread, angle of the inner wing, angle of the outer wing
+    attribute float legSwing; // how far the legs are turned forwards about the origin from straight down
     uniform vec2 neckBase;
     uniform vec3 shoulder;
     uniform float elbow;
@@ -640,6 +805,9 @@ WeirPool.createWildlifeModels = () => {
       } else if (limb.x < 3.5) {
         vec3 anchor = vec3(sign(p.x) * shoulder.x * 0.5, shoulder.y * 0.6, shoulder.z);
         p = mix(p, anchor, smoothstep(0.0, 0.6, wingPose.x));
+      } else if (limb.x > 4.5) {
+        p.zy = turnBy(p.zy, legSwing);
+        n.zy = turnBy(n.zy, legSwing);
       } else {
         float reach = max(abs(p.x) - shoulder.x, 0.0) * wingPose.x;
         float inner = min(reach, elbow), outer = reach - inner;
@@ -673,7 +841,7 @@ WeirPool.createWildlifeModels = () => {
 
   /**
    * Create a drawable crowd of one kind of animal.
-   * @returns {{mesh: THREE.InstancedMesh, layout: object, neckBend: Float32Array, headPose: Float32Array, wingPose: Float32Array, commit: Function}}
+   * @returns {{mesh: THREE.InstancedMesh, layout: object, neckBend: Float32Array, headPose: Float32Array, wingPose: Float32Array, legSwing: Float32Array, commit: Function}}
    *   The mesh; where its joints are; the pose of each instance, to be written before drawing; and commit(count), which
    *   shows the first so many instances.
    */
@@ -687,7 +855,7 @@ WeirPool.createWildlifeModels = () => {
       elbow: { value: (layout.wingSpan ?? 1) * 0.42 },
     };
     const pose = Object.fromEntries(
-      Object.entries({ neckBend: 4, headPose: 4, wingPose: 3 }).map(([name, size]) => {
+      Object.entries({ neckBend: 4, headPose: 4, wingPose: 3, legSwing: 1 }).map(([name, size]) => {
         const attribute = new THREE.InstancedBufferAttribute(
           new Float32Array(capacity * size),
           size,
@@ -726,7 +894,33 @@ WeirPool.createWildlifeModels = () => {
       neckBend: pose.neckBend.array,
       headPose: pose.headPose.array,
       wingPose: pose.wingPose.array,
+      legSwing: pose.legSwing.array,
     };
+  }
+
+  /** Write the curve of an animal's neck, blended from named poses, and the turn of its head. */
+  function writeNeck(herd, slot, blends, tilt, turn) {
+    const { necks } = herd.layout;
+    for (let i = 0; i < 6; i++) {
+      let value = necks.rest[i];
+      for (const name in blends) value = lerp(value, necks[name][i], blends[name]);
+      if (i < 4) herd.neckBend[slot * 4 + i] = value;
+      else herd.headPose[slot * 4 + i - 4] = value;
+    }
+    herd.headPose[slot * 4 + 2] = tilt;
+    herd.headPose[slot * 4 + 3] = turn;
+  }
+
+  /**
+   * Tell whether a bird is large enough in the picture to draw in full detail, keeping what it has if it is borderline.
+   * @param {THREE.PerspectiveCamera} camera The camera in use.
+   * @param {{height: number, distance: number, isDetailed: boolean}} bird Its height and distance from the camera, in metres,
+   *   and whether it was in full detail when last drawn.
+   * @returns {boolean} Whether to use the first of its two herds.
+   */
+  function needsDetail(camera, { height, distance, isDetailed }) {
+    const share = (height * camera.projectionMatrix.elements[5]) / (2 * Math.max(distance, 0.1));
+    return share > (isDetailed ? FULL_DETAIL.until : FULL_DETAIL.from);
   }
 
   /* ---------- Ripples ---------- */
@@ -852,7 +1046,11 @@ WeirPool.createWildlifeModels = () => {
       createFlockModels((fineness) => duckGeometry(HEN, fineness), duckLayout, capacity, {
         roughness: 0.75,
       }),
+    createHerons: (capacity) =>
+      createFlockModels(heronGeometry, HERON_LAYOUT, capacity, { roughness: 0.8 }),
     createSeal: () => createHerd(sealGeometry(), SEAL_LAYOUT, 1, { roughness: 0.24 }),
     createRipples,
+    writeNeck,
+    needsDetail,
   };
 };

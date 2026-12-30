@@ -87,6 +87,7 @@ stretch: it moves with the boat, and stops at the edges.
 An eight with its coach's launch, and a sculler, row below the locks. Now and then the passenger boat Yarmouth Belle calls
 at the barge lock (she waits outside if you are in it), and when the sun is out a pair of paddleboarders may come by; they
 kneel if your wash is big. They all show as small dots on the map, keep out of your way where they can, and shrug off a bump. Swans and ducks keep near the banks.
+Herons stand on tall posts by Teddington and Richmond locks and behind Corporation Island, watching the water, and fly off when you come near.
 
 Below Eel Pie Island, Hammerton's Ferry goes to and fro between Marble Hill and Ham House. It waits at each side until the way is
 clear, and stays at its pontoon, with nobody aboard, when the river is too strong or the weather too poor for the others.
@@ -165,6 +166,7 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/kayaks.js`: sit-on-top kayaks and their paddlers
 - `src/river-routes.js`, `src/river-traffic.js`: where the other craft go, how they give way, and how they ride the lifeboat's wash
 - `src/wildlife-models.js`, `src/wildlife.js`: the swans, ducks and seal, and how they behave
+- `src/herons.js`, `src/heron-roosts.js`: the herons, and the posts they stand on. Add an entry to the roosts to have herons somewhere else
 - `src/chart.js`: the map in the corner
 - `src/frame-stats.js`: the frame rate figures shown with `fr`
 - `src/effects.js`: which optional visual effects are on, and the quality tier at which each is dropped

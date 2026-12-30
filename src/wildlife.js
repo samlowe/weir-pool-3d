@@ -88,8 +88,6 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
 
   /** Farthest a bird is drawn from the camera, and farthest its ripples are. */
   const DRAWN_WITHIN = 260;
-  /** Share of the picture's height a bird must fill to be drawn in full detail, a little less to stay so. */
-  const FULL_DETAIL = { from: 0.055, until: 0.045 };
   const RIPPLES_WITHIN = 50;
 
   /**
@@ -128,6 +126,7 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
   /** Share of the surface current that carries things along, matching the lifeboat in dynamics.js. */
 
   const models = WeirPool.createWildlifeModels();
+  const { writeNeck, needsDetail } = models;
   const ripples = models.createRipples();
   const count = (kind, column) =>
     FLOCKS.reduce((sum, flock) => sum + (flock.kind === kind ? flock.counts[column] : 0), 0);
@@ -777,19 +776,6 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
   /** Direction from one thing to another, as a heading. */
   const bearingTo = (from, to) => Math.atan2(to.x - from.x, to.z - from.z);
 
-  /** Write the curve of an animal's neck, blended from named poses, and the turn of its head. */
-  function writeNeck(herd, slot, blends, tilt, turn) {
-    const { necks } = herd.layout;
-    for (let i = 0; i < 6; i++) {
-      let value = necks.rest[i];
-      for (const name in blends) value = lerp(value, necks[name][i], blends[name]);
-      if (i < 4) herd.neckBend[slot * 4 + i] = value;
-      else herd.headPose[slot * 4 + i - 4] = value;
-    }
-    herd.headPose[slot * 4 + 2] = tilt;
-    herd.headPose[slot * 4 + 3] = turn;
-  }
-
   const neckBlends = { alert: 0, dip: 0, flight: 0 };
   const placement = new THREE.Object3D();
   placement.rotation.order = "YXZ";
@@ -858,9 +844,8 @@ WeirPool.createWildlife = ({ random = Math.random } = {}) => {
 
   /** Choose the level of detail for a bird so far from the camera, keeping what it has if it is borderline. */
   function chooseDetail(bird, distance) {
-    const lens = now.camera.projectionMatrix.elements[5];
-    const share = (bird.nature.height * bird.size * lens) / (2 * Math.max(distance, 0.1));
-    bird.isDetailed = share > (bird.isDetailed ? FULL_DETAIL.until : FULL_DETAIL.from);
+    const height = bird.nature.height * bird.size;
+    bird.isDetailed = needsDetail(now.camera, { height, distance, isDetailed: bird.isDetailed });
     return bird.models[bird.isDetailed ? 0 : 1];
   }
 

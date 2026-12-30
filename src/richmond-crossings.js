@@ -61,6 +61,11 @@ WeirPool.richmondCrossings = (() => {
   const landing = { s: 35.9, width: 2.2, from: 8, to: 44 };
   const slip = { s: -43.25, width: 17.5, from: -6, to: 19 };
   const piles = [46, 54, 62, 70, 78, 86, 94];
+  /** Where a bird can stand on the iron cap of each pile, as src/richmond-lock.js builds them. */
+  const perches = piles.map((t) => {
+    const [x, z] = lock.point(51, t);
+    return { x, y: 4.43, z };
+  });
 
   /** Trace solid parts at water level, leaving the raised central sluices open to passing traffic. */
   function draw({ context, trace }) {
@@ -85,5 +90,5 @@ WeirPool.richmondCrossings = (() => {
     for (const t of piles) bar(lock.point(51, t), lock.point(56, t), 0.9);
   }
 
-  return { all, lock, walls, gates, piles, landing, slip, draw };
+  return { all, lock, walls, gates, piles, perches, landing, slip, draw };
 })();
