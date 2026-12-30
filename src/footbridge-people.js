@@ -188,8 +188,8 @@ WeirPool.footbridgeGreeting = (() => {
    *   they wave, with the one for a distant boat first; bout and gap, ranges of seconds for a wave and the pause after it; and
    *   optionally arm (0 left, 1 right, otherwise either), freeArm (tells which hand is free just now, or null if neither is), bothArms (the chance of using both), turnLimit (how far round they will
    *   step, in radians) and bounce (how far they dip as they wave, in metres), lean (how far they lean over the parapet, in radians), tuck (how much further forward their
-   *   elbows stay than usual, in radians), sight (how far round they can see the boat, in radians) and
-   *   isWalking.
+   *   elbows stay than usual, in radians), sight (how far round they can see the boat, in radians), linger (the range of
+   *   seconds between the odd waves to a boat that stays) and isWalking.
    * @param {Function} options.random Seeded random numbers from 0 to 1.
    * @param {Function} options.face Turn the person's space on the bridge by an angle from their usual facing, having stepped across
    *   it by a distance in metres.
@@ -210,6 +210,7 @@ WeirPool.footbridgeGreeting = (() => {
       lean = LEAN,
       tuck = 0,
       sight: view = VISIT.sight,
+      linger = VISIT.linger,
     } = manner;
     const between = ([low, high]) => lerp(low, high, random());
     const state = {
@@ -333,7 +334,7 @@ WeirPool.footbridgeGreeting = (() => {
         state.boutLeft = isGivingWay() ? 0 : state.boutLeft - dt;
         if (state.boutLeft > 0) return;
         state.isWaving = false;
-        state.wait = between(state.bouts ? manner.gap : VISIT.linger);
+        state.wait = between(state.bouts ? manner.gap : linger);
         return;
       }
       if (!state.isVisited) return;

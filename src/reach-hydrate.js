@@ -50,7 +50,7 @@ WeirPool.reachHydrate = (() => {
 
   /** Hydrate a Worker-built reach payload into a THREE.Group ready for pendingUploads staging. */
   function hydrateReach(id, payload, shared) {
-    const { layeredScenery, plantBatches, util } = WeirPool;
+    const { layeredScenery, plantBatches, surfaceEffects, util } = WeirPool;
     const group = new THREE.Group();
     group.name = `${id}-reach`;
     group.userData.bounds = payload.bounds;
@@ -133,9 +133,11 @@ WeirPool.reachHydrate = (() => {
         mesh.customDepthMaterial = plantMaterials.shadow;
         plantBatches.limitShadows(mesh, item.shadowedCount);
         group.add(mesh);
+      } else if (item.kind === "grassTufts") {
+        group.add(WeirPool.grass.createTuftMesh(item));
       } else if (item.kind === "mesh") {
         const geometry = unpackGeometry(item.geometry);
-        const matSpec = { ...item.material };
+        const { surfaceCode, ...matSpec } = item.material;
         if (matSpec.map) {
           const { data, width, height, repeat, colorSpace } = matSpec.map;
           const map = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
@@ -151,7 +153,10 @@ WeirPool.reachHydrate = (() => {
         } else {
           delete matSpec.map;
         }
-        const material = new THREE.MeshStandardMaterial(matSpec);
+        const material = new THREE.MeshStandardMaterial({
+          ...matSpec,
+          ...surfaceEffects.restore(surfaceCode),
+        });
         let mesh;
         if (item.isInstanced) {
           mesh = new THREE.InstancedMesh(geometry, material, item.count);

@@ -650,7 +650,7 @@ WeirPool.createWater = (renderer, sky) => {
   const reflection = createReflection();
 
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { time: { value: 0 } }]);
-  Object.assign(uniforms, sky.uniforms, streamUniforms, field.uniforms, {
+  Object.assign(uniforms, sky.uniforms, sky.shadowUniforms, streamUniforms, field.uniforms, {
     ripples: { value: rippleTexture },
     froth: { value: foamTexture },
     richmondLockCentre: {
@@ -707,7 +707,7 @@ WeirPool.createWater = (renderer, sky) => {
         }`,
       fragmentShader: /* glsl */ `
         uniform float time;
-        uniform float streamScale, weirVigour;
+        uniform float streamScale, weirVigour, sunShare;
         uniform vec3 sunGlint, waterLight;
         uniform sampler2D ripples, froth, turbulenceMap, wakeMap, reflectionMap;
         uniform vec4 weirArea, wakeArea, boat;
@@ -715,10 +715,12 @@ WeirPool.createWater = (renderer, sky) => {
         uniform mat4 reflectionMatrix;
         varying vec3 vWorld;
         #include <common>
+        #include <packing>
         #include <fog_pars_fragment>
         ${NOISE_GLSL}
         ${field.glsl}
         ${sky.glsl}
+        ${sky.shadowGlsl}
 
         const vec2 CURRENT = vec2(-0.42, -0.2);
         const float WAKE_TEXEL = ${(1 / WAKE_AREA.cells).toFixed(8)}, FADE = ${WAKE_AREA.fade.toFixed(1)};
@@ -761,6 +763,29 @@ WeirPool.createWater = (renderer, sky) => {
           scene += texture2D(reflectionMap, clamp(screen + spread, 0.002, 0.998)).rgb * 0.3;
           scene += texture2D(reflectionMap, clamp(screen - spread, 0.002, 0.998)).rgb * 0.3;
           return mix(skyColor(bounce), scene, inset.x * inset.y * step(0.1, seen.w));
+        }
+
+        /* Slope of the facets too small to make out as waves, for a size of ripple set by scale. */
+        vec2 facetSlope(vec2 drifted, float scale, vec2 dpdx, vec2 dpdy) {
+          return textureGrad(ripples, drifted * scale + time * vec2(0.06, -0.045), dpdx * scale, dpdy * scale).rg
+            + textureGrad(ripples, drifted.yx * scale * 1.7 - time * vec2(0.09, 0.07), dpdx.yx * scale * 1.7, dpdy.yx * scale * 1.7).gr;
+        }
+
+        /*
+         * Break the sun's reflection into sparkles: only facets that throw it at the eye light up. The facets are sized to
+         * cover a few pixels at any distance, blending from one size to the next, so that they neither blur nor shimmer.
+         */
+        float sunSparkle(vec2 slope, vec3 toEye, vec2 drifted, vec2 dpdx, vec2 dpdy) {
+          vec3 halfway = normalize(toEye + sunDirection);
+          vec2 miss = slope + halfway.xz / max(halfway.y, 0.05);
+          float away = dot(miss, miss);
+          if (away > 0.36) return 0.0;
+          float footprint = sqrt(length(dpdx) * length(dpdy));
+          float size = min(-log2(footprint * 40.0), 1.3);
+          float scale = exp2(floor(size));
+          vec2 facets = mix(facetSlope(drifted, scale, dpdx, dpdy), facetSlope(drifted, scale * 2.0, dpdx, dpdy), fract(size));
+          miss += facets * 0.5;
+          return exp(-dot(miss, miss) / 0.0016) * 3.6 + 0.022 * exp(-away / 0.035);
         }
 
         void main() {
@@ -843,6 +868,8 @@ WeirPool.createWater = (renderer, sky) => {
             vec3 mirrored = skyColor(bounce);
           #endif
 
+          vec2 sunlit = sunReaching(vWorld + vec3(slope.x, 0.0, slope.y) * 1.6, 0.4);
+          float inSun = 1.0 - sunShare * 0.65 * (1.0 - sunlit.x);
           float light = 0.5 + 0.5 * max(sunDirection.y, 0.0);
           float sunward = dot(slope, -sunDirection.xz);
           vec3 deep = vec3(0.034, 0.047, 0.028), silt = vec3(0.118, 0.116, 0.058);
@@ -858,9 +885,16 @@ WeirPool.createWater = (renderer, sky) => {
             float shade = 1.0 - 0.6 * exp(-pow(length(local / vec2(1.15, 2.5)), 4.0));
             body *= shade;
           #endif
+          body *= inSun;
           vec3 color = mix(body, mirrored, fresnel);
-          vec3 halfway = normalize(toEye + sunDirection);
-          color += sunGlint * (pow(max(dot(normal, halfway), 0.0), 420.0) * 7.0 + pow(max(dot(normal, halfway), 0.0), 60.0) * 0.16);
+          float sparkle = sunSparkle(slope, toEye, drifted, dpdx, dpdy) * sunlit.x;
+          if (sparkle > 0.0 && sunShadowReady > 0.5) {
+            // Past the shadow map, a glint can only be where the mirrored picture is as bright as the sky round the sun.
+            float openSky = dot(skyColor(normalize(sunDirection + vec3(0.0, 0.2, 0.0))), vec3(0.333));
+            float unblocked = smoothstep(0.45, 0.85, dot(mirrored, vec3(0.333)) / openSky);
+            sparkle *= mix(unblocked, 1.0, sunlit.y);
+          }
+          color += sunGlint * sparkle;
 
           float blur = clamp(max(length(dpdx), length(dpdy)) * 1.4, 0.0, 1.0);
           if (whiteWater * 1.2 + wakeFoam + shoreline * 0.12 + rush * 0.24 > 0.015) {
@@ -875,7 +909,7 @@ WeirPool.createWater = (renderer, sky) => {
             float coverage = smoothstep(threshold - softness, threshold + softness, pattern) * smoothstep(0.015, 0.14, amount);
             float relief = close.b * 0.55 + wide.b * 0.45;
             float brightness = 0.36 + 0.42 * smoothstep(0.32, 0.72, relief) + 0.24 * smoothstep(0.3, 0.75, close.g) + clamp(sunward * 0.7, -0.14, 0.14) + 0.1 * whiteWater;
-            vec3 foamColor = mix(vec3(0.84, 0.95, 0.93), vec3(1.0, 1.0, 0.98), clamp(brightness, 0.0, 1.0)) * brightness * (0.55 + 0.5 * light) * waterLight;
+            vec3 foamColor = mix(vec3(0.84, 0.95, 0.93), vec3(1.0, 1.0, 0.98), clamp(brightness, 0.0, 1.0)) * brightness * (0.55 + 0.5 * light) * waterLight * inSun;
             color = mix(color, foamColor, coverage * mix(0.8, 0.96, amount));
           }
 
@@ -1003,6 +1037,8 @@ WeirPool.createWater = (renderer, sky) => {
 
   /** Build the white cascade that pours over the weir: a solid sheet with a ragged veil thrown in front. */
   function createCascade() {
+    /** How far each metre of a profile reaches out where the weir runs hardest. */
+    const FULL_REACH = 1.22;
     const SHEET = [
       [-0.9, 2.04, 0],
       [-0.35, 2.03, 0.05],
@@ -1017,6 +1053,17 @@ WeirPool.createWater = (renderer, sky) => {
       [2.5, 0.3, 1.35],
       [3.2, 0.2, 1.55],
       [4.0, 0.12, 1.78],
+      [4.9, 0.03, 2],
+    ];
+    /** Down the steps at the weir's low end, whose edges are widened below by how hard the weir runs. */
+    const STEPPED = [
+      [-0.9, 2.04, 0],
+      [0.05, 2, 0.12],
+      ...world.WEIR_STEPS.flatMap(({ edge, top }) => [
+        [(edge - 0.98) / FULL_REACH, top, 0.5],
+        [edge / FULL_REACH, top - 0.03, 0.06],
+      ]),
+      [3.75, 0.12, 1.2],
       [4.9, 0.03, 2],
     ];
     const VEIL = [
@@ -1087,7 +1134,11 @@ WeirPool.createWater = (renderer, sky) => {
       [VEIL, 1],
     ]) {
       let along = 0;
-      for (let i = 1; i < world.weir.length; i++) along += sweep(profile, veil, i, along);
+      for (let i = 1; i < world.weir.length; i++) {
+        const isStepped = i >= world.weir.length - 2;
+        if (isStepped && veil) continue;
+        along += sweep(isStepped ? STEPPED : profile, veil, i, along);
+      }
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));

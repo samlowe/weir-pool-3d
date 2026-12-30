@@ -7,7 +7,7 @@
  * @returns {THREE.Group} All that has been built.
  */
 WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
-  const { world, util, banks: riverBanks, ground, planting } = WeirPool;
+  const { world, util, banks: riverBanks, ground, grass, planting, occlusion } = WeirPool;
   const { LEVELS, BANK_PROFILES, DOWNSTREAM_SEAM } = world;
   const { toPoints, pointInPolygon, seededRandom, lerp } = util;
   const { bounds } = WeirPool.reaches.find("weir");
@@ -23,8 +23,9 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
   const [, , skiffLock] = world.locks;
   /** The river past the weir's reach as it was mapped before there were any others, which the weir's own plants still go by. */
   const formerBeyond = toPoints(MAP_DATA.downstream.beyond);
+  const plantedWaters = [world.tidalWater, world.mappedUpperWater, ...world.locks];
   const isFormerWater = (x, z) =>
-    [...upstreamWaters, world.downstreamWater, formerBeyond].some((polygon) =>
+    [...plantedWaters, world.downstreamWater, formerBeyond].some((polygon) =>
       pointInPolygon(x, z, polygon),
     );
   const lowerReaches = WeirPool.reaches.all().filter(({ map }) => map);
@@ -135,12 +136,13 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
    * @param {number[][]} polygon The water's outline.
    * @param {(i: number, x: number, z: number) => boolean} isWalledAt Whether an edge is walled, besides those that always are.
    * @param {{minX: number, maxX: number, minZ: number, maxZ: number}} [limits] Where the outline is only cut off, not a bank.
+   * @param {(x: number, z: number) => boolean} [isWater] Whether a point is in water, where an outline is no bank.
    * @returns {object[]} Its steps.
    */
-  const traceBank = (polygon, isWalledAt, limits = bounds) =>
+  const traceBank = (polygon, isWalledAt, limits = bounds, isWater = isFormerWater) =>
     riverBanks.traceBank(polygon, {
       limits,
-      isWater: isFormerWater,
+      isWater,
       isOpenAt: isGap,
       isWalledAt: (i, x, z) =>
         isWalledAt(i, x, z) || world.isLockIslandEdge(x, z) || world.isTestReachWall(x, z),
@@ -148,19 +150,25 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
       describeStep,
     });
 
-  const upstreamBanks = [
+  /** Trace the banks above the seam, for an outline of the river above the weir and a test for water. */
+  const traceUpstreamBanks = (upperWater, isWater) => [
     {
       profile: BANK_PROFILES.tidal,
       level: LEVELS.tidal,
-      steps: traceBank(world.tidalWater, (i) => i >= townStart && i < townEnd),
+      steps: traceBank(world.tidalWater, (i) => i >= townStart && i < townEnd, bounds, isWater),
     },
     {
       profile: BANK_PROFILES.upper,
       level: LEVELS.upper,
-      steps: traceBank(world.upperWater, () => false),
+      steps: traceBank(upperWater, () => false, bounds, isWater),
     },
     { profile: null, level: LEVELS.lock, steps: traceBank(skiffLock, () => true) },
   ];
+  /** Tell whether a point is in what is water now, whatever is mapped behind the weir's low end. */
+  const isOpenWater = (x, z) => isFormerWater(x, z) || pointInPolygon(x, z, world.upperWater);
+  const upstreamBanks = traceUpstreamBanks(world.upperWater, isOpenWater);
+  /** The banks as mapped, which plants are placed along so that none shift. */
+  const plantedUpstreamBanks = traceUpstreamBanks(world.mappedUpperWater, isFormerWater);
   const asTidalBank = (steps) => ({ profile: BANK_PROFILES.tidal, level: LEVELS.tidal, steps });
 
   /** Trace the banks from Mallard Place to the downstream edge, joined to those above. */
@@ -168,7 +176,8 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
     const steps = traceBank(world.downstreamWater, (i, x, z) =>
       WeirPool.strawberryValeBank.isUpstreamPiling(x, z),
     );
-    riverBanks.joinReaches(upstreamBanks[0].steps, steps);
+    for (const [{ steps: above }] of [upstreamBanks, plantedUpstreamBanks])
+      riverBanks.joinReaches(above, steps);
     return asTidalBank(steps);
   }
 
@@ -234,6 +243,7 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
   /**
    * Describe the weir reach's painted ground layers plus its immediate downstream seam strip (in river order),
    * without instantiating or scanning any distant lower reaches.
+   * @returns {object[]} The layers of each, the weir's first, for ground.flattenLayers.
    */
   function describeWeirGround() {
     const { area, line, eraseArea, eraseLine } = ground;
@@ -285,7 +295,7 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
             ...riverBanks.slopeOutlines(stubBanks).map((slope) => eraseArea(slope)),
           ],
         };
-    return ground.flattenLayers([weirLayers, radnorSeam]);
+    return [weirLayers, radnorSeam];
   }
 
   /**
@@ -339,8 +349,33 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
     );
   }
 
+  /** Tell what grass must keep off in the weir's reach: whatever is built at the top of the banks or down them. */
+  function createTuftPlan() {
+    const map = planting.createPlantingMap(bounds);
+    for (const { points } of [...MAP_DATA.buildings, ...MAP_DATA.downstream.buildings])
+      map.block(toPoints(points), 0.8);
+    for (const outline of [
+      ...Object.values(world.LOCK_ISLANDS),
+      ...Object.values(WeirPool.SLIPWAY_GROUNDS),
+      ...Object.values(WeirPool.TWICKENHAM_ROAD_GROUNDS),
+      WeirPool.TEST_REACH_GROUNDS,
+      WeirPool.RIVERSIDE_GARDEN,
+      WeirPool.MANOR_ROAD_GROUNDS,
+      WeirPool.MALLARD_PLACE_GROUNDS,
+      WeirPool.footbridgeBeach.outline,
+      world.ferryForeshore,
+      world.rollerOutline(-6, 14),
+    ])
+      map.block(outline, 0.5);
+    for (const crossing of crossings) map.blockLine(crossing, 2.5);
+    map.blockLine([...stationYard, world.SLIPWAY.bottom], 6);
+    const { isBlocked } = map.read();
+    return (x, z) => !isBlocked(x, z) && !planting.isBuiltOver({ x, z });
+  }
+
   /** Lay the ground, cut away over water, with plain land continuing beyond the map. */
   function addGround(painting) {
+    const tufts = [];
     const land = isBatched
       ? ground.createBatchedGround({
           bounds,
@@ -348,10 +383,15 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
           painting,
           isContinued: hasLowerReaches,
           name: "weir-ground",
+          onPainted: (readColor) =>
+            tufts.push(
+              ...grass.createTufts({ banks, bounds, readColor, isClear: createTuftPlan() }),
+            ),
         })
       : ground.createGround({ bounds, waters, painting, isContinued: hasLowerReaches });
     group.add(
       ...land,
+      ...tufts,
       ground.createSurround(
         outlineWorld(),
         stubBanks.slice(1).map((bank) => topsOf(bank)),
@@ -370,7 +410,7 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
       for (const { points, road } of paths) map.blockLine(toPoints(points), road ? 4.5 : 2);
     };
     for (const wood of woods) map.addWood(wood);
-    for (const water of upstreamWaters) map.block(water, 3);
+    for (const water of plantedWaters) map.block(water, 3);
     map.block(world.ferryForeshore, 1.5);
     for (const outline of [...Object.values(world.LOCK_ISLANDS), world.rollerOutline(-6, 14)])
       map.block(outline, 1.5);
@@ -441,9 +481,23 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
 
   /** Tell whether a plant so many metres wide would be in the way of the obelisk, the footbridge beach or the lock's entrance. */
   const isCleared = ({ species, x, z, belongsToBeach }, girth) =>
+    isInOpenedWater(x, z) ||
     WeirPool.isClearedForObelisk(species, x, z, girth) ||
     (!belongsToBeach && WeirPool.footbridgeBeach.isClearedOf(species, x, z)) ||
     WeirPool.isClearedForLockEntrance(species, x, z);
+
+  /** The edge of the strip of bank that is mapped where there is water, behind the weir's low end, from the real bank to the weir. */
+  const stripStart = world.mappedUpperWater.findIndex((point) => !world.upperWater.includes(point));
+  const mappedStrip = world.mappedUpperWater.slice(stripStart - 1, stripStart + 3);
+
+  /** Tell whether a place is on that strip, or among the reeds along it. */
+  function isInOpenedWater(x, z) {
+    const REED_BED = 3;
+    const [bankX, bankZ] = mappedStrip[0];
+    if (util.distanceToPolyline(x, z, mappedStrip) < REED_BED)
+      return Math.hypot(x - bankX, z - bankZ) > REED_BED;
+    return pointInPolygon(x, z, world.upperWater) && !isFormerWater(x, z);
+  }
 
   /** Tell whether a plant of the weir's stands where another reach has its own instead. */
   const isReplaced = ({ z }) => hasLowerReaches && z < bounds.minZ;
@@ -479,7 +533,8 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
 
   /**
    * Plant everything in the weir's reach, and past it if there are no other reaches.
-   * @returns {{foliage: THREE.Material, species: object}} The material and models, for other reaches to share.
+   * @returns {{foliage: THREE.Material, species: object, plantMeshes: THREE.InstancedMesh[]}} The material and models, for other
+   *   reaches to share, and the plants as they were before they were gathered.
    */
   function addVegetation() {
     const { placeTrees, placeBankPlants } = planting;
@@ -488,7 +543,7 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
     const upstreamPlants = [
       ...placeTrees(upstream, upstreamArea, random, isBuiltUp),
       ...placePoplars(upstream),
-      ...placeBankPlants(upstream, upstreamBanks, random, bankSite),
+      ...placeBankPlants(upstream, plantedUpstreamBanks, random, bankSite),
       ...WeirPool.lockIslandPlants(),
       ...WeirPool.manorRoadPlants(),
       ...WeirPool.twickenhamRoadPlants(),
@@ -522,15 +577,15 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
     plant(downstreamPlants, downstreamRandom);
     plant(WeirPool.footbridgeBeachPlants(), seededRandom(1887));
     plant(WeirPool.lockEntrancePlants(), seededRandom(1904));
+    plant(WeirPool.lensbury.listPlants(upstreamPlants, upstream.isBlocked), seededRandom(1920));
     group.add(...(isBatched ? WeirPool.plantBatches.gather(plantMeshes) : plantMeshes));
-    return { foliage, species };
+    return { foliage, species, plantMeshes };
   }
 
   const stubGroup = new THREE.Group();
   stubGroup.name = "past-last-reach";
   stubGroup.userData.bounds = WeirPool.tiles.around(stub.water);
-  const painting = describeWeirGround();
-  addGround(painting);
+  const groundLayers = describeWeirGround();
   const bankMaterials = riverBanks.createMaterials(random);
   group.add(
     ...riverBanks.createMeshes(
@@ -551,7 +606,11 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
       ? WeirPool.layeredScenery.gather(stubMeshes, { name: "stub" })
       : stubMeshes),
   );
-  const { foliage, species } = addVegetation();
+  const { foliage, species, plantMeshes } = addVegetation();
+  groundLayers[0].paths.push(
+    ...occlusion.describeGroundShades(bounds, occlusion.takeFeet(), plantMeshes),
+  );
+  addGround(ground.flattenLayers(groundLayers));
   if (hasLowerReaches) addStubPlants(species, foliage);
   group.add(stubGroup);
   const shared = { bankMaterials, species, foliage };

@@ -191,6 +191,7 @@ WeirPool.hamHouseSlip = (() => {
       createMesh(lay(isSetts, 3), {
         roughness: 0.8,
         map: canvasTexture(512, 512, paintSetts, { repeat: true }),
+        ...WeirPool.surfaceEffects.settingsFor("brick"),
       }),
     ];
   }
@@ -240,7 +241,11 @@ WeirPool.hamHouseSlip = (() => {
     const shades = rows.map(() => new THREE.Color(0xffffff).multiplyScalar(0.9 + random() * 0.1));
     return createMesh(
       layOver(rows, (row, column) => (column === 2 ? 0x8f8674 : shades[row]), 4),
-      { map: canvasTexture(512, 512, paintConcrete, { repeat: true }), roughness: 0.9 },
+      {
+        map: canvasTexture(512, 512, paintConcrete, { repeat: true }),
+        roughness: 0.9,
+        ...WeirPool.surfaceEffects.settingsFor("concrete"),
+      },
     );
   }
 

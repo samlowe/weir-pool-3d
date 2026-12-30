@@ -107,6 +107,7 @@ WeirPool.createReachBuilder = (game) => {
     const { world } = WeirPool;
     worker.postMessage({
       type: "init",
+      effects: WeirPool.effects.allowedNames(),
       worldSnapshot: {
         LEVELS: world.LEVELS,
         BANK_PROFILES: world.BANK_PROFILES,

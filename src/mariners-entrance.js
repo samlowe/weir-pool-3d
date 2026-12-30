@@ -666,6 +666,7 @@ WeirPool.marinersEntrance = (() => {
       geometry,
       new THREE.MeshStandardMaterial({
         map: concrete,
+        ...WeirPool.surfaceEffects.settingsFor("concrete"),
         color,
         roughness: 0.95,
         side: THREE.DoubleSide,
@@ -858,6 +859,7 @@ WeirPool.marinersEntrance = (() => {
           vertexColors: true,
           roughness: 0.9,
           side: THREE.DoubleSide,
+          ...(map ? WeirPool.surfaceEffects.settingsFor("concrete") : {}),
         }),
       );
       mesh.castShadow = true;

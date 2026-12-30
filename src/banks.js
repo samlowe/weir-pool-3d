@@ -6,6 +6,7 @@
 WeirPool.banks = (() => {
   const { world, util } = WeirPool;
   const { LEVELS } = world;
+  const { settingsFor } = WeirPool.surfaceEffects;
   const { lerp, clamp, canvasTexture, mergeParts, boxAt } = util;
   const NOWHERE = { minX: -Infinity, maxX: Infinity, minZ: -Infinity, maxZ: Infinity };
   /** Metres between a point on the water's edge and the point behind it that is tested for more water. */
@@ -221,6 +222,49 @@ WeirPool.banks = (() => {
     );
   }
 
+  /** Share of the way down the picture of an earth slope at which the water's edge comes. */
+  const WATERLINE = 0.76;
+
+  /** Find how far down the picture of an earth slope a height comes, so that its wet mud is at the water's edge of any bank. */
+  function shareDownSlope(y, profile, level) {
+    const [top, bed] = [profile[0][1], profile[profile.length - 1][1]];
+    return y > level
+      ? ((top - y) / (top - level)) * WATERLINE
+      : lerp(WATERLINE, 1, (level - y) / (level - bed));
+  }
+
+  /** Wet the foot of a painted earth slope unevenly with dark mud, and let turf hang raggedly over its top. */
+  function paintMargins(context, w, h) {
+    const chance = util.seededRandom(2203);
+    /** Find how far up or down an edge strays at a point across the picture, from -1 to 1, the same at both sides of it. */
+    const strayAt = (x, phase) =>
+      [3, 7, 13].reduce(
+        (sum, waves, i) =>
+          sum + Math.sin((x / w) * Math.PI * 2 * waves + phase * (i + 1)) / (i + 1.6),
+        0,
+      ) / 1.4;
+    for (let x = 0; x < w; x++) {
+      const top = h * (WATERLINE - 0.22 + strayAt(x, 1.7) * 0.03 + (chance() - 0.5) * 0.02);
+      const damp = context.createLinearGradient(0, top, 0, h * WATERLINE);
+      damp.addColorStop(0, "rgba(38,33,21,0)");
+      damp.addColorStop(0.35, "rgba(38,33,21,0.3)");
+      damp.addColorStop(1, "rgba(38,33,21,0.62)");
+      context.fillStyle = damp;
+      context.fillRect(x, top, 1, h - top);
+    }
+    for (let blade = 0; blade < 700; blade++) {
+      const x = chance() * w;
+      const foot = h * (0.24 + strayAt(x, 4) * 0.09 + chance() * 0.1);
+      const shade = 0.75 + chance() * 0.45;
+      context.strokeStyle = `rgba(${104 * shade},${124 * shade},${60 * shade},0.45)`;
+      context.lineWidth = 1 + chance();
+      context.beginPath();
+      context.moveTo(x, foot - h * (0.05 + chance() * 0.1));
+      context.lineTo(x + (chance() - 0.5) * 5, foot);
+      context.stroke();
+    }
+  }
+
   /** Paint a tiling earth slope, from grass at the top to mud at the bottom. */
   function createMudTexture(chance) {
     return canvasTexture(
@@ -239,6 +283,7 @@ WeirPool.banks = (() => {
           context.fillStyle = `rgba(${chance() < 0.5 ? "30,28,18" : "190,175,130"},${chance() * 0.25})`;
           context.fillRect(chance() * w, chance() * h, 2 + chance() * 7, 2 + chance() * 4);
         }
+        paintMargins(context, w, h);
       },
       { repeat: true },
     );
@@ -250,7 +295,10 @@ WeirPool.banks = (() => {
    * @returns {{wall: THREE.Material, earth: THREE.Material, coping: THREE.Material}} The materials.
    */
   function createMaterials(chance) {
-    const [wall, earth] = [createWallTexture, createMudTexture].map((createTexture) => {
+    const [wall, earth] = [
+      [createWallTexture, "brick"],
+      [createMudTexture, "earth"],
+    ].map(([createTexture, kind]) => {
       const map = WeirPool.util.keepImage(createTexture(chance));
       map.userData.shared = true;
       const material = new THREE.MeshStandardMaterial({
@@ -258,11 +306,16 @@ WeirPool.banks = (() => {
         roughness: 0.95,
         side: THREE.DoubleSide,
         envMapIntensity: 0.5,
+        ...settingsFor(kind),
       });
       material.userData.shared = true;
       return material;
     });
-    const coping = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+    const coping = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.9,
+      ...settingsFor("plain"),
+    });
     coping.userData.shared = true;
     return { wall, earth, coping };
   }
@@ -345,7 +398,7 @@ WeirPool.banks = (() => {
             earth,
             rows,
             us,
-            profile.map((_, row) => 1 - row / (profile.length - 1)),
+            profile.map(([, y]) => 1 - shareDownSlope(y, profile, level)),
           );
         }
       }

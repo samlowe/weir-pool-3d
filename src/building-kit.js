@@ -8,6 +8,7 @@
 WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
   const GROUND = WeirPool.world.LEVELS.ground;
   const { seededRandom, canvasTexture } = WeirPool.util;
+  const { settingsFor } = WeirPool.surfaceEffects;
   const random = seededRandom(seed);
   const group = new THREE.Group();
 
@@ -1002,10 +1003,18 @@ WeirPool.createBuildingKit = ({ name: kitName, seed }) => {
       return map;
     };
     const kinds = {
-      brick: { map: spread(createBrickTexture(), 2.4), roughness: 0.93 },
-      render: { map: spread(createRenderTexture(), 2.65), roughness: 0.88 },
-      timber: { map: spread(createBoardTexture(), 2.4, 1.1), roughness: 0.85 },
-      roof: { map: spread(createTileTexture(), 2.8), roughness: 0.9 },
+      brick: { map: spread(createBrickTexture(), 2.4), roughness: 0.93, ...settingsFor("brick") },
+      render: {
+        map: spread(createRenderTexture(), 2.65),
+        roughness: 0.88,
+        ...settingsFor("render"),
+      },
+      timber: {
+        map: spread(createBoardTexture(), 2.4, 1.1),
+        roughness: 0.85,
+        ...settingsFor("boards"),
+      },
+      roof: { map: spread(createTileTexture(), 2.8), roughness: 0.9, ...settingsFor("tiles") },
       plain: { roughness: 0.85 },
       openings: { map: createOpeningsTexture(), roughness: 0.32 },
       rails: { map: createRailTexture(), roughness: 0.6, transparent: true, alphaTest: 0.1 },

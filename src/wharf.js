@@ -151,6 +151,9 @@ WeirPool.createWharf = () => {
   const group = new THREE.Group();
   group.position.set(FRONT_LEFT[0], GROUND, FRONT_LEFT[1]);
   group.rotation.y = TURN;
+  group.updateMatrix();
+  const patrons = [];
+  group.userData.patrons = patrons;
 
   const parts = {
     painted: [],
@@ -930,59 +933,29 @@ WeirPool.createWharf = () => {
     ];
   }
 
-  /** Model a seated diner facing +Z, leaning slightly over the table. */
-  function dinerModel() {
-    const [top, skin, hair, trousers] = [
+  /**
+   * Mark where a diner sits, facing a way from +Z towards +X, for src/weir-pool-people.js to people.
+   * @param {object} table The same object for all at one table.
+   */
+  function addDiner(x, z, facing, table) {
+    const [top, skin, hair, bottoms] = [
       pick(COLORS.clothes),
       pick(COLORS.skin),
       pick(COLORS.hair),
       pick([0x2a3142, 0x4a4741, 0x23252a]),
     ];
-    const lean = random() * 0.22;
-    const torso = new THREE.CylinderGeometry(0.19, 0.15, 0.5, 7)
-      .scale(1, 1, 0.68)
-      .translate(0, 0.25, 0)
-      .rotateX(lean)
-      .translate(0, 0.48, -0.04);
-    const [headY, headZ] = [1.13 - lean * 0.12, -0.04 + lean * 0.62];
-    const model = [
-      { geometry: torso, color: top },
-      {
-        geometry: new THREE.SphereGeometry(0.105, 8, 6)
-          .scale(0.9, 1.15, 1)
-          .translate(0, headY, headZ),
-        color: skin,
-      },
-      {
-        geometry: new THREE.SphereGeometry(0.116, 8, 4, 0, Math.PI * 2, 0, 1.6)
-          .rotateX(-0.45)
-          .translate(0, headY + 0.02, headZ - 0.01),
-        color: hair,
-      },
-    ];
-    for (const side of [-1, 1]) {
-      model.push({
-        geometry: rodBetween([side * 0.09, 0.53, 0], [side * 0.1, 0.52, 0.36], 0.075, 5),
-        color: trousers,
-      });
-      model.push({
-        geometry: rodBetween([side * 0.1, 0.52, 0.36], [side * 0.1, 0.04, 0.34], 0.055, 5),
-        color: trousers,
-      });
-      model.push({
-        geometry: rodBetween([side * 0.2, 0.92, 0.02], [side * 0.22, 0.7, 0.14], 0.05, 5),
-        color: top,
-      });
-      model.push({
-        geometry: rodBetween([side * 0.22, 0.7, 0.14], [side * 0.1, 0.79, 0.36], 0.038, 5),
-        color: skin,
-      });
-    }
-    return model;
+    random();
+    patrons.push({
+      seat: "wicker",
+      table,
+      at: new THREE.Matrix4().makeRotationY(facing).setPosition(x, 0, z).premultiply(group.matrix),
+      look: { top, skin, hair, bottoms },
+    });
   }
 
   /** Lay a round table with a white cloth, glasses and plates, then seat chairs and diners around it. */
   function addTable({ x, z, seats, turn = 0 }) {
+    const table = {};
     parts.painted.push({
       geometry: new THREE.CylinderGeometry(0.43, 0.5, 0.44, 12).translate(x, 0.58, z),
       color: COLORS.cloth,
@@ -1001,7 +974,7 @@ WeirPool.createWharf = () => {
       const [px, pz] = [x + Math.cos(angle) * 0.74, z + Math.sin(angle) * 0.74];
       const facing = Math.atan2(x - px, z - pz);
       placeFacing(chairModel(), px, pz, facing);
-      if (random() < 0.72) placeFacing(dinerModel(), px, pz, facing);
+      if (random() < 0.72) addDiner(px, pz, facing, table);
     }
   }
 
@@ -1420,13 +1393,23 @@ WeirPool.createWharf = () => {
 
   /** Merge each kind of surface into a single mesh. */
   function addMeshes() {
+    const { settingsFor } = WeirPool.surfaceEffects;
+    const isConcrete = ({ color }) => color === COLORS.concrete;
+    parts.concrete = parts.painted.filter(isConcrete);
+    parts.painted = parts.painted.filter((part) => !isConcrete(part));
     const materials = {
       painted: { roughness: 0.72 },
-      brick: { map: createBrickTexture(), roughness: 0.92 },
-      tiles: { map: createTileTexture(), roughness: 0.95 },
+      concrete: { roughness: 0.72, ...settingsFor("plain") },
+      brick: { map: createBrickTexture(), roughness: 0.92, ...settingsFor("brick") },
+      tiles: { map: createTileTexture(), roughness: 0.95, ...settingsFor("tiles") },
       glass: { map: createGlassTexture(), roughness: 0.22, metalness: 0.1 },
       paving: { map: createPavingTexture(random), roughness: 0.95 },
-      piling: { map: createPilingTexture(random), roughness: 0.85, metalness: 0.1 },
+      piling: {
+        map: createPilingTexture(random),
+        roughness: 0.85,
+        metalness: 0.1,
+        ...settingsFor("piling"),
+      },
       lettering: {
         map: createLetteringTexture(),
         roughness: 0.8,

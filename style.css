@@ -276,6 +276,30 @@ button.icon,
   display: none;
 }
 
+#frame-stats {
+  position: fixed;
+  top: 32px;
+  left: 8px;
+  width: min(40ch, calc(100vw - 110px));
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: var(--panel);
+  font:
+    10px/1.3 ui-monospace,
+    monospace;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+  pointer-events: none;
+}
+
+/* The compact layout has the controls at the top, so the figures go above where the steering slider sits. */
+.compact #frame-stats {
+  top: auto;
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  left: calc(14px + env(safe-area-inset-left));
+}
+
 body.touch #help,
 body.touch #keys,
 .compact #controls label {

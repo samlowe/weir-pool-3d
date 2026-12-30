@@ -1112,10 +1112,11 @@ WeirPool.createManorRoadFlats = () => {
     1.35,
     1.3,
   );
-  addSurface("brick", { map: createBrickTexture() });
-  addSurface("roof", { map: createRoofTexture() });
+  const { settingsFor } = WeirPool.surfaceEffects;
+  addSurface("brick", { map: createBrickTexture(), ...settingsFor("brick") });
+  addSurface("roof", { map: createRoofTexture(), ...settingsFor("tiles") });
   addSurface("glass", { map: createGlassAtlas(), roughness: 0.3 }, { castShadow: false });
-  addSurface("plain", {});
+  addSurface("plain", settingsFor("plain"));
   addSurface(
     "grass",
     { map: createGrassTexture(), roughness: 1, envMapIntensity: 0.4 },

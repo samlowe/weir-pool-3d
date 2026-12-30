@@ -54,6 +54,15 @@ Add `#view=helm` to the address to start in a view (`replay`, `chase`, `helm`, `
 `slipway`, `weir`, `helicopter`, `drone`, `orbit`), `&skip=30` to start 30 seconds into the run, or `&fixed` to stop the resolution
 adapting to your machine.
 
+`fr` shows frame rate figures in a corner of the screen (`fr=off` hides them). In turn: frames a second, the average frame
+time and that of the slowest 1% of frames; `JS`, the time each frame spends in JavaScript (not on the graphics card); the
+quality tier, from `t0` (best) to `t5` (worst), and the drawing size; the draw calls and triangles (`tris`) of the main view;
+`fx`, the optional effects in use; and the graphics card. Use `#fr&fixed` to compare browsers at the same quality.
+
+`effects=off` goes without the optional visual effects, and a list such as `effects=waterShadows,grassTufts` allows only those named:
+`waterShadows`, `sharpClouds`, `ambientOcclusion`, `surfaceRelief`, `weathering`, `grassDetail` and `grassTufts`. Most are also dropped
+when the frame rate is low, unless `fixed` is set. `CONFIG` in `src/effects.js` switches each on or off and sets when it is dropped.
+
 `sky=overcast` sets the conditions (`afternoon`, `golden-hour`, `overcast`). Anything else gives the usual sunny
 afternoon. `flow=300` sets the river flow in cumecs. Join options with `&`, as in `#sky=golden-hour&place=footbridge`.
 
@@ -95,16 +104,19 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/conditions.js`: the settings for each choice in the Conditions menu
 - `src/lifeboat.js`, `src/people.js`: the boat, and the figures used for its crew and the tractor driver
 - `src/structures.js`, `src/landscape.js`: weir, bridges, pontoons, buildings, banks and trees
+- `src/weir-sluices.js`: the Middlesex end of the weir: the white sluice bridge, the low stepped weir and the boom upstream
 - `src/obelisk.js`: the Teddington Obelisk and its railings on the Ham bank
 - `src/jointed-figures.js`, `src/footbridge-people.js`: light, posable figures, and the people on the footbridge
 - `src/slipway.js`: the lifeboat slipway, launch tractor, trailer and driver
 - `src/launch.js`: the launch from the trailer: its stages, how the boat lifts off, and what holds it until it is clear
-- `src/ferry-road.js`, `src/ferry-slipway.js`: the Boathouse, the Anglers, Quay West, and the public slipway beside the footbridge
+- `src/ferry-road.js`, `src/ferry-slipway.js`: the Boathouse, the Anglers, and the public slipway beside the footbridge
+- `src/quay-west.js`: the stepped brick flats over the lawn by the Boathouse
 - `src/footbridge-beach.js`: the shingle beach at the island end of the footbridge: its shape, surface, stones, driftwood and plants
 - `src/wharf.js`, `src/wharf-boathouse.js`: the Wharf restaurant, its terrace and river wall, and the timber boathouse next door
 - `src/wharf-flats.js`: the terraced flats and paved quays around the Wharf and the lifeboat slipway
 - `src/riverside-flats.js`: the flats upstream of the Anglers, with their garden and river wall
 - `src/manor-road-flats.js`: Duncombe, Bowater and Feversham Houses, with their lawn and river edge
+- `src/lensbury.js`: the Lensbury behind the Middlesex end of the weir: its low club building, main house and trees
 - `src/twickenham-road.js`: the buildings and river edge downstream of the lifeboat slipway
 - `src/boat-test-reach.js`: the pair of pontoons used for boat handling tests, and the moorings, boathouse and flats around them
 - `src/mallard-place.js`: the terraces, flats, lawns, river wall and pontoon at Mallard Place
@@ -124,6 +136,8 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/richmond-quay-wall.js`: the old stone river wall there, with its ivy and its steps into the water
 - `src/richmond-terraces.js`: the paved walk, grass banks, steps, benches and lamps between Richmond Riverside's buildings and the river
 - `src/richmond-strollers.js`: the people who walk to and fro there
+- `src/strolling-party.js`: a party of strollers and standers as one moving mesh, shared by Richmond's riverside and the walk by the weir
+- `src/weir-pool-people.js`: the people on that walk, and the customers at the tables of the Anglers, the Boathouse and the Wharf
 - `src/water-lane-slip.js`, `src/water-lane-tree.js`, `src/water-lane.js`, `src/water-lane-fronts.js`: the draw dock beside the White Cross and the tree on its quay, the street of setts that leads down to it, and the two houses on its corner
 - `src/richmond.js`: the reach as far as Richmond Bridge: its banks, gardens and trees, with the hill, the houses along its top, the Star & Garter, the mansion flats across from the canoe club, the bridge, the boathouses and the moored boats in `src/richmond-*.js` and `src/star-and-garter.js`
 - `src/ham-house-estate.js`, `src/ham-house-front.js`: Ham House, its forecourt, drive and grounds
@@ -151,6 +165,8 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/river-routes.js`, `src/river-traffic.js`: where the other craft go, how they give way, and how they ride the lifeboat's wash
 - `src/wildlife-models.js`, `src/wildlife.js`: the swans, ducks and seal, and how they behave
 - `src/chart.js`: the map in the corner
+- `src/frame-stats.js`: the frame rate figures shown with `fr`
+- `src/effects.js`: which optional visual effects are on, and the quality tier at which each is dropped
 - `src/places.js`: the places in the Go to menu, and starting positions from the address
 - `src/resume.js`: carrying on from the same place when the page has to reload because the browser dropped its graphics
 - `src/dynamics.js`, `src/hulls.js`, `src/craft-contact.js`: handling, and collisions with banks and other craft
@@ -169,6 +185,9 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/baked-fields.js`, `src/baked-fields/`, `tools/bake-fields.html`: per-reach pre-baked clearance and river-flow fields, validated at boot against `manifest.js`
 - `src/reach-scenery.js`, `src/ground.js`, `src/banks.js`, `src/planting.js`, `src/ordinary-buildings.js`: the land, river banks, plants and plain buildings
 - `src/layered-scenery.js`, `src/plant-batches.js`: merging of the scenery and plants past Mallard Place, so that they are quick to draw
+- `src/surface-effects.js`: relief and weathering on masonry, timber and roofs
+- `src/occlusion.js`: soft shade at the feet of walls, under eaves, inside trees and on the ground about them, worked out as scenery is built
+- `src/grass.js`: fine detail in the painted grass, and tufts along the banks
 - `tools/world-check.html`, `tools/world-check.js`: a page that measures the world, to compare before and after a change
 - `images/`: favicons and the social preview image shown when the site is shared
 

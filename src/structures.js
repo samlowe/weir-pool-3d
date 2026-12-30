@@ -36,10 +36,15 @@ WeirPool.createStructures = () => {
   };
   const DECK_DEPTH = 0.16;
   const group = new THREE.Group();
-  const painted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
+  const PAINTED = { vertexColors: true, roughness: 0.75 };
+  const painted = new THREE.MeshStandardMaterial(PAINTED);
+  const weathered = new THREE.MeshStandardMaterial({
+    ...PAINTED,
+    ...WeirPool.surfaceEffects.settingsFor("plain"),
+  });
 
-  /** Merge coloured parts into one shadowed mesh. */
-  function addStructure(parts, material = painted) {
+  /** Merge coloured parts into one shadowed mesh, weathered unless given another material, as people and boats must be. */
+  function addStructure(parts, material = weathered) {
     const mesh = new THREE.Mesh(mergeParts(parts), material);
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
@@ -305,160 +310,24 @@ WeirPool.createStructures = () => {
     );
   }
 
-  /** Build the white arched sluice bridge at the Teddington end of the weir. */
-  function addSluice() {
-    const frame = frameBetween(
-      world.weir[world.weir.length - 4],
-      world.weir[world.weir.length - 1],
-    );
-    const parts = [];
-    const spans = 3;
-    const span = frame.length / spans;
-    const deckY = 5.2;
-    const shape = new THREE.Shape();
-    shape.moveTo(-1.5, -1.5);
-    shape.lineTo(-1.5, deckY);
-    shape.lineTo(frame.length + 1.5, deckY);
-    shape.lineTo(frame.length + 1.5, -1.5);
-    for (let i = spans; i > 0; i--) {
-      const right = i * span - 1.6;
-      const left = (i - 1) * span + 1.6;
-      shape.lineTo(right, -1.5);
-      shape.lineTo(right, 2.5);
-      shape.bezierCurveTo(right - 2, 4.9, left + 2, 4.9, left, 2.5);
-      shape.lineTo(left, -1.5);
+  /** Build the sluices at the Teddington end of the weir, and hang danger signs on them. */
+  function addSluices() {
+    const sluices = WeirPool.createWeirSluices({ COLORS, crossSlab, addRailing });
+    for (const add of [sluices.addBridge, sluices.addLowWeir, sluices.addBoom]) {
+      const parts = [];
+      add(parts);
+      addStructure(parts);
     }
-    const arches = new THREE.ExtrudeGeometry(shape, {
-      depth: 3.6,
-      bevelEnabled: false,
-      curveSegments: 18,
-    })
-      .rotateY(frame.angle - Math.PI / 2)
-      .translate(...frame.at(-1.8, 0, 0));
-    parts.push({ geometry: arches, color: COLORS.render });
-    for (const side of [1.85, -1.85]) {
-      parts.push({
-        geometry: framedBox(
-          frame,
-          0.45,
-          0.28,
-          frame.length + 3.4,
-          side,
-          deckY - 0.1,
-          frame.length / 2,
-        ),
-        color: COLORS.white,
-      });
-      addRailing(
-        parts,
-        [frame.at(side, 0, 0), frame.at(side, 0, frame.length)].map(([x, , z]) => [x, z]),
-        deckY,
-        { color: COLORS.white, heights: [0.4, 0.75, 1.1], spacing: 1.9 },
-      );
+    const material = new THREE.MeshStandardMaterial({
+      map: createSign("DANGER  WEIR", "#c5161d", "#fff"),
+      side: THREE.DoubleSide,
+    });
+    for (const { frame, place, size } of sluices.signs) {
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(...size), material);
+      sign.position.set(...frame.at(...place));
+      sign.rotation.y = frame.angle + (place[0] < -1 ? Math.PI / 2 : -Math.PI / 2);
+      group.add(sign);
     }
-    for (let i = 0; i <= spans; i++) {
-      for (const side of [-1.85, 1.85]) {
-        parts.push({
-          geometry: framedBox(frame, 0.55, 5.4, 1.9, side, 1.2, i * span),
-          color: COLORS.render,
-        });
-        parts.push({
-          geometry: framedBox(frame, 0.8, 1.5, 1.9, side, deckY + 0.6, i * span),
-          color: COLORS.render,
-        });
-        parts.push({
-          geometry: framedBox(frame, 1.0, 0.18, 2.2, side, deckY + 1.4, i * span),
-          color: COLORS.white,
-        });
-        parts.push({
-          geometry: framedBox(frame, 0.62, 1.8, 2.0, side, -0.2, i * span),
-          color: COLORS.wetConcrete,
-        });
-      }
-    }
-    for (let i = 0; i < spans; i++) {
-      const middle = (i + 0.5) * span;
-      parts.push({
-        geometry: framedBox(frame, 0.25, 1.7, span - 3.2, -1.2, 3.15, middle),
-        color: COLORS.steel,
-      });
-      for (const y of [2.5, 3.1, 3.7])
-        parts.push({
-          geometry: framedBox(frame, 0.2, 0.16, span - 3.2, -0.98, y, middle),
-          color: COLORS.rail,
-        });
-      parts.push({
-        geometry: framedBox(frame, 1.5, 1.1, 2.2, -0.4, deckY + 0.55, middle),
-        color: COLORS.render,
-      });
-      for (const along of [middle - 3.4, middle + 3.4]) {
-        parts.push({
-          geometry: rodBetween(
-            frame.at(-1.7, deckY, along),
-            frame.at(-1.7, deckY + 4.2, along),
-            0.06,
-            5,
-          ),
-          color: COLORS.rail,
-        });
-        parts.push({
-          geometry: framedBox(frame, 0.7, 0.14, 0.25, -1.4, deckY + 4.2, along),
-          color: COLORS.rail,
-        });
-      }
-    }
-    for (const [end, direction] of [
-      [-1.4, -1],
-      [frame.length + 1.4, 1],
-    ]) {
-      const steps = 9;
-      for (let i = 0; i < steps; i++) {
-        const top = deckY - ((i + 1) / (steps + 1)) * (deckY - 2.9);
-        parts.push({
-          geometry: framedBox(
-            frame,
-            2.4,
-            top + 1,
-            0.42,
-            0,
-            (top - 1) / 2,
-            end + direction * (0.2 + i * 0.4),
-          ),
-          color: COLORS.render,
-        });
-      }
-      for (const side of [-1.2, 1.2]) {
-        parts.push({
-          geometry: rodBetween(
-            frame.at(side, deckY + 1.05, end),
-            frame.at(side, 3.95, end + direction * 3.8),
-            0.05,
-            4,
-          ),
-          color: COLORS.white,
-        });
-        for (const [step, y] of [
-          [1.9, 3.95],
-          [3.8, 2.9],
-        ])
-          parts.push({
-            geometry: framedBox(frame, 0.08, 1.2, 0.08, side, y + 0.5, end + direction * step),
-            color: COLORS.white,
-          });
-      }
-    }
-    addStructure(parts);
-
-    const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(4, 0.9),
-      new THREE.MeshStandardMaterial({
-        map: createSign("DANGER  WEIR", "#c5161d", "#fff"),
-        side: THREE.DoubleSide,
-      }),
-    );
-    sign.position.set(...frame.at(2.02, deckY + 0.65, frame.length / 2));
-    sign.rotation.y = frame.angle - Math.PI / 2;
-    group.add(sign);
   }
 
   /** Paint a simple bordered sign. */
@@ -912,40 +781,7 @@ WeirPool.createStructures = () => {
     addStructure(parts);
   }
 
-  /** Stand a few people about to watch the lifeboat. */
-  function addPeople(spots) {
-    const parts = [];
-    const coats = [0xa33a2c, 0x2b4f73, 0x4f6b3a, 0xd0b060, 0x6a4a70, 0xd8d8d2];
-    spots.forEach(({ at: [x, y, z], facing }, i) => {
-      parts.push({
-        geometry: new THREE.CapsuleGeometry(0.2, 0.5, 3, 7)
-          .scale(1.12, 1, 0.75)
-          .rotateY(facing)
-          .translate(x, y + 1.15, z),
-        color: coats[i % coats.length],
-      });
-      for (const side of [-0.09, 0.09])
-        parts.push({
-          geometry: new THREE.CylinderGeometry(0.09, 0.07, 0.85, 6).translate(
-            x + Math.cos(facing) * side,
-            y + 0.43,
-            z - Math.sin(facing) * side,
-          ),
-          color: i % 2 ? 0x2c3140 : 0x5a5348,
-        });
-      parts.push({
-        geometry: new THREE.SphereGeometry(0.12, 8, 6).translate(x, y + 1.7, z),
-        color: 0xd1a07e,
-      });
-      parts.push({
-        geometry: new THREE.SphereGeometry(0.127, 7, 5, 0, 6.3, 0, 1.5).translate(x, y + 1.72, z),
-        color: i % 3 ? 0x3a2a1e : 0x8d7a55,
-      });
-    });
-    addStructure(parts);
-  }
-
-  /** Furnish the southern riverside walk with railings, lamps, benches and strollers. */
+  /** Furnish the southern riverside walk with railings, lamps and benches, and mark where people stand on it. */
   function addPromenade() {
     const [weirX, weirZ] = world.weir[world.weir.length - 1];
     const from = world.tidalWater.findIndex(([x, z]) => Math.hypot(x - weirX, z - weirZ) < 0.5);
@@ -994,13 +830,14 @@ WeirPool.createStructures = () => {
         });
     }
     addStructure(parts);
-    addPeople(
-      walkPolyline(offsetPolyline(edge, -2), 23, 12).flatMap(({ x, z, angle }, i) => {
-        const person = { at: [x, LEVELS.ground, z], facing: angle + (i % 3) };
-        return i % 3
-          ? [person]
-          : [person, { at: [x + 0.7, LEVELS.ground, z + 0.3], facing: angle + 1 }];
-      }),
+    group.userData.walkSpots = walkPolyline(offsetPolyline(edge, -2), 23, 12).flatMap(
+      ({ x, z }, i) =>
+        i % 3
+          ? [[x, z]]
+          : [
+              [x, z],
+              [x + 0.7, z + 0.3],
+            ],
     );
   }
 
@@ -1244,11 +1081,12 @@ WeirPool.createStructures = () => {
     ];
     addStructure(
       walkPolyline(hamBank, 21, 9).flatMap((spot, i) => narrowboatParts(spot, hullColors[i % 3])),
+      painted,
     );
   }
 
   addWeir();
-  addSluice();
+  addSluices();
   const footbridge = addSuspensionBridge();
   addGirderBridge();
   addPontoons();
@@ -1256,6 +1094,11 @@ WeirPool.createStructures = () => {
   addIslandGangway();
   addPromenade();
   addMooredBoats();
-  group.add(WeirPool.createOrdinaryBuildings(MAP_DATA.buildings, seededRandom(23)).group);
+  const buildings = MAP_DATA.buildings.map((building) => ({
+    ...building,
+    isBuiltElsewhere:
+      WeirPool.lensbury.isBuiltHere(building) || WeirPool.isFerryCornerHouse(building),
+  }));
+  group.add(WeirPool.createOrdinaryBuildings(buildings, seededRandom(23)).group);
   return { group, footbridge };
 };

@@ -46,9 +46,11 @@ WeirPool.createReachScenery = (reach, overrideIsWater) => {
     reaches,
     banks: riverBanks,
     ground,
+    grass,
     planting,
     plantBatches,
     layeredScenery,
+    occlusion,
     tiles,
   } = WeirPool;
   const { LEVELS, BANK_PROFILES } = world;
@@ -206,6 +208,16 @@ WeirPool.createReachScenery = (reach, overrideIsWater) => {
     return plan.read();
   }
 
+  /** Tell what grass must keep off: buildings, whatever is to be left bare, bridges and the piers' ends. */
+  function createTuftPlan() {
+    const plan = planting.createPlantingMap(bounds);
+    for (const { points } of buildings) plan.block(toPoints(points), 0.8);
+    for (const outline of [...design.keepClear, ...design.groundCuts]) plan.block(outline, 0.5);
+    for (const line of [...map.piers, ...bridges]) plan.blockLine(line, 2.5);
+    const { isBlocked } = plan.read();
+    return (x, z) => !isBlocked(x, z) && !planting.isBuiltOver({ x, z });
+  }
+
   /** Plant the reach, a step at a time. */
   function* createVegetation({ species, foliage }) {
     const plan = createPlantingMap();
@@ -284,14 +296,25 @@ WeirPool.createReachScenery = (reach, overrideIsWater) => {
     return mesh;
   }
 
-  /** Merge whatever else is built into one mesh. */
+  /** Merge whatever else is built into a mesh of the parts that are weathered and one of those that are not, if there are both. */
   function createStructures() {
-    const mesh = new THREE.Mesh(
-      mergeParts(design.listParts()),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }),
-    );
-    mesh.castShadow = mesh.receiveShadow = true;
-    return mesh;
+    const parts = design.listParts();
+    return [
+      { members: parts.filter(({ isWeathered }) => !isWeathered), look: {} },
+      {
+        members: parts.filter(({ isWeathered }) => isWeathered),
+        look: WeirPool.surfaceEffects.settingsFor("plain"),
+      },
+    ]
+      .filter(({ members }) => members.length)
+      .map(({ members, look }) => {
+        const mesh = new THREE.Mesh(
+          mergeParts(members),
+          new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, ...look }),
+        );
+        mesh.castShadow = mesh.receiveShadow = true;
+        return mesh;
+      });
   }
 
   /** Build an isWalledAt predicate for a neighbour's cut edge using cutWalled metadata from reaches.js. */
@@ -366,7 +389,6 @@ WeirPool.createReachScenery = (reach, overrideIsWater) => {
           ],
         };
     const ownLayers = describeLayers();
-    const painting = ground.flattenLayers([upstreamSeam, ownLayers, downstreamSeam]);
     const localWaters = [
       map.water,
       ...lakes,
@@ -383,21 +405,13 @@ WeirPool.createReachScenery = (reach, overrideIsWater) => {
     group.userData.bounds = bounds;
     const { extraGround } = design;
     const isContinued = true;
-    const land = yield* ground.layBatchedGround({
-      bounds,
-      waters: localWaters,
-      extraGround,
-      painting,
-      isContinued,
-      name: `${id}-ground`,
-    });
     const built = riverBanks.createMeshes(banks, bankMaterials);
     built.push(...(design.buildWalls?.(banks.flatMap(({ steps }) => steps)) ?? []));
     yield;
     const plants = yield* createVegetation({ species, foliage });
     built.push(WeirPool.createOrdinaryBuildings(buildings, random).group);
     yield;
-    built.push(createStructures());
+    built.push(...createStructures());
     yield;
     for (const landmark of design.buildLandmarks()) {
       if (landmark) built.push(landmark);
@@ -406,7 +420,28 @@ WeirPool.createReachScenery = (reach, overrideIsWater) => {
     if (lakes.length) built.push(createStillWater());
     if (isMoored) built.push(...design.moorBoats());
     yield;
-    group.add(...land);
+    const feet = yield* occlusion.shadeInSteps(built);
+    ownLayers.paths.push(...occlusion.describeGroundShades(bounds, feet, plants));
+    const tufts = [];
+    const land = yield* ground.layBatchedGround({
+      bounds,
+      waters: localWaters,
+      extraGround,
+      painting: ground.flattenLayers([upstreamSeam, ownLayers, downstreamSeam]),
+      isContinued,
+      name: `${id}-ground`,
+      onPainted: (readColor) =>
+        tufts.push(
+          ...grass.createTufts({
+            banks,
+            bounds,
+            readColor,
+            isClear: createTuftPlan(),
+            seed: design.seed,
+          }),
+        ),
+    });
+    group.add(...land, ...tufts);
     group.add(...plantBatches.gather(plants));
     yield;
     const pieces = { name: `${id}-scenery`, pieceAt: design.pieceAt };

@@ -4,12 +4,13 @@
  * layers of one, and what else tells their materials apart is kept with each corner.
  */
 WeirPool.layeredScenery = (() => {
+  const { surfaceEffects } = WeirPool;
   const { finishSteps } = WeirPool.util;
   /**
    * Where everything about a corner is kept, in words of four bytes from its start. Besides the usual, tint is square roots of its
    * colour, as dark ones would show steps otherwise, then its layer of the texture; and finish is its roughness, metalness,
-   * brightness of the sky's light and whether it takes shadows. All but position and uv are bytes. A normal has an unused fourth,
-   * as graphics cards are quickest with groups of four.
+   * brightness of the sky's light, and whether it takes shadows (as TAKES_SHADOWS) plus its code from src/surface-effects.js. All but
+   * position and uv are bytes. A normal has an unused fourth, as graphics cards are quickest with groups of four.
    */
   const POSITION = 0;
   const NORMAL = 3;
@@ -17,6 +18,8 @@ WeirPool.layeredScenery = (() => {
   const TINT = 6;
   const FINISH = 7;
   const CORNER_WORDS = 8;
+  /** Added to the last byte of a finish where shadows fall. It is just over half of the most that a byte can hold. */
+  const TAKES_SHADOWS = 128;
   /** Corners to make room for at first in each piece of scenery. */
   const FIRST_ROOM = 4096;
   /** The most layers that the last byte of a tint has room for. */
@@ -64,12 +67,14 @@ WeirPool.layeredScenery = (() => {
       ? `float layer = floor(vLayer.z + 0.5);
       vec2 dUdx = dFdx(vLayer.xy);
       vec2 dUdy = dFdy(vLayer.xy);
+      vec4 layerTexel = vec4(1.0);
       if (layer > 0.5) {
         if (layer <= smallCount + 0.5) {
-          diffuseColor *= textureGrad(layersSmall, vec3(vLayer.xy, layer - 1.0), dUdx, dUdy);
+          layerTexel = textureGrad(layersSmall, vec3(vLayer.xy, layer - 1.0), dUdx, dUdy);
         } else {
-          diffuseColor *= textureGrad(layers, vec3(vLayer.xy, layer - 1.0 - smallCount), dUdx, dUdy);
+          layerTexel = textureGrad(layers, vec3(vLayer.xy, layer - 1.0 - smallCount), dUdx, dUdy);
         }
+        diffuseColor *= layerTexel;
       }`
       : "diffuseColor *= texture(layers, vec3(vLayer.xy, floor(vLayer.z + 0.5)));";
     const changes = {
@@ -98,6 +103,21 @@ WeirPool.layeredScenery = (() => {
       ${shader.fragmentShader}`;
     for (const [name, code] of Object.entries(changes))
       shader.fragmentShader = swap(shader.fragmentShader, chunk(name), code);
+    if (isBucketed && surfaceEffects.isUsed()) addSurfaceEffects(shader);
+  }
+
+  /** Give relief and weathering to the corners whose finish asks for them. */
+  function addSurfaceEffects(shader) {
+    surfaceEffects.addTo(shader, {
+      code: `int(vFinish.w * 255.0 + 0.5) & ${TAKES_SHADOWS - 1}`,
+      uv: "vLayer.xy",
+      texel: "layerTexel",
+      size: "layer <= smallCount + 0.5 ? textureSize(layersSmall, 0).xy : textureSize(layers, 0).xy",
+      read: (uv) =>
+        `(layer <= smallCount + 0.5
+          ? textureGrad(layersSmall, vec3(${uv}, layer - 1.0), dUdx, dUdy)
+          : textureGrad(layers, vec3(${uv}, layer - 1.0 - smallCount), dUdx, dUdy))`,
+    });
   }
 
   /** Wrap RGBA layer pixels in a mipmapped sRGB DataArrayTexture and release CPU memory after upload. */
@@ -136,7 +156,7 @@ WeirPool.layeredScenery = (() => {
     return createLayerTexture(data, size, images.length, THREE.RepeatWrapping);
   }
 
-  /** Create the material for everything that shares one or two resolution-bucketed layer textures. */
+  /** Create the material for everything that shares one or two resolution-bucketed layer textures, or for painted ground if they are not. */
   function createMaterial(
     { layers, layersSmall = null, smallCount = 0, isBucketed = false },
     settings,
@@ -154,6 +174,7 @@ WeirPool.layeredScenery = (() => {
         shader.uniforms.smallCount = { value: smallCount };
       }
       readLayers(shader, { isBucketed });
+      if (!isBucketed) WeirPool.grass.addDetail(shader);
     };
     return material;
   }
@@ -187,7 +208,7 @@ WeirPool.layeredScenery = (() => {
         material.roughness,
         material.metalness,
         material.envMapIntensity,
-        receiveShadow ? 1 : 0,
+        ((receiveShadow ? TAKES_SHADOWS : 0) + surfaceEffects.codeOf(material)) / 255,
       ].map((value) => Math.round(value * 255)),
       layer,
       isTwoSided: material.side === THREE.DoubleSide,

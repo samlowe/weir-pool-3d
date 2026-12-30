@@ -160,6 +160,8 @@
       ...new URLSearchParams(location.search),
     ]);
 
+  WeirPool.effects.applyAddress(options);
+
   const canvas = element("scene");
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -219,6 +221,7 @@
   lifeboat.root.rotation.order = "YXZ";
   const unreflectedActors = [footbridgePeople.group, lockPeople.group, pontoonWatcher.mesh];
   const unreflected = [spray.group, ...unreflectedActors];
+  for (const { group } of [structures, slipway]) WeirPool.occlusion.shade(group);
   addToScene([structures.group, traffic.group, wildlife.group, slipway.group]);
   addToScene(unreflectedActors, { isReflected: false });
   const reachBuilder = WeirPool.createReachBuilder({
@@ -232,9 +235,11 @@
     addScenery: addReach,
     removeReach,
   });
+  const ferryRoad = WeirPool.createFerryRoad();
   const fixedScenery = [structures.group];
   for (const createScenery of [
-    WeirPool.createFerryRoad,
+    () => ferryRoad,
+    WeirPool.createQuayWest,
     WeirPool.createFerrySlipway,
     WeirPool.createFootbridgeBeach,
     WeirPool.createWharf,
@@ -242,6 +247,7 @@
     WeirPool.createWharfFlats,
     WeirPool.createRiversideFlats,
     WeirPool.createManorRoadFlats,
+    WeirPool.lensbury.create,
     WeirPool.createTwickenhamRoad,
     WeirPool.createBoatTestReach,
     WeirPool.createMallardPlace,
@@ -253,11 +259,14 @@
     },
     WeirPool.createObelisk,
   ]) {
-    const scenery = createScenery();
+    const scenery = WeirPool.occlusion.shade(createScenery());
     addToScene([scenery]);
     fixedScenery.push(scenery);
   }
-  const hazyScenery = findHazyScenery(fixedScenery);
+  const weirPoolPeople = WeirPool.createWeirPoolPeople(fixedScenery);
+  unreflected.push(weirPoolPeople.group);
+  addToScene([weirPoolPeople.group], { isReflected: false });
+  const hazyScenery = findHazyScenery([...fixedScenery, weirPoolPeople.group]);
   scene.traverse((object) => object.geometry && WeirPool.util.releaseGeometry(object));
 
   const held = new Set();
@@ -950,6 +959,7 @@
   function applyTier(nextIndex) {
     tierIndex = nextIndex;
     const tier = QUALITY_TIERS[tierIndex];
+    WeirPool.effects.setTier(tierIndex);
     water.setReflectionQuality({
       maxEdge: tier.reflectionEdge,
       interval: tier.reflectionInterval,
@@ -1035,6 +1045,10 @@
   }
 
   const chart = WeirPool.createChart(element("map"));
+  const frameStats =
+    options.has("fr") && options.get("fr") !== "off"
+      ? WeirPool.createFrameStats(renderer, () => tierIndex)
+      : null;
 
   /** Run the boat physics in fixed steps. */
   function simulate(dt) {
@@ -1061,6 +1075,7 @@
 
   /** Advance and draw one frame, changing the resolution first if need be, never after drawing. */
   function frame(now) {
+    const workStart = frameStats ? performance.now() : 0;
     const elapsed = Math.max(0, now - lastFrame);
     lastFrame = now;
     if (!options.has("fixed") && !didBuildLastFrame) adaptQuality(elapsed, elapsed / 1000);
@@ -1070,12 +1085,14 @@
     lifeboat.root.position.set(boat.x, boat.y, boat.z);
     lifeboat.root.rotation.set(boat.pitch, boat.heading, boat.roll);
     lifeboat.animate(boat, time, dt);
+    if (ferryRoad.visible) ferryRoad.userData.animateFlags(time);
     slipway.update(time, dt, boat, launch);
     footbridgePeople.update({ time, dt, boat });
     WeirPool.richmondBridgePeople?.update({ time, dt, boat });
     WeirPool.richmondStrollers?.update({ time, dt, boat });
     lockPeople.update({ time, dt, boat });
     pontoonWatcher.update({ time, dt, boat });
+    weirPoolPeople.update({ time, dt, boat, camera });
     lifeboat.crew[0].person.visible = !cameras.hidesHelm();
     cameras.update(boat, Math.max(dt, 0.0001), launch);
     spray.update(boat, dt, camera.position);
@@ -1109,6 +1126,7 @@
     refreshStatus(dt);
     refreshSpeed();
     didBuildLastFrame = !isTravelPaused && buildReachesAhead(elapsed);
+    frameStats?.update(now, workStart);
   }
 
   /** Describe the trip as it stands in the terms of the page address, with autopilot added if that is driving. */
@@ -1225,6 +1243,7 @@
       reachBuilder,
       travelTo,
       qualityTier: () => tierIndex,
+      applyTier,
     };
     renderer.setAnimationLoop(revealFirstFrame);
   }

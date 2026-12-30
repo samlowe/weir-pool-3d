@@ -68,6 +68,7 @@ WeirPool.REACH_MANIFEST = {
   petersham: {
     bakedField: "src/baked-fields/petersham.js",
     deps: [
+      "src/ham-house-boathouse.js",
       "src/ham-house-marble-hill.js",
       "src/ham-house-slip.js",
       "src/ham-house-ice-cream-van.js",

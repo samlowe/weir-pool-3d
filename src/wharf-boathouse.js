@@ -822,11 +822,13 @@ WeirPool.createWharfBoathouse = () => {
   const materials = {
     timber: new THREE.MeshStandardMaterial({
       map: createPlankTexture(),
+      ...WeirPool.surfaceEffects.settingsFor("boards"),
       vertexColors: true,
       roughness: 0.92,
     }),
     tiles: new THREE.MeshStandardMaterial({
       map: createTileTexture(),
+      ...WeirPool.surfaceEffects.settingsFor("tiles"),
       vertexColors: true,
       roughness: 0.85,
     }),

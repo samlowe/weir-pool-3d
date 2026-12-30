@@ -1,75 +1,9 @@
 /* Stand-up paddleboarders on inflatable boards. Local axes: +Z forward, +X port, +Y up, waterline at Y = 0. */
 
-/**
- * Create an adult in a buoyancy aid on an inflatable board, with a paddle and an ankle leash.
- *
- * @param {object} [options]
- * @param {object} [options.colors] Overrides for board, pad, rail, vest, top, bottoms, skin, hair and cap (null for none) colours,
- *   and hasPonytail.
- * @returns {{root: THREE.Group, animate: Function}} The model, and animate({ time, dt, speed, wobble, isKneeling }): the
- *   speed in metres per second sets the paddling rate, with a rest when stopped; wobble from 0 to 1 rocks the board and
- *   makes its rider balance; isKneeling is reached and left smoothly in about a second.
- */
-WeirPool.createPaddleboarder = ({ colors: colorOptions = {} } = {}) => {
-  const { clamp, lerp, smoothstep, rodBetween } = WeirPool.util;
-  const { damp, degToRad } = THREE.MathUtils;
-  const { createRig, addFigure, blob, BODY, REACH } = WeirPool.figures;
-
-  const colors = {
-    board: 0x1f9aa8,
-    pad: 0x39424a,
-    rail: 0xf1f1ec,
-    vest: 0xe8641e,
-    top: 0x31475c,
-    bottoms: 0x20242b,
-    skin: 0xd49a78,
-    hair: 0x4a3222,
-    hasPonytail: false,
-    cap: null,
-    ...colorOptions,
-  };
+/** Inflatable SUP shared by the paddlers and the boards ashore. */
+WeirPool.paddleboard = (() => {
+  const { clamp, rodBetween } = WeirPool.util;
   const BOARD = { length: 3.25, halfWidth: 0.4, bottom: -0.045, deck: 0.085 };
-  const STANCE = 0.17;
-
-  /** Paddle measurements in metres, from the top grip along the shaft. */
-  const PADDLE = { length: 1.98, blade: 0.42, lowGrip: 0.66 };
-  /** Strokes made on one side before changing hands, and how long the change takes, measured in strokes. */
-  const STROKES_PER_SIDE = 4;
-  const CHANGE_LENGTH = 1.1;
-  const SIDE_LENGTH = STROKES_PER_SIDE + CHANGE_LENGTH;
-  const ARM_LIMIT = REACH;
-  const CRUISING_SPEED = 1.3;
-
-  const X_AXIS = new THREE.Vector3(1, 0, 0);
-  const Y_AXIS = new THREE.Vector3(0, 1, 0);
-  const Z_AXIS = new THREE.Vector3(0, 0, 1);
-
-  const root = new THREE.Group();
-  const rig = createRig();
-  const craftSpace = new THREE.Matrix4();
-  const board = rig.addBone();
-  const paddle = rig.addBone();
-  const leashEnds = [0, 1].map(() => rig.addBone());
-  const { pose, shoulders, solveTorso, solve } = addFigure(rig, {
-    base: craftSpace,
-    look: {
-      skin: colors.skin,
-      hair: colors.hair,
-      hasPonytail: colors.hasPonytail,
-      cap: colors.cap,
-      top: colors.top,
-      sleeve: 0.6,
-      bottoms: colors.bottoms,
-      leg: 1.45,
-      socks: null,
-      shoes: colors.skin,
-      vest: colors.vest,
-    },
-  });
-  addBoard();
-  addPaddle();
-  addLeash();
-  root.add(rig.finish(2.6));
 
   /** Half the width of the board at a share of the way from tail (0) to nose (1). */
   function halfWidthAt(along) {
@@ -108,16 +42,19 @@ WeirPool.createPaddleboarder = ({ colors: colorOptions = {} } = {}) => {
   }
 
   /** Add the board, its rounded rails, deck pad, bungee, valve and fin. */
-  function addBoard() {
+  function parts(colors) {
+    const result = [];
+    /** Collect plain geometry for either a rig or a static mesh. */
+    const add = (geometry, color) => result.push({ geometry, color });
     const { deck, bottom } = BOARD;
     const middle = (deck + bottom) / 2;
     const bulge = [1, 0.7, 0, -0.7, -1].map((turn) => {
       const angle = (turn * Math.PI) / 2;
       return [1 - 0.13 * (1 - Math.cos(angle)), middle + Math.sin(angle) * (deck - middle)];
     });
-    rig.addPart(boardGeometry([...bulge].reverse()), board, colors.rail);
-    rig.addPart(boardGeometry(bulge.map(([across, y]) => [-across, y])), board, colors.rail);
-    rig.addPart(
+    add(boardGeometry([...bulge].reverse()), colors.rail);
+    add(boardGeometry(bulge.map(([across, y]) => [-across, y])), colors.rail);
+    add(
       boardGeometry([
         [0.88, deck],
         [0.4, deck + 0.004],
@@ -125,14 +62,9 @@ WeirPool.createPaddleboarder = ({ colors: colorOptions = {} } = {}) => {
         [-0.4, deck + 0.004],
         [-0.88, deck],
       ]),
-      board,
       colors.board,
     );
-    rig.addPart(
-      new THREE.BoxGeometry(0.58, 0.01, 1.55).translate(0, deck + 0.004, -0.2),
-      board,
-      colors.pad,
-    );
+    add(new THREE.BoxGeometry(0.58, 0.01, 1.55).translate(0, deck + 0.004, -0.2), colors.pad);
     const cords = [
       [-0.2, 0.75, 0.2, 1.05],
       [0.2, 0.75, -0.2, 1.05],
@@ -142,17 +74,85 @@ WeirPool.createPaddleboarder = ({ colors: colorOptions = {} } = {}) => {
     const riseAt = (z) =>
       deck + 0.013 + 0.12 * Math.pow(Math.max(z / BOARD.length - 0.1, 0) / 0.4, 2);
     for (const [x0, z0, x1, z1] of cords)
-      rig.addPart(
-        rodBetween([x0, riseAt(z0), z0], [x1, riseAt(z1), z1], 0.006, 4),
-        board,
-        0x202327,
-      );
-    rig.addPart(
-      new THREE.BoxGeometry(0.012, 0.2, 0.16).translate(0, bottom - 0.09, -1.25),
-      board,
-      0x24272b,
-    );
+      add(rodBetween([x0, riseAt(z0), z0], [x1, riseAt(z1), z1], 0.006, 4), 0x202327);
+    add(new THREE.BoxGeometry(0.012, 0.2, 0.16).translate(0, bottom - 0.09, -1.25), 0x24272b);
+    return result;
   }
+
+  return { size: BOARD, parts };
+})();
+
+/**
+ * Create an adult in a buoyancy aid on an inflatable board, with a paddle and an ankle leash.
+ *
+ * @param {object} [options]
+ * @param {object} [options.colors] Overrides for board, pad, rail, vest, top, bottoms, skin, hair and cap (null for none) colours,
+ *   and hasPonytail.
+ * @returns {{root: THREE.Group, animate: Function}} The model, and animate({ time, dt, speed, wobble, isKneeling }): the
+ *   speed in metres per second sets the paddling rate, with a rest when stopped; wobble from 0 to 1 rocks the board and
+ *   makes its rider balance; isKneeling is reached and left smoothly in about a second.
+ */
+WeirPool.createPaddleboarder = ({ colors: colorOptions = {} } = {}) => {
+  const { clamp, lerp, smoothstep, rodBetween } = WeirPool.util;
+  const { damp, degToRad } = THREE.MathUtils;
+  const { createRig, addFigure, blob, BODY, REACH } = WeirPool.figures;
+
+  const colors = {
+    board: 0x1f9aa8,
+    pad: 0x39424a,
+    rail: 0xf1f1ec,
+    vest: 0xe8641e,
+    top: 0x31475c,
+    bottoms: 0x20242b,
+    skin: 0xd49a78,
+    hair: 0x4a3222,
+    hasPonytail: false,
+    cap: null,
+    ...colorOptions,
+  };
+  const BOARD = WeirPool.paddleboard.size;
+  const STANCE = 0.17;
+
+  /** Paddle measurements in metres, from the top grip along the shaft. */
+  const PADDLE = { length: 1.98, blade: 0.42, lowGrip: 0.66 };
+  /** Strokes made on one side before changing hands, and how long the change takes, measured in strokes. */
+  const STROKES_PER_SIDE = 4;
+  const CHANGE_LENGTH = 1.1;
+  const SIDE_LENGTH = STROKES_PER_SIDE + CHANGE_LENGTH;
+  const ARM_LIMIT = REACH;
+  const CRUISING_SPEED = 1.3;
+
+  const X_AXIS = new THREE.Vector3(1, 0, 0);
+  const Y_AXIS = new THREE.Vector3(0, 1, 0);
+  const Z_AXIS = new THREE.Vector3(0, 0, 1);
+
+  const root = new THREE.Group();
+  const rig = createRig();
+  const craftSpace = new THREE.Matrix4();
+  const board = rig.addBone();
+  const paddle = rig.addBone();
+  const leashEnds = [0, 1].map(() => rig.addBone());
+  const { pose, shoulders, solveTorso, solve } = addFigure(rig, {
+    base: craftSpace,
+    look: {
+      skin: colors.skin,
+      hair: colors.hair,
+      hasPonytail: colors.hasPonytail,
+      cap: colors.cap,
+      top: colors.top,
+      sleeve: 0.6,
+      bottoms: colors.bottoms,
+      leg: 1.45,
+      socks: null,
+      shoes: colors.skin,
+      vest: colors.vest,
+    },
+  });
+  for (const { geometry, color } of WeirPool.paddleboard.parts(colors))
+    rig.addPart(geometry, board, color);
+  addPaddle();
+  addLeash();
+  root.add(rig.finish(2.6));
 
   /** Add the paddle, modelled hanging down from its top grip, with its blade facing forward and back. */
   function addPaddle() {
