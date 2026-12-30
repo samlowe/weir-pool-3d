@@ -47,6 +47,28 @@ WeirPool.figures = (() => {
     hasOpenHands: false,
   };
 
+  /**
+   * How finely figures are modelled: corners round the body and each limb, the angles of the rings that round off a limb's ends,
+   * and whether they have ears, a nose, a mouth and hands with separate fingers. Coarse ones have about half the triangles.
+   */
+  const DETAIL = {
+    fine: {
+      bodySides: 12,
+      limbSides: 8,
+      domes: [75, 40],
+      crown: [11, 5],
+      shoe: [8, 6],
+      hasFeatures: true,
+    },
+    coarse: {
+      bodySides: 8,
+      limbSides: 5,
+      domes: [50],
+      crown: [8, 3],
+      shoe: [6, 4],
+      hasFeatures: false,
+    },
+  };
   const SIDES = [1, -1];
   const X_AXIS = new THREE.Vector3(1, 0, 0);
   const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -147,7 +169,7 @@ WeirPool.figures = (() => {
    * @param {Array<{from: number, color: number, thickness: number, flare: number}>} bands Colours down the limb, with any
    *   extra thickness of cloth, and more of it that builds up from nothing at the top to its full amount halfway down.
    */
-  function limb(length, profile, bands, sides = 8) {
+  function limb(length, profile, bands, { limbSides, domes } = DETAIL.fine) {
     const bandAt = (t) => bands.filter(({ from }) => t >= from).pop() ?? bands[0];
     const radiusAt = (t) => {
       const next = Math.max(
@@ -167,14 +189,14 @@ WeirPool.figures = (() => {
         return { y: -t * length, rx: radius, rz: radius, color: bandAt(t).color };
       });
     const dome = (ring, up) =>
-      [75, 40].map((degrees) => {
+      domes.map((degrees) => {
         const angle = THREE.MathUtils.degToRad(degrees);
         const radius = ring.rx * Math.cos(angle);
         return { ...ring, y: ring.y + up * ring.rx * Math.sin(angle), rx: radius, rz: radius };
       });
     return loft(
       [...dome(rings[0], 1), ...rings, ...dome(rings[rings.length - 1], -1).reverse()],
-      sides,
+      limbSides,
     );
   }
 
@@ -191,8 +213,8 @@ WeirPool.figures = (() => {
     rows.map(([y, rx, rz, z]) => ({ y: y + rise, rx, rz, z, color }));
 
   /** Create a cap of hair or cloth over the crown, tilted back so that it is high in front and low behind. */
-  const crown = (radii, tilt, extent) =>
-    new THREE.SphereGeometry(1, 11, 5, 0, Math.PI * 2, 0, Math.PI * extent)
+  const crown = (radii, tilt, extent, [across, down] = DETAIL.fine.crown) =>
+    new THREE.SphereGeometry(1, across, down, 0, Math.PI * 2, 0, Math.PI * extent)
       .scale(...radii)
       .rotateX(-tilt)
       .translate(0, 0.012, -0.013);
@@ -231,8 +253,10 @@ WeirPool.figures = (() => {
   /**
    * Create a rig: a set of rigid or blended parts, each moved by bones, that become a single skinned mesh.
    * Add bones, parts and figures first, call finish once, then move things and call commit once a frame.
+   * @param {{isCoarse: boolean}} [options] Whether its figures are modelled coarsely, for crowds seen from a distance.
    */
-  function createRig() {
+  function createRig({ isCoarse = false } = {}) {
+    const detail = isCoarse ? DETAIL.coarse : DETAIL.fine;
     const rests = [];
     const data = { position: [], normal: [], color: [], skinIndex: [], skinWeight: [] };
     const index = [];
@@ -296,7 +320,9 @@ WeirPool.figures = (() => {
       const geometry = new THREE.BufferGeometry();
       for (const name of ["position", "normal", "color"])
         geometry.setAttribute(name, new THREE.Float32BufferAttribute(data[name], 3));
-      geometry.setAttribute("skinIndex", new THREE.Uint8BufferAttribute(data.skinIndex, 4));
+      const BoneNumbers =
+        rests.length > 256 ? THREE.Uint16BufferAttribute : THREE.Uint8BufferAttribute;
+      geometry.setAttribute("skinIndex", new BoneNumbers(data.skinIndex, 4));
       geometry.setAttribute("skinWeight", new THREE.Uint8BufferAttribute(data.skinWeight, 4, true));
       geometry.setIndex(index);
       geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius);
@@ -312,13 +338,14 @@ WeirPool.figures = (() => {
     /** Send this frame's bone placements to the graphics card when the mesh is next drawn. */
     const commit = () => (skeleton.isChanged = true);
 
-    return { addBone, addPart, placeBone, finish, commit };
+    return { addBone, addPart, placeBone, finish, commit, detail };
   }
 
   /* ---------- Figures ---------- */
 
   /** Add the head and neck. */
   function addHead(rig, bones, look) {
+    const { bodySides, hasFeatures } = rig.detail;
     const rise = BODY.waist + BODY.neckRise + BODY.neck;
     const size = look.headSize;
     const add = (geometry, color) =>
@@ -331,17 +358,20 @@ WeirPool.figures = (() => {
           ...skull,
           { ...skull[6], y: -0.115, rx: 0.015, rz: 0.015 },
         ],
-        12,
+        bodySides,
       ),
     );
-    add(blob([0, -0.018, 0.093], [0.011, 0.024, 0.016], 5, 4), look.skin);
-    add(blob([0, -0.06, 0.084], [0.021, 0.0055, 0.008], 5, 3), 0x9a4f45);
+    if (hasFeatures) {
+      add(blob([0, -0.018, 0.093], [0.011, 0.024, 0.016], 5, 4), look.skin);
+      add(blob([0, -0.06, 0.084], [0.021, 0.0055, 0.008], 5, 3), 0x9a4f45);
+    }
     for (const side of SIDES) {
       add(blob([side * 0.03, 0.01, 0.0835], [0.0095, 0.0065, 0.006], 5, 3), 0x231a16);
       add(blob([side * 0.03, 0.031, 0.0835], [0.018, 0.0045, 0.007], 5, 3), look.hair);
-      add(blob([side * 0.076, -0.008, -0.004], [0.01, 0.028, 0.017], 5, 4), look.skin);
+      if (hasFeatures)
+        add(blob([side * 0.076, -0.008, -0.004], [0.01, 0.028, 0.017], 5, 4), look.skin);
     }
-    add(crown([0.084, 0.099, 0.107], 0.62, 0.56), look.hair);
+    add(crown([0.084, 0.099, 0.107], 0.62, 0.56, rig.detail.crown), look.hair);
     if (look.hasPonytail) add(blob([0, -0.04, -0.128], [0.026, 0.085, 0.03]), look.hair);
     if (look.cap !== null) {
       add(crown([0.089, 0.104, 0.112], 0.22, 0.47), look.cap);
@@ -355,6 +385,7 @@ WeirPool.figures = (() => {
           [1, 0.062],
         ],
         [{ from: 0, color: look.skin }],
+        rig.detail,
       ).translate(0, rise - 0.06, 0.004),
       bones.chest,
       undefined,
@@ -373,7 +404,7 @@ WeirPool.figures = (() => {
     }));
     const end = rows[rows.length - 1];
     rig.addPart(
-      loft([...rows, { ...end, y: -0.125, rx: 0.06, rz: 0.05 }], 12),
+      loft([...rows, { ...end, y: -0.125, rx: 0.06, rz: 0.05 }], rig.detail.bodySides),
       bones.pelvis,
       undefined,
       blend,
@@ -394,6 +425,9 @@ WeirPool.figures = (() => {
     blob([0.002 * side, -0.122, -0.012], [0.036, 0.052, 0.013], 7, 4),
     blob([-side * 0.042, -0.062, -0.01], [0.013, 0.038, 0.014], 5, 3),
   ];
+
+  /** Create an open hand as one flat shape hanging down from the wrist. */
+  const mittenHand = () => [blob([0, -0.088, -0.006], [0.038, 0.085, 0.017], 6, 4)];
 
   /** Create the parts of a hand closed round a bar that runs along X. */
   const closedHand = (side) => [
@@ -420,9 +454,13 @@ WeirPool.figures = (() => {
       [0.3, 0.04],
       [1, 0.026],
     ];
-    rig.addPart(hang(limb(BODY.upperArm, upper, upperBands), 0), bones.upperArm);
-    rig.addPart(hang(limb(BODY.foreArm, lower, lowerBands), BODY.upperArm), bones.foreArm);
-    const parts = look.hasOpenHands ? openHand(side) : closedHand(side);
+    rig.addPart(hang(limb(BODY.upperArm, upper, upperBands, rig.detail), 0), bones.upperArm);
+    rig.addPart(
+      hang(limb(BODY.foreArm, lower, lowerBands, rig.detail), BODY.upperArm),
+      bones.foreArm,
+    );
+    const open = rig.detail.hasFeatures ? openHand : mittenHand;
+    const parts = look.hasOpenHands ? open(side) : closedHand(side);
     for (const part of parts) rig.addPart(hang(part, REACH), bones.hand, look.skin);
   }
 
@@ -460,9 +498,13 @@ WeirPool.figures = (() => {
       looseness: look.looseLegs,
     });
     if (look.socks !== null) shinBands.push({ from: 0.72, color: look.socks, thickness: 0.003 });
-    rig.addPart(hang(limb(BODY.thigh, thigh, thighBands), 0), bones.thigh);
-    rig.addPart(hang(limb(BODY.shin, shin, shinBands), BODY.thigh), bones.shin);
-    const shoe = blob([0, SHOE.y, SHOE.z], [0.045, SHOE.halfHeight, SHOE.halfLength], 8, 6);
+    rig.addPart(hang(limb(BODY.thigh, thigh, thighBands, rig.detail), 0), bones.thigh);
+    rig.addPart(hang(limb(BODY.shin, shin, shinBands, rig.detail), BODY.thigh), bones.shin);
+    const shoe = blob(
+      [0, SHOE.y, SHOE.z],
+      [0.045, SHOE.halfHeight, SHOE.halfLength],
+      ...rig.detail.shoe,
+    );
     const { position } = shoe.attributes;
     for (let i = 0; i < position.count; i++)
       position.setY(i, Math.max(position.getY(i), SHOE.sole));
@@ -523,7 +565,7 @@ WeirPool.figures = (() => {
    * Add a person to a rig.
    *
    * The figure faces +Z in its own space, with +X to their left and +Y up. Set the values in pose, then call solve.
-   * About 2,300 triangles and 15 bones.
+   * About 2,300 triangles, or about half as many on a coarse rig, and 15 bones.
    *
    * @param {object} rig From createRig, not yet finished.
    * @param {object} options

@@ -39,6 +39,7 @@ WeirPool.createFerryRoad = () => {
   };
   const FLAG_COLORS = [0xd8262c, 0xf2c230, 0x7a4fa3, 0x8fbf3a, 0xe8742c, 0x3f78bd, 0xe2467a];
   const random = seededRandom(71);
+  const patrons = [];
   const buckets = {
     paint: [],
     boards: [],
@@ -785,35 +786,28 @@ WeirPool.createFerryRoad = () => {
     }
   }
 
-  /** Seat or stand a simple customer. */
-  function addPerson(frame, x, z, isSeated, index) {
+  /**
+   * Mark where a customer sits or stands, for src/weir-pool-people.js to people.
+   * @param {object} frame The frame that x, z and facing are measured in.
+   * @param {number} facing Turn of the person from the frame's +Z towards its +X.
+   * @param {number} index Picks the colours of their top and hair.
+   * @param {{seat: string, table: object}} [at] The kind of seat and the table they sit at, for one who is not standing.
+   */
+  function addPatron(frame, x, z, facing, index, at = {}) {
     const coats = [0xf0efea, 0x2f4a6b, 0xa8383a, 0x3f7f86, 0x202326, 0x7d9a4a, 0xd9a24a, 0x8d6fa0];
     const hair = [0x4a3424, 0xd8d5cc, 0x20190f, 0xa67c46];
-    const seat = isSeated ? 0.45 : 0.85;
-    frame.add(
-      "paint",
-      coats[index % coats.length],
-      new THREE.CapsuleGeometry(0.19, 0.34, 2, 6).translate(x, seat + 0.38, z),
-    );
-    frame.add(
-      "paint",
-      0xd2a182,
-      new THREE.SphereGeometry(0.115, 6, 5).translate(x, seat + 0.86, z),
-    );
-    frame.add(
-      "paint",
-      hair[index % hair.length],
-      new THREE.SphereGeometry(0.125, 6, 3, 0, 6.3, 0, 1.4).translate(x, seat + 0.89, z),
-    );
-    frame.add(
-      "paint",
-      0x343a48,
-      new THREE.CylinderGeometry(0.16, 0.12, seat, 6).translate(x, seat / 2, z),
-    );
+    patrons.push({
+      ...at,
+      at: frame.matrix
+        .clone()
+        .multiply(new THREE.Matrix4().makeRotationY(facing).setPosition(x, 0, z)),
+      look: { top: coats[index % coats.length], hair: hair[index % hair.length] },
+    });
   }
 
   /** Set out a round cafe table with bright chairs and some customers. */
   function addCafeTable(frame, x, z, index) {
+    const table = {};
     frame.add(
       "paint",
       0xd8d5cb,
@@ -827,7 +821,16 @@ WeirPool.createFerryRoad = () => {
       const color = FLAG_COLORS[(index + seat) % FLAG_COLORS.length];
       chair.box("paint", color, [-0.2, 0.2], [0.4, 0.45], [-0.2, 0.2]);
       chair.box("paint", color, [-0.2, 0.2], [0.45, 0.85], [-0.22, -0.18]);
-      if ((index + seat) % 3) addPerson(frame, cx, cz, true, index * 3 + seat);
+      for (const legX of [-0.18, 0.18])
+        for (const legZ of [-0.18, 0.18])
+          chair.box(
+            "paint",
+            color,
+            [legX - 0.018, legX + 0.018],
+            [0, 0.4],
+            [legZ - 0.018, legZ + 0.018],
+          );
+      if ((index + seat) % 3) addPatron(chair, 0, 0, 0, index * 3 + seat, { seat: "cafe", table });
     }
   }
 
@@ -1237,8 +1240,8 @@ WeirPool.createFerryRoad = () => {
       [7.3, -9.3],
       [12.4, -9.6],
     ].forEach(([x, z], i) => addCafeTable(quayside, x, z, i));
-    addPerson(quayside, 5.4, -1.8, false, 0);
-    addPerson(quayside, 6.6, -6.6, false, 3);
+    addPatron(quayside, 5.4, -1.8, Math.PI / 2, 0);
+    addPatron(quayside, 6.6, -6.6, Math.PI / 2 - 0.6, 3);
     quayside.box("paint", COLORS.timber, [8.6, 15.4], [0.45, 1.05], [-7.4, -6.6]);
     for (const x of [8.9, 12, 15.1])
       quayside.box("paint", 0x5b4c3b, [x - 0.08, x + 0.08], [0, 0.45], [-7.3, -6.7]);
@@ -1417,13 +1420,15 @@ WeirPool.createFerryRoad = () => {
       COLORS.terracotta,
       new THREE.CylinderGeometry(0.07, 0.05, 0.11, 6).translate(0, 0.81, 0),
     );
+    const party = {};
     for (let i = 0; i < customers; i++)
-      addPerson(
+      addPatron(
         table,
         0.5 - half + ((i * 0.9) % (length - 0.8)),
         i % 2 ? -0.74 : 0.74,
-        true,
+        i % 2 ? 0 : Math.PI,
         Math.floor(random() * 8),
+        { seat: "bench", table: party },
       );
   }
 
@@ -2407,6 +2412,7 @@ WeirPool.createFerryRoad = () => {
   addTideEnd();
 
   const group = new THREE.Group();
+  group.userData.patrons = patrons;
   const materials = createMaterials();
   for (const [name, parts] of Object.entries(buckets)) {
     const mesh = new THREE.Mesh(mergeParts(parts), materials[name]);

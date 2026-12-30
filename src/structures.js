@@ -917,40 +917,7 @@ WeirPool.createStructures = () => {
     addStructure(parts);
   }
 
-  /** Stand a few people about to watch the lifeboat. */
-  function addPeople(spots) {
-    const parts = [];
-    const coats = [0xa33a2c, 0x2b4f73, 0x4f6b3a, 0xd0b060, 0x6a4a70, 0xd8d8d2];
-    spots.forEach(({ at: [x, y, z], facing }, i) => {
-      parts.push({
-        geometry: new THREE.CapsuleGeometry(0.2, 0.5, 3, 7)
-          .scale(1.12, 1, 0.75)
-          .rotateY(facing)
-          .translate(x, y + 1.15, z),
-        color: coats[i % coats.length],
-      });
-      for (const side of [-0.09, 0.09])
-        parts.push({
-          geometry: new THREE.CylinderGeometry(0.09, 0.07, 0.85, 6).translate(
-            x + Math.cos(facing) * side,
-            y + 0.43,
-            z - Math.sin(facing) * side,
-          ),
-          color: i % 2 ? 0x2c3140 : 0x5a5348,
-        });
-      parts.push({
-        geometry: new THREE.SphereGeometry(0.12, 8, 6).translate(x, y + 1.7, z),
-        color: 0xd1a07e,
-      });
-      parts.push({
-        geometry: new THREE.SphereGeometry(0.127, 7, 5, 0, 6.3, 0, 1.5).translate(x, y + 1.72, z),
-        color: i % 3 ? 0x3a2a1e : 0x8d7a55,
-      });
-    });
-    addStructure(parts, painted);
-  }
-
-  /** Furnish the southern riverside walk with railings, lamps, benches and strollers. */
+  /** Furnish the southern riverside walk with railings, lamps and benches, and mark where people stand on it. */
   function addPromenade() {
     const [weirX, weirZ] = world.weir[world.weir.length - 1];
     const from = world.tidalWater.findIndex(([x, z]) => Math.hypot(x - weirX, z - weirZ) < 0.5);
@@ -999,13 +966,14 @@ WeirPool.createStructures = () => {
         });
     }
     addStructure(parts);
-    addPeople(
-      walkPolyline(offsetPolyline(edge, -2), 23, 12).flatMap(({ x, z, angle }, i) => {
-        const person = { at: [x, LEVELS.ground, z], facing: angle + (i % 3) };
-        return i % 3
-          ? [person]
-          : [person, { at: [x + 0.7, LEVELS.ground, z + 0.3], facing: angle + 1 }];
-      }),
+    group.userData.walkSpots = walkPolyline(offsetPolyline(edge, -2), 23, 12).flatMap(
+      ({ x, z }, i) =>
+        i % 3
+          ? [[x, z]]
+          : [
+              [x, z],
+              [x + 0.7, z + 0.3],
+            ],
     );
   }
 

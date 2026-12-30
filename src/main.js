@@ -260,7 +260,10 @@
     addToScene([scenery]);
     fixedScenery.push(scenery);
   }
-  const hazyScenery = findHazyScenery(fixedScenery);
+  const weirPoolPeople = WeirPool.createWeirPoolPeople(fixedScenery);
+  unreflected.push(weirPoolPeople.group);
+  addToScene([weirPoolPeople.group], { isReflected: false });
+  const hazyScenery = findHazyScenery([...fixedScenery, weirPoolPeople.group]);
   scene.traverse((object) => object.geometry && WeirPool.util.releaseGeometry(object));
 
   const held = new Set();
@@ -1085,6 +1088,7 @@
     WeirPool.richmondStrollers?.update({ time, dt, boat });
     lockPeople.update({ time, dt, boat });
     pontoonWatcher.update({ time, dt, boat });
+    weirPoolPeople.update({ time, dt, boat, camera });
     lifeboat.crew[0].person.visible = !cameras.hidesHelm();
     cameras.update(boat, Math.max(dt, 0.0001), launch);
     spray.update(boat, dt, camera.position);

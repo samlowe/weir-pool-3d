@@ -173,7 +173,7 @@ WeirPool.richmondBridgePeople = (() => {
    */
   function build(site, pavementAt) {
     const { createRig, drift, watch, settle, shiftWeight } = WeirPool.figures;
-    const { createCast, createStroller, layHand, lookOf } = WeirPool.bridgePeople;
+    const { createCast, createStroller, layHand, addDressed, hangHold } = WeirPool.bridgePeople;
     const { createGreeter } = WeirPool.footbridgeGreeting;
     const { seededRandom } = WeirPool.util;
 
@@ -185,13 +185,6 @@ WeirPool.richmondBridgePeople = (() => {
     const lifeboat = { position: new THREE.Vector3(), hasJumped: false, isPassingUnder: false };
     const lastPosition = new THREE.Vector3(Infinity, 0, 0);
     const nobodyPassing = { z: Infinity, way: 0 };
-
-    /** Add someone with their extras. */
-    function addPerson(details, place) {
-      const person = cast.addPerson({ ...place, scale: details.scale, look: lookOf(details) });
-      for (const [extra, ...colors] of details.extras) cast[extra](person, ...colors);
-      return person;
-    }
 
     /** Let a person greet the boat in a manner of their own. */
     const greet = (person, manner) =>
@@ -215,7 +208,7 @@ WeirPool.richmondBridgePeople = (() => {
     /** Someone at a parapet who shifts their weight, looks about and waves. */
     function createStander(details, seed) {
       const { s, facing, onParapet, manner } = details;
-      const person = addPerson(details, {
+      const person = addDressed(cast, details, {
         x: Math.sign(facing) * AT_PARAPET,
         z: s - MIDDLE,
         facing,
@@ -233,13 +226,7 @@ WeirPool.richmondBridgePeople = (() => {
           hand.elbow.set(side * 0.7, -1, -0.4);
           return;
         }
-        hand.grip.copy(person.shoulders[i]);
-        hand.grip.x += side * 0.055;
-        hand.grip.y -= 0.565;
-        hand.grip.z += 0.03;
-        hand.wrist.set(0, 1, 0);
-        hand.bar.set(0, 0, -side);
-        hand.elbow.set(side * 0.3, -0.2, -1);
+        hangHold(person, i);
       });
       const greeter = greet(person, { turnLimit: 1.25, lean: 0.08, ...manner });
       return (time, dt) => {
@@ -255,7 +242,7 @@ WeirPool.richmondBridgePeople = (() => {
     /** Someone who strolls to and fro, stops to look over the parapet at each end, and waves as they go. */
     function addStroller(details, seed) {
       const { side, lane } = details;
-      const person = addPerson(details, {});
+      const person = addDressed(cast, details);
       const greeter = greet(person, {
         notice: [55, 85],
         waves: ["overhead", "broad"],

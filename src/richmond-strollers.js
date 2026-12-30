@@ -1,7 +1,8 @@
 /*
  * The people out for a walk on Richmond's riverside, as one moving mesh: couples and others on their own who stroll to and fro on the
  * slabs by the water, the path between the grass banks and the terrace above, and stop at each end to look at the river. All watch the
- * lifeboat go by and some wave to it. They are built from the same parts as the people on the bridges, but in summer clothes.
+ * lifeboat go by and some wave to it. They are built from the same parts as the people on the bridges, but in summer clothes, and moved
+ * by src/strolling-party.js.
  */
 WeirPool.richmondStrollers = (() => {
   /** The corner that places are measured from, and a point upstream of it along the front, as src/richmond-riverside.js has them. */
@@ -10,13 +11,8 @@ WeirPool.richmondStrollers = (() => {
   /** Metres along the front to the middle of the crowd, and how far off the boat may be before everyone holds still. */
   const MIDDLE = 48;
   const ASLEEP = 190;
-  /** Metres that the boat moves in a frame if it was put there. */
-  const JUMP = 20;
-  /** The way that people face to look at the river, measured from upstream along the front and turning inland. */
-  const RIVERWARD = -Math.PI / 2;
   /** Heights of the slabs over the ground: by the water, on the path between the banks and on the terrace. */
   const LEVELS = { walk: 0.045, path: 1.085, terrace: 2.015 };
-  const NOTICE = { waving: [45, 75], watching: [0.5, 1] };
 
   const SHORT_SLEEVES = { sleeve: 0.62, looseSleeves: 0.012 };
   const SHORTS = { leg: 0.86, looseLegs: 0.016 };
@@ -245,89 +241,23 @@ WeirPool.richmondStrollers = (() => {
    * @returns {THREE.SkinnedMesh} One mesh, which update moves.
    */
   function build() {
-    const { createRig, watch } = WeirPool.figures;
-    const { createCast, createStroller, lookOf } = WeirPool.bridgePeople;
-    const { createGreeter } = WeirPool.footbridgeGreeting;
-    const rig = createRig();
-    const random = WeirPool.util.seededRandom(1851);
     const { ground } = WeirPool.world.LEVELS;
-    const nobodyPassing = { z: Infinity, way: 0 };
-    const lifeboat = { position: new THREE.Vector3(), hasJumped: false, isPassingUnder: false };
-    const lastPosition = new THREE.Vector3(Infinity, 0, 0);
-    const casts = Object.fromEntries(
-      Object.entries(LEVELS).map(([level, height]) => {
-        const footingAt = () => ground + height;
-        return [level, createCast({ rig, footingAt, parapetAt: 0, parapetTopAt: footingAt })];
-      }),
-    );
-
-    /** Watch the boat while it is near, or otherwise look a way given by a turn. */
-    const watchBoat = (person, greeter, turn, dt) =>
-      watch(person, lifeboat.position, {
-        turn,
-        tilt: -0.08,
-        range: greeter.state.isEngaged ? 100 : 45,
-        dt,
-      });
-
-    const animations = STROLLING.map((details, seed) => {
-      const cast = casts[details.level];
-      const person = cast.addPerson({ scale: details.scale, look: lookOf(details) });
-      for (const [extra, ...colors] of details.extras) cast[extra](person, ...colors);
-      const greeter = createGreeter(person, {
-        manner: {
-          notice: details.waves ? NOTICE.waving : NOTICE.watching,
-          waves: ["overhead", "broad"],
-          bout: [2, 3.6],
-          gap: [2, 5],
-          isWalking: true,
-          turnLimit: 0,
-          sight: 2.3,
-        },
-        random,
-        face: cast.face,
-        footingUnder: cast.footingUnder,
-        walker: nobodyPassing,
-      });
-      return createStroller({
-        cast,
-        person,
-        greeter,
-        lifeboat,
-        watchBoat,
-        seed,
-        walk: { ...details.walk, ends: details.walk.ends.map((u) => u - MIDDLE) },
-        lane: details.lane,
-        outward: RIVERWARD,
-      });
+    const party = WeirPool.strollingParty.create({
+      name: "richmond-strollers",
+      corner: CORNER,
+      along: ALONG,
+      middle: MIDDLE,
+      radius: 60,
+      levels: Object.fromEntries(
+        Object.entries(LEVELS).map(([level, height]) => [level, ground + height]),
+      ),
+      strollers: STROLLING,
+      seed: 1851,
     });
-
-    const crowd = rig.finish(60);
-    const length = Math.hypot(...ALONG);
-    const [x, z] = CORNER.map((from, i) => from + (ALONG[i] / length) * MIDDLE);
-    crowd.position.set(x, 0, z);
-    crowd.rotation.y = Math.atan2(...ALONG);
-    crowd.updateMatrix();
-    const mooring = crowd.matrix.clone().invert();
-
-    /** Move everyone. */
-    function move(time, dt) {
-      for (const animation of animations) animation(time, dt);
-      rig.commit();
-    }
-
-    animate = ({ time, dt, boat }) => {
-      const { position } = lifeboat;
-      position.set(boat.x, boat.y + 0.8, boat.z).applyMatrix4(mooring);
-      lifeboat.hasJumped = position.distanceTo(lastPosition) > JUMP;
-      lastPosition.copy(position);
-      if (Math.hypot(position.x, position.z) < ASLEEP) move(time, dt);
-    };
-    lifeboat.position.set(-ASLEEP, 0, 0);
-    move(0, 0);
-    crowd.name = "richmond-strollers";
-    crowd.userData.staysApart = true;
-    return crowd;
+    const isAwake = ({ x, z }) => Math.hypot(x, z) < ASLEEP;
+    animate = (moment) => party.update(moment, isAwake);
+    party.mesh.userData.staysApart = true;
+    return party.mesh;
   }
 
   /**
