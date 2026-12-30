@@ -3,7 +3,7 @@
 Work out the clearance and the pattern of the current once, on a developer's machine, and ship the results as script files. Every
 visitor now works them out again on every load, although they never change between releases.
 
-**Status:** proposed, and revised after an adversarial review. This is item 6 of the [performance review](../review/performance-review.md). Line numbers are as of commit
+**Status:** proposed, and revised after an adversarial review. This is item 6 of the [performance review](../reviews/performance-review.md). Line numbers are as of commit
 `d2c4896`.
 
 - [What is in scope](#what-is-in-scope)

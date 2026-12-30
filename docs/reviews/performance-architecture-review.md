@@ -1,6 +1,6 @@
 # Performance & Architecture Review
 
-A deep performance review of **Teddington Weir Pool** (`weir-pool-3d`) on the current 7-reach build (`feature/extend-to-richmond-three`), comparing it against `main` (1 reach) and the earlier 5-reach review ([docs/review/performance-review.md](../review/performance-review.md)).
+A deep performance review of **Teddington Weir Pool** (`weir-pool-3d`) on the current 7-reach build (`feature/extend-to-richmond-three`), comparing it against `main` (1 reach) and the earlier 5-reach review ([docs/reviews/performance-review.md](./performance-review.md)).
 
 ## Executive Summary
 
