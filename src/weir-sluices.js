@@ -87,7 +87,7 @@ WeirPool.createWeirSluices = ({ COLORS, crossSlab, addRailing }) => {
     box([4.6, 1.2, PIER_HALF * 2], [-0.8, 2.1, along], COLORS.concrete);
     box([HALF_WIDTH * 2, 0.9, PIER_HALF * 1.2], [0, 3.05, along], COLORS.white);
     const nose = new THREE.CylinderGeometry(PIER_HALF, PIER_HALF, 4.2, 12).translate(
-      ...bridge.at(-3.1, 0.6, along),
+      ...bridge.at(-3.1, 0.64, along),
     );
     parts.push({ geometry: nose, color: COLORS.brick });
   }
@@ -107,7 +107,7 @@ WeirPool.createWeirSluices = ({ COLORS, crossSlab, addRailing }) => {
         [head[0] + 0.24, head[1]],
         [head[0] - 0.24, head[1]],
       ];
-      const legAlong = along + side * (PIER_HALF - 0.16);
+      const legAlong = along + side * (PIER_HALF - 0.2);
       parts.push({ geometry: crossSlab(bridge, leg, 0.32, legAlong), color: COLORS.white });
       box([0.26, FRAME_TOP - DECK, 0.26], [-0.75, (FRAME_TOP + DECK) / 2, legAlong], COLORS.white);
       const rail = along + side * 0.42;
@@ -133,7 +133,7 @@ WeirPool.createWeirSluices = ({ COLORS, crossSlab, addRailing }) => {
     const box = boxAdder(parts, bridge);
     const [middle, width] = [(from + to) / 2, to - from];
     box([0.3, 2.1, width], [-0.95, 1.7, middle], COLORS.steel);
-    for (const y of [2.2, 2.68]) box([0.24, 0.14, width], [-0.72, y, middle], RUST);
+    for (const y of [2.2, 2.71]) box([0.24, 0.14, width], [-0.72, y, middle], RUST);
     const ribs = Math.round(width / 1.2);
     for (let i = 0; i <= ribs; i++)
       box([0.16, 0.7, 0.12], [-0.74, 2.42, lerp(from + 0.1, to - 0.1, i / ribs)], COLORS.steel);
@@ -144,7 +144,7 @@ WeirPool.createWeirSluices = ({ COLORS, crossSlab, addRailing }) => {
     const box = boxAdder(parts, bridge);
     const [steps, tread, low] = [8, 0.3, 3];
     const far = -HALF_WIDTH - steps * tread;
-    box([1.6 + steps * tread, 4.4, 1.9], [(far - HALF_WIDTH) / 2 - 0.5, 0.75, along], COLORS.brick);
+    box([1.6 + steps * tread, 4.4, 2], [(far - HALF_WIDTH) / 2 - 0.5, 0.75, along], COLORS.brick);
     for (let i = 0; i < steps; i++) {
       const top = lerp(DECK, low, (i + 1) / (steps + 1));
       const across = -HALF_WIDTH - (i + 0.5) * tread;
@@ -237,7 +237,7 @@ WeirPool.createWeirSluices = ({ COLORS, crossSlab, addRailing }) => {
     const [middle, width] = [(from + to) / 2, to - from - 0.7];
     box([0.14, 1, width], [0, 2.75, middle], COLORS.gate);
     for (const share of [0.2, 0.5, 0.8])
-      box([0.16, 1.7, 0.16], [0.12, 3.05, from + 0.35 + width * share], COLORS.timber);
+      box([0.16, 1.45, 0.16], [0.08, 2.925, from + 0.35 + width * share], COLORS.timber);
     box([0.3, 0.26, width], [0.05, 3.75, middle], COLORS.rail);
   }
 
