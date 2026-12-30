@@ -165,6 +165,7 @@
       util.mergeParts([...stoneParts(), earthPart()]),
       new THREE.MeshStandardMaterial({
         map: createWeatheringTexture(random),
+        ...WeirPool.surfaceEffects.settingsFor("render"),
         vertexColors: true,
         roughness: 0.92,
       }),

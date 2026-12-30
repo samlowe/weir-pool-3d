@@ -1420,13 +1420,23 @@ WeirPool.createWharf = () => {
 
   /** Merge each kind of surface into a single mesh. */
   function addMeshes() {
+    const { settingsFor } = WeirPool.surfaceEffects;
+    const isConcrete = ({ color }) => color === COLORS.concrete;
+    parts.concrete = parts.painted.filter(isConcrete);
+    parts.painted = parts.painted.filter((part) => !isConcrete(part));
     const materials = {
       painted: { roughness: 0.72 },
-      brick: { map: createBrickTexture(), roughness: 0.92 },
-      tiles: { map: createTileTexture(), roughness: 0.95 },
+      concrete: { roughness: 0.72, ...settingsFor("plain") },
+      brick: { map: createBrickTexture(), roughness: 0.92, ...settingsFor("brick") },
+      tiles: { map: createTileTexture(), roughness: 0.95, ...settingsFor("tiles") },
       glass: { map: createGlassTexture(), roughness: 0.22, metalness: 0.1 },
       paving: { map: createPavingTexture(random), roughness: 0.95 },
-      piling: { map: createPilingTexture(random), roughness: 0.85, metalness: 0.1 },
+      piling: {
+        map: createPilingTexture(random),
+        roughness: 0.85,
+        metalness: 0.1,
+        ...settingsFor("piling"),
+      },
       lettering: {
         map: createLetteringTexture(),
         roughness: 0.8,

@@ -17,6 +17,9 @@ WeirPool.pontoons = (() => {
     cleat: 0x4a5355,
   };
 
+  /** Mark parts to be stained by the river and the weather, which src/reach-scenery.js builds apart from boats and people. */
+  const weathered = (parts) => parts.map((part) => ({ ...part, isWeathered: true }));
+
   /**
    * Build a floating pontoon: planked deck, edge boards, dark floats and cleats along both sides.
    * @param {{line: number[][], halfWidth: number}} pontoon Its two ends as [x, z], and half its width in metres.
@@ -103,7 +106,7 @@ WeirPool.pontoons = (() => {
             FLOAT_COLORS.cleat,
           ),
         );
-    return parts;
+    return weathered(parts);
   }
 
   /** Build a floating pontoon along a line that may bend, with wider planks, as suits one seen from further off. */
@@ -129,7 +132,7 @@ WeirPool.pontoons = (() => {
 
   /** Build a steel mooring pile, weedy at the waterline, with the collar that holds its pontoon. */
   function pileParts({ x, z, height }, radius) {
-    return [
+    return weathered([
       { geometry: rodBetween([x, -2, z], [x, height, z], radius, 10), color: 0x77756c },
       { geometry: rodBetween([x, -0.5, z], [x, 0.45, z], radius + 0.006, 10), color: 0x3b3d2c },
       {
@@ -138,7 +141,7 @@ WeirPool.pontoons = (() => {
           .translate(x, DECK_HEIGHT, z),
         color: FLOAT_COLORS.cleat,
       },
-    ];
+    ]);
   }
 
   /** Stand a pile against each end of a pontoon. */

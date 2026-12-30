@@ -4,6 +4,7 @@
  */
 WeirPool.stoneWall = (() => {
   const { util, world } = WeirPool;
+  const { settingsFor } = WeirPool.surfaceEffects;
   const { lerp, clamp, smoothstep } = util;
   const { ground: GROUND, tidal: TIDAL } = world.LEVELS;
   /** Metres that one repeat of the stonework covers, along and up. */
@@ -180,6 +181,7 @@ WeirPool.stoneWall = (() => {
         roughness: 0.96,
         side: THREE.DoubleSide,
         envMapIntensity: 0.5,
+        ...settingsFor("stone"),
       }),
     );
     mesh.receiveShadow = true;
@@ -299,7 +301,11 @@ WeirPool.stoneWall = (() => {
     }
     const coping = new THREE.Mesh(
       util.mergeParts(walls.flatMap((step) => copingParts(step, tint, random))),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.95,
+        ...settingsFor("plain"),
+      }),
     );
     const face = faceMesh(walls, { tint, isMossyAt }, random);
     const meshes = [face, coping];

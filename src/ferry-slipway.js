@@ -467,7 +467,12 @@ WeirPool.createFerrySlipway = () => {
     addMesh(
       "walls",
       mergeParts(walls),
-      new THREE.MeshStandardMaterial({ map: brick, roughness: 0.95, envMapIntensity: 0.5 }),
+      new THREE.MeshStandardMaterial({
+        map: brick,
+        roughness: 0.95,
+        envMapIntensity: 0.5,
+        ...WeirPool.surfaceEffects.settingsFor("paleJointedBrick"),
+      }),
     );
   }
 
@@ -646,7 +651,11 @@ WeirPool.createFerrySlipway = () => {
   addMesh(
     "solids",
     mergeParts(solids),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.85,
+      ...WeirPool.surfaceEffects.settingsFor("plain"),
+    }),
   );
   addScrub();
   return group;

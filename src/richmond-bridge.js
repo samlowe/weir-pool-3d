@@ -871,6 +871,7 @@ WeirPool.richmondBridge = (() => {
 
     const stoneMaterial = new THREE.MeshStandardMaterial({
       map: createAshlarTexture(random),
+      ...WeirPool.surfaceEffects.settingsFor("stone"),
       vertexColors: true,
       roughness: 0.9,
     });

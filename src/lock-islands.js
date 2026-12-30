@@ -1377,19 +1377,27 @@ WeirPool.createLockIslands = () => {
     addLifebuoy,
     random,
   });
-  addMesh("brick", toGeometry(surfaces.brick), { map: createBrickTexture(), roughness: 0.93 });
+  const { settingsFor } = WeirPool.surfaceEffects;
+  addMesh("brick", toGeometry(surfaces.brick), {
+    map: createBrickTexture(),
+    roughness: 0.93,
+    ...settingsFor("paleJointedBrick"),
+  });
   addMesh("tiles", toGeometry(surfaces.tiles), {
     map: createTileTexture(),
+    ...settingsFor("tiles"),
     roughness: 0.92,
     side: THREE.DoubleSide,
   });
   addMesh("openings", toGeometry(surfaces.openings), { map: openings, roughness: 0.4 });
   addMesh("concrete", toGeometry(surfaces.concrete), {
     map: createConcreteTexture(),
+    ...settingsFor("concrete"),
     roughness: 0.95,
   });
   addMesh("chambers", toGeometry(surfaces.chambers), {
     map: chamberWalls,
+    ...settingsFor("concrete"),
     roughness: 0.95,
     envMapIntensity: 0.5,
   });

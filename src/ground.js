@@ -482,14 +482,34 @@ WeirPool.ground = (() => {
     }
   }
 
+  /** Make a function that gives the bytes of a painted sheet's colour, with alpha, at a point within the rectangle it covers. */
+  const createColorReader =
+    (pixels, width, height, { minX, minZ }) =>
+    (x, z) => {
+      const column = util.clamp(Math.floor((x - minX) * PIXELS_PER_METRE), 0, width - 1);
+      const row = util.clamp(Math.floor((z - minZ) * PIXELS_PER_METRE), 0, height - 1);
+      return Array.from(
+        pixels.subarray((row * width + column) * 4, (row * width + column + 1) * 4),
+      );
+    };
+
   /**
    * Lay a reach's ground directly as one batched layered-scenery mesh (plus plain land if any), slicing CPU sheet pixels
    * straight into the DataArrayTexture without intermediate tile canvases or GPU readbacks.
-   * @param {object} reach As for layGround, with reach.name as the mesh name prefix.
+   * @param {object} reach As for layGround, with reach.name as the mesh name prefix. If given, reach.onPainted is called with a function
+   *   that reads the painting's colour at a point, before the painting is let go of.
    * @yields {undefined} After each piece of work.
    * @returns {THREE.Mesh[]} The batched ground mesh (if any painted tiles exist) followed by any plain land mesh.
    */
-  function* layBatchedGround({ bounds, waters, extraGround, painting, isContinued = false, name }) {
+  function* layBatchedGround({
+    bounds,
+    waters,
+    extraGround,
+    painting,
+    isContinued = false,
+    name,
+    onPainted,
+  }) {
     const needed = tiles.neededIn(bounds, { waters, extraGround });
     const neededKeys = new Set(needed.map(tiles.key));
     const plain = tiles.covering(bounds).filter((tile) => !neededKeys.has(tiles.key(tile)));
@@ -502,6 +522,7 @@ WeirPool.ground = (() => {
         .getContext("2d", { willReadFrequently: true })
         .getImageData(0, 0, sheetWidth, sheetHeight).data;
       releaseCanvas(sheet);
+      onPainted?.(createColorReader(sheetPixels, sheetWidth, sheetHeight, painted));
       yield;
 
       const size = tiles.SIZE + BORDER * 2;

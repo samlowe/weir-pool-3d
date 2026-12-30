@@ -57,7 +57,11 @@ adapting to your machine.
 `fr` shows frame rate figures in a corner of the screen (`fr=off` hides them). In turn: frames a second, the average frame
 time and that of the slowest 1% of frames; `JS`, the time each frame spends in JavaScript (not on the graphics card); the
 quality tier, from `t0` (best) to `t5` (worst), and the drawing size; the draw calls and triangles (`tris`) of the main view;
-and the graphics card. Use `#fr&fixed` to compare browsers at the same quality.
+`fx`, the optional effects in use; and the graphics card. Use `#fr&fixed` to compare browsers at the same quality.
+
+`effects=off` goes without the optional visual effects, and a list such as `effects=waterShadows,grassTufts` allows only those named:
+`waterShadows`, `sharpClouds`, `ambientOcclusion`, `surfaceRelief`, `weathering`, `grassDetail` and `grassTufts`. Most are also dropped
+when the frame rate is low, unless `fixed` is set. `CONFIG` in `src/effects.js` switches each on or off and sets when it is dropped.
 
 `sky=overcast` sets the conditions (`afternoon`, `golden-hour`, `overcast`). Anything else gives the usual sunny
 afternoon. `flow=300` sets the river flow in cumecs. Join options with `&`, as in `#sky=golden-hour&place=footbridge`.
@@ -157,6 +161,7 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/wildlife-models.js`, `src/wildlife.js`: the swans, ducks and seal, and how they behave
 - `src/chart.js`: the map in the corner
 - `src/frame-stats.js`: the frame rate figures shown with `fr`
+- `src/effects.js`: which optional visual effects are on, and the quality tier at which each is dropped
 - `src/places.js`: the places in the Go to menu, and starting positions from the address
 - `src/resume.js`: carrying on from the same place when the page has to reload because the browser dropped its graphics
 - `src/dynamics.js`, `src/hulls.js`, `src/craft-contact.js`: handling, and collisions with banks and other craft
@@ -175,6 +180,9 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/baked-fields.js`, `src/baked-fields/`, `tools/bake-fields.html`: per-reach pre-baked clearance and river-flow fields, validated at boot against `manifest.js`
 - `src/reach-scenery.js`, `src/ground.js`, `src/banks.js`, `src/planting.js`, `src/ordinary-buildings.js`: the land, river banks, plants and plain buildings
 - `src/layered-scenery.js`, `src/plant-batches.js`: merging of the scenery and plants past Mallard Place, so that they are quick to draw
+- `src/surface-effects.js`: relief and weathering on masonry, timber and roofs
+- `src/occlusion.js`: soft shade at the feet of walls, under eaves, inside trees and on the ground about them, worked out as scenery is built
+- `src/grass.js`: fine detail in the painted grass, and tufts along the banks
 - `tools/world-check.html`, `tools/world-check.js`: a page that measures the world, to compare before and after a change
 - `images/`: favicons and the social preview image shown when the site is shared
 

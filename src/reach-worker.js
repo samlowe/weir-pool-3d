@@ -9,6 +9,8 @@ const WORKER_CORE_SCRIPTS = [
   "../vendor/three.min.js",
   "map-data.js",
   "util.js",
+  "effects.js",
+  "surface-effects.js",
   "tiles.js",
   "map-data/radnor.js",
   "map-data/eel-pie.js",
@@ -39,12 +41,14 @@ const WORKER_CORE_SCRIPTS = [
 const WORKER_SCENERY_SCRIPTS = [
   "people.js",
   "jointed-figures.js",
+  "occlusion.js",
   "ordinary-buildings.js",
   "cruisers.js",
   "building-kit.js",
   "pontoons.js",
   "lock-gates.js",
   "strawberry-vale.js",
+  "grass.js",
   "ground.js",
   "banks.js",
   "stone-wall.js",
@@ -190,6 +194,10 @@ function serializeReachGroup(group, bounds) {
         boundingSphere: sphere,
         lods,
       });
+    } else if (child.userData?.grassTufts) {
+      const tufts = WeirPool.grass.describeTuftMesh(child);
+      transferables.push(tufts.places.buffer, tufts.looks.buffer);
+      items.push({ kind: "grassTufts", ...tufts });
     } else {
       const mat = child.material;
       const matDesc = {
@@ -205,6 +213,7 @@ function serializeReachGroup(group, bounds) {
         polygonOffset: Boolean(mat.polygonOffset),
         polygonOffsetFactor: mat.polygonOffsetFactor ?? 0,
         polygonOffsetUnits: mat.polygonOffsetUnits ?? 0,
+        surfaceCode: WeirPool.surfaceEffects.codeOf(mat),
         map: mat.map ? readTexturePixels(mat.map, transferables) : null,
       };
       let instanceMatrix = null;
@@ -241,7 +250,8 @@ function serializeReachGroup(group, bounds) {
 }
 
 /** Initialize the lightweight WeirPool.world shim and shared scenery libraries inside the Worker. */
-function handleInit({ worldSnapshot, speciesBuffers }) {
+function handleInit({ worldSnapshot, speciesBuffers, effects }) {
+  WeirPool.effects.allowOnly(effects);
   clearanceField = WeirPool.createTiledField(1);
   asLastField = WeirPool.createTiledField(1);
   WeirPool.TRACKSIDE_SPOTS = worldSnapshot.TRACKSIDE_SPOTS;

@@ -370,6 +370,7 @@ WeirPool.strawberryValeBank = (() => {
       geometry,
       new THREE.MeshStandardMaterial({
         map: pilingTexture,
+        ...WeirPool.surfaceEffects.settingsFor("piling"),
         roughness: 0.95,
         side: THREE.DoubleSide,
         envMapIntensity: 0.5,
@@ -497,7 +498,11 @@ WeirPool.strawberryValeBank = (() => {
     }
     const mesh = new THREE.Mesh(
       mergeParts(parts),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }),
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.92,
+        ...WeirPool.surfaceEffects.settingsFor("plain"),
+      }),
     );
     mesh.castShadow = mesh.receiveShadow = true;
     return mesh;

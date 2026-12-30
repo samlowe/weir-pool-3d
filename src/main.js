@@ -160,6 +160,8 @@
       ...new URLSearchParams(location.search),
     ]);
 
+  WeirPool.effects.applyAddress(options);
+
   const canvas = element("scene");
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -219,6 +221,7 @@
   lifeboat.root.rotation.order = "YXZ";
   const unreflectedActors = [footbridgePeople.group, lockPeople.group, pontoonWatcher.mesh];
   const unreflected = [spray.group, ...unreflectedActors];
+  for (const { group } of [structures, slipway]) WeirPool.occlusion.shade(group);
   addToScene([structures.group, traffic.group, wildlife.group, slipway.group]);
   addToScene(unreflectedActors, { isReflected: false });
   const reachBuilder = WeirPool.createReachBuilder({
@@ -253,7 +256,7 @@
     },
     WeirPool.createObelisk,
   ]) {
-    const scenery = createScenery();
+    const scenery = WeirPool.occlusion.shade(createScenery());
     addToScene([scenery]);
     fixedScenery.push(scenery);
   }
@@ -950,6 +953,7 @@
   function applyTier(nextIndex) {
     tierIndex = nextIndex;
     const tier = QUALITY_TIERS[tierIndex];
+    WeirPool.effects.setTier(tierIndex);
     water.setReflectionQuality({
       maxEdge: tier.reflectionEdge,
       interval: tier.reflectionInterval,
@@ -1231,6 +1235,7 @@
       reachBuilder,
       travelTo,
       qualityTier: () => tierIndex,
+      applyTier,
     };
     renderer.setAnimationLoop(revealFirstFrame);
   }

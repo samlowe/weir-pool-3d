@@ -36,10 +36,15 @@ WeirPool.createStructures = () => {
   };
   const DECK_DEPTH = 0.16;
   const group = new THREE.Group();
-  const painted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
+  const PAINTED = { vertexColors: true, roughness: 0.75 };
+  const painted = new THREE.MeshStandardMaterial(PAINTED);
+  const weathered = new THREE.MeshStandardMaterial({
+    ...PAINTED,
+    ...WeirPool.surfaceEffects.settingsFor("plain"),
+  });
 
-  /** Merge coloured parts into one shadowed mesh. */
-  function addStructure(parts, material = painted) {
+  /** Merge coloured parts into one shadowed mesh, weathered unless given another material, as people and boats must be. */
+  function addStructure(parts, material = weathered) {
     const mesh = new THREE.Mesh(mergeParts(parts), material);
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
@@ -942,7 +947,7 @@ WeirPool.createStructures = () => {
         color: i % 3 ? 0x3a2a1e : 0x8d7a55,
       });
     });
-    addStructure(parts);
+    addStructure(parts, painted);
   }
 
   /** Furnish the southern riverside walk with railings, lamps, benches and strollers. */
@@ -1244,6 +1249,7 @@ WeirPool.createStructures = () => {
     ];
     addStructure(
       walkPolyline(hamBank, 21, 9).flatMap((spot, i) => narrowboatParts(spot, hullColors[i % 3])),
+      painted,
     );
   }
 

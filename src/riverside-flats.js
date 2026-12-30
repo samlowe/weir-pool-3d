@@ -1428,6 +1428,7 @@ WeirPool.createRiversideFlats = () => {
     addPlants(createHedgeModel(), foliage, clipped);
   }
 
+  const { settingsFor } = WeirPool.surfaceEffects;
   const standard = (options) =>
     new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -1438,20 +1439,23 @@ WeirPool.createRiversideFlats = () => {
   BLOCKS.forEach(addBlock);
   addGarden();
   addRiverWall();
-  addSurface(surfaces.brick, standard({ map: createBrickTexture() }));
-  addSurface(surfaces.metal, standard({ map: createSeamTexture(), roughness: 0.6 }));
+  addSurface(surfaces.brick, standard({ map: createBrickTexture(), ...settingsFor("brick") }));
+  addSurface(
+    surfaces.metal,
+    standard({ map: createSeamTexture(), roughness: 0.6, ...settingsFor("concrete") }),
+  );
   addSurface(
     surfaces.glass,
     standard({ map: createGlassAtlas(), roughness: 0.22, envMapIntensity: 0.7 }),
     { castShadow: false },
   );
-  addSurface(surfaces.plain, standard({}));
+  addSurface(surfaces.plain, standard(settingsFor("plain")));
   addSurface(
     surfaces.ground,
     standard({ map: createGroundTexture(), roughness: 1, envMapIntensity: 0.4 }),
     { castShadow: false },
   );
-  addSurface(surfaces.piling, standard({ map: createPilingTexture() }));
+  addSurface(surfaces.piling, standard({ map: createPilingTexture(), ...settingsFor("piling") }));
   addPlanting();
   addSurface(
     surfaces.railing,

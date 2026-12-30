@@ -672,6 +672,7 @@ WeirPool.createSlipway = () => {
     const concrete = new THREE.MeshStandardMaterial({
       vertexColors: true,
       map: createConcreteTexture(),
+      ...WeirPool.surfaceEffects.settingsFor("concrete"),
       roughness: 0.92,
       envMapIntensity: 0.5,
       side: THREE.DoubleSide,

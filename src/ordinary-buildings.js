@@ -3,6 +3,7 @@ WeirPool.createOrdinaryBuildings = (() => {
   const { world, util } = WeirPool;
   const { LEVELS } = world;
   const { boxAt, canvasTexture, framedBox, frameBetween, mergeParts, toPoints } = util;
+  const { settingsFor } = WeirPool.surfaceEffects;
   const CHIMNEY = 0x7d6252;
   /** Kinds of wall: colours of the wall, mortar and window frames, and whether modern. The first two are for houses, the rest for blocks. */
   const FACADES = [
@@ -89,6 +90,7 @@ WeirPool.createOrdinaryBuildings = (() => {
           map: createFacade(...facade, chance),
           vertexColors: true,
           roughness: 0.85,
+          ...settingsFor("facade"),
         }),
     );
 
@@ -99,6 +101,7 @@ WeirPool.createOrdinaryBuildings = (() => {
       vertexColors: true,
       roughness: 0.9,
       side: THREE.DoubleSide,
+      ...settingsFor("tiles"),
     });
 
   /** Append a quad with a flat normal to raw geometry arrays. */
@@ -354,7 +357,12 @@ WeirPool.createOrdinaryBuildings = (() => {
     }
     const roofMaterial = materials?.roof ?? createRoofMaterial(chance);
     const detailMaterial =
-      materials?.detail ?? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
+      materials?.detail ??
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.75,
+        ...settingsFor("plain"),
+      });
     const group = new THREE.Group();
     facades.forEach((raw, i) => {
       if (raw.positions.length) group.add(createShadowedMesh(toGeometry(raw), wallMaterials[i]));

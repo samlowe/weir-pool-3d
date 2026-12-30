@@ -1805,9 +1805,10 @@ WeirPool.createWharfFlats = () => {
 
   /** Merge everything into one mesh per material. */
   function addMeshes() {
+    const { settingsFor } = WeirPool.surfaceEffects;
     const kinds = {
-      walls: { map: createBrickTexture(), roughness: 0.92 },
-      plain: { roughness: 0.92 },
+      walls: { map: createBrickTexture(), roughness: 0.92, ...settingsFor("brick") },
+      plain: { roughness: 0.92, ...settingsFor("plain") },
       openings: { map: createOpeningsTexture(), roughness: 0.35 },
       rails: {
         map: createRailTexture(),
@@ -1817,7 +1818,12 @@ WeirPool.createWharfFlats = () => {
         alphaTest: 0.08,
       },
       paving: { map: createPavingTexture(random), roughness: 0.95 },
-      piling: { map: createPilingTexture(random), roughness: 0.85, metalness: 0.1 },
+      piling: {
+        map: createPilingTexture(random),
+        roughness: 0.85,
+        metalness: 0.1,
+        ...settingsFor("piling"),
+      },
     };
     const add = (name, geometry, settings, isCasting) => {
       const mesh = new THREE.Mesh(
@@ -1831,7 +1837,19 @@ WeirPool.createWharfFlats = () => {
     };
     for (const [name, settings] of Object.entries(kinds))
       add(name, toGeometry(surfaces[name]), settings, name === "walls" || name === "plain");
-    add("furniture", mergeParts(props), { roughness: 0.8 }, true);
+    const isConcrete = ({ color }) => color === COLOR.concrete;
+    add(
+      "furniture",
+      mergeParts(props.filter((prop) => !isConcrete(prop))),
+      { roughness: 0.8 },
+      true,
+    );
+    add(
+      "concrete",
+      mergeParts(props.filter(isConcrete)),
+      { roughness: 0.8, ...settingsFor("plain") },
+      true,
+    );
     add("plants", mergeParts(plantParts()), { map: createLeafTexture(), roughness: 1 }, true);
   }
 

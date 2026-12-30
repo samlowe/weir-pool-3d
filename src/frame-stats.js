@@ -101,7 +101,13 @@ WeirPool.createFrameStats = (renderer, currentTier) => {
   /** Describe what is being drawn. The renderer's counts are those of its latest render, which is the main view. */
   function describeDrawing() {
     const { calls, triangles } = renderer.info.render;
-    return [`${calls} calls  ${(triangles / 1e6).toFixed(2)}M tris`, graphicsCard];
+    const { effects } = WeirPool;
+    const active = Object.keys(effects.uniforms).filter((name) => effects.isActive(name));
+    return [
+      `${calls} calls  ${(triangles / 1e6).toFixed(2)}M tris`,
+      `fx ${active.join(" ") || "none"}`,
+      graphicsCard,
+    ];
   }
 
   /** Forget when the last frame was, so that the time spent hidden is not counted as a frame. */

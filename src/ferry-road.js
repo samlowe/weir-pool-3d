@@ -2342,6 +2342,7 @@ WeirPool.createFerryRoad = () => {
 
   /** Create the material for each bucket. */
   function createMaterials() {
+    const { settingsFor } = WeirPool.surfaceEffects;
     const standard = (options) =>
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, ...options });
     const leaves = standard({
@@ -2362,11 +2363,15 @@ WeirPool.createFerryRoad = () => {
     };
     return {
       paint: standard({ roughness: 0.75 }),
-      boards: standard({ map: createBoardTexture() }),
-      brick: standard({ map: createCourseTexture(8, 24, 1.6, "#c9c4bc", [196, 250]) }),
+      boards: standard({ map: createBoardTexture(), ...settingsFor("boards") }),
+      brick: standard({
+        map: createCourseTexture(8, 24, 1.6, "#c9c4bc", [196, 250]),
+        ...settingsFor("brick"),
+      }),
       slate: standard({
         map: createCourseTexture(6, 10, 1.5, "#a8a8a8", [222, 250]),
         roughness: 0.7,
+        ...settingsFor("tiles"),
       }),
       glass: standard({ roughness: 0.12, metalness: 0.1 }),
       silver: standard({ roughness: 0.24, metalness: 0.92 }),

@@ -524,7 +524,7 @@ WeirPool.planting = (() => {
       [[0, 0.3, 0], [-0.14, 0.56, -0.07], 0.013, 0.006],
     ];
     const model = (...parts) => mergeParts(parts.flat());
-    return attachSpeciesLods({
+    const species = attachSpeciesLods({
       oak: {
         model: model(
           crownParts(chance, {
@@ -684,6 +684,7 @@ WeirPool.planting = (() => {
         lightness: [0.34, 0.46],
       },
     });
+    return WeirPool.occlusion.shadeSpecies(species);
   }
 
   /** Outlines of ground that has been built over by hand, as [x, z] pairs. */
@@ -1038,6 +1039,7 @@ WeirPool.planting = (() => {
     createFoliage,
     createSpecies,
     buildOver,
+    isBuiltOver,
     createPlantingMap,
     placeTrees,
     placeTreesAlong,
