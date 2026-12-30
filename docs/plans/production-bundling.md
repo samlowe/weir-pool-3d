@@ -2,7 +2,7 @@
 
 ## Goal
 
-Eliminate the ~109-request cold-start script waterfall and ~46-request Web Worker boot waterfall on the live GitHub Pages site (`weirpool.stream`), and minify JavaScript/CSS for smaller transfers, **without changing local zero-build development, `file://` execution, or `tools/`**.
+Eliminate the ~124-request cold-start script waterfall and ~51-request Web Worker boot waterfall on the live GitHub Pages site (`weirpool.stream`), and minify JavaScript/CSS for smaller transfers, **without changing local zero-build development, `file://` execution, or `tools/`**.
 
 ### Non-Goals
 
@@ -17,8 +17,8 @@ Eliminate the ~109-request cold-start script waterfall and ~46-request Web Worke
 
 On the live site (`weirpool.stream`), GitHub Pages currently serves the raw repository root:
 
-- **Boot ([index.html](../../index.html)):** 109 `<script>` tags (`src/usage.js`, `vendor/three.min.js`, 107 `src/*.js` files including `src/baked-fields/{manifest,coarse,weir}.js`).
-- **Web Worker ([src/reach-worker.js](../../src/reach-worker.js)):** 46 synchronous `importScripts()` calls on boot (`28` in `WORKER_CORE_SCRIPTS` + `14` in `WORKER_SCENERY_SCRIPTS` + `4` in `SHARED_SCENERY_SCRIPTS`).
+- **Boot ([index.html](../../index.html)):** 124 `<script>` tags (`src/usage.js`, `vendor/three.min.js`, 122 `src/*.js` files including `src/baked-fields/{manifest,coarse,weir}.js`).
+- **Web Worker ([src/reach-worker.js](../../src/reach-worker.js)):** 51 synchronous `importScripts()` calls on boot (`30` in `WORKER_CORE_SCRIPTS` + `17` in `WORKER_SCENERY_SCRIPTS` + `4` in `SHARED_SCENERY_SCRIPTS`).
 - **Lazy reaches ([src/reach-manifest.js](../../src/reach-manifest.js)):** 10–25 sequential `<script>` / `importScripts()` loads per reach, loaded one-by-one to preserve parse-time ordering.
 - **Unminified source & weak cache busting:** Raw JS (~3.9 MB uncompressed) with unhashed filenames (`src/*.js`), relying on GitHub Pages' 10-minute `Cache-Control: max-age=600` and risking mixed-version caches across deploys.
 

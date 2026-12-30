@@ -1,6 +1,6 @@
 /*
  * Builds the world without drawing it, and compares it with a baseline saved earlier. It only uses what the game's own
- * scripts share, so it goes on working as their insides change. See docs/plans/tiled-world.md.
+ * scripts share, so it goes on working as their insides change. See docs/plans/done/tiled-world.md.
  *
  * A snapshot holds sections by name, each of a type that decides how it is compared:
  * - "text": short values by label, shown in full where they differ

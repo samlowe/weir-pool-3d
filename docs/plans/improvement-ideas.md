@@ -14,11 +14,11 @@ Sizes are rough and relative.
 | 8 | Time of day and weather | Medium to large | First version built; rain and night to come |
 | 9 | Tide and river flow | Large | River flow built; tide to come |
 | 10 | Smoke tests | Small to medium | Idea |
-| 11 | Performance check | Small to medium | Idea |
+| 11 | Performance check | Small to medium | Built (see [performance review](../reviews/performance-architecture-review.md) and [Phases 1–3](done/phase-3-performance.md)) |
 | 12 | Rescue mission | Large | Parked |
 | 13 | Time trial | Medium | Parked |
 | 14 | Boat handling exercises | Medium | Parked |
-| 15 | Extend downstream to Ham House | Very large | Planned: [tiled world](tiled-world.md) |
+| 15 | Extend downstream to Ham House | Very large | Built (extended to Richmond Riverside; see [tiled world](done/tiled-world.md)) |
 
 ## 1. Place the boat at a location
 
@@ -209,8 +209,7 @@ completes a lap without getting stuck. Browser tests would probably need a new d
 
 ### 11. Performance check
 
-The adaptive quality only changes resolution. On slow devices it could also reduce shadows, reflections and spray.
-Profile first to see which matters.
+Built. Profiled in [performance-review.md](../reviews/performance-review.md) and [performance-architecture-review.md](../reviews/performance-architecture-review.md), and addressed across [Phase 1](done/phase-1-performance.md), [Phase 2](done/phase-2-performance.md) (tiered adaptive quality, foliage LOD, simplified reflections), and [Phase 3](done/phase-3-performance.md) (reach streaming, pre-baked fields, worker builds).
 
 ## Parked: missions and games
 
@@ -248,10 +247,10 @@ Use the test pontoons for coming alongside, holding station or figures of eight,
 
 ## Order
 
-Ideas 1, 2, 3 and 7 and the first version of 8 are built and live at https://weirpool.stream. So are the tractor launch, boats
-entering the locks, the river down to Mallard Place, the footbridge beach and a faster start. Order for the rest:
+Ideas 1, 2, 3, 7, 11 and 15, and the first version of 8, are built and live at https://weirpool.stream. So are the tractor launch, boats
+entering the locks, the river all the way down to Richmond Riverside (with reach streaming), the footbridge beach and a faster start. Order for the rest:
 
 1. Rain, then night (8)
-2. Tide and river flow (9)
+2. Tide (9)
 
-Place labels (6), smoke tests (10) and the performance check (11) can fit in anywhere.
+Place labels (6) and smoke tests (10) can fit in anywhere.

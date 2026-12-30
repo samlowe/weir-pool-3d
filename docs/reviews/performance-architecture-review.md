@@ -1,5 +1,7 @@
 # Performance & Architecture Review
 
+> **Historical snapshot (7-reach build on `feature/extend-to-richmond-three`).** All three roadmap phases have since been completed and merged to `main` — see [Phase 1](../plans/done/phase-1-performance.md) ([notes](../release-notes/phase-1-performance.md)), [Phase 2](../plans/done/phase-2-performance.md) ([notes](../release-notes/phase-2-performance.md)), and [Phase 3](../plans/done/phase-3-performance.md) ([notes](../release-notes/phase-3-performance.md)).
+
 A deep performance review of **Teddington Weir Pool** (`weir-pool-3d`) on the current 7-reach build (`feature/extend-to-richmond-three`), comparing it against `main` (1 reach) and the earlier 5-reach review ([docs/reviews/performance-review.md](./performance-review.md)).
 
 ## Executive Summary
@@ -167,7 +169,7 @@ To make the game fast to open, smooth at 60 fps on integrated-GPU laptops, stutt
    - In `src/util.js` (`canvasTexture`): accept a `{ cpuBacked: true }` option (setting `{ willReadFrequently: true }` on the 2D context) for any procedural texture destined for `layeredScenery`, or share common textures (ordinary buildings, bank materials, brick/wood/slate) once across all reaches instead of regenerating and reading them back per reach.
    - Expected impact: **eliminates ~15 seconds of `getImageData` stalls** and removes the 3.5–6.3 s freezes completely.
 6. **Pre-bake static clearance & river-flow fields per reach:**
-   - The river geometry, static obstacles, and 100-cumec flow pattern are completely deterministic between releases. Implement the pre-baked fields plan ([docs/plans/pre-baked-fields.md](../plans/pre-baked-fields.md)), **split per reach** so each reach loads its own ~100 KB gzipped field data on demand alongside its chunk.
+   - The river geometry, static obstacles, and 100-cumec flow pattern are completely deterministic between releases. Implement the pre-baked fields plan ([docs/plans/done/pre-baked-fields.md](../plans/done/pre-baked-fields.md)), **split per reach** so each reach loads its own ~100 KB gzipped field data on demand alongside its chunk.
    - Eliminates all runtime distance transforms, `clearanceAsLast` recomputation, and conjugate-gradient PDE solving.
 7. **Move procedural reach building to Web Workers:**
    - Building ordinary buildings, tracing banks, placing trees, running `mergeParts`, and running `layeredScenery` vertex packing + `findCopies()` deduplication are pure math on typed arrays — they do not need the DOM or WebGL.

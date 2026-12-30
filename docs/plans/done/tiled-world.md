@@ -3,7 +3,7 @@
 Replace the single map rectangle with small tiles that exist only near the river, so that the river can be extended to Ham
 House, and later to Richmond Lock, without paying for the empty land in between.
 
-**Status:** foundations in progress. Line numbers are as of commit `7e0c7a6`, before the river flow was merged.
+**Status:** Done (all 7 reaches through Richmond Riverside are built, and reach streaming was later implemented in [phase-3-performance.md](phase-3-performance.md)). Line numbers below are historical, as of commit `7e0c7a6`.
 
 - [What is in scope](#what-is-in-scope)
 - [Why the rectangle has to go](#why-the-rectangle-has-to-go)

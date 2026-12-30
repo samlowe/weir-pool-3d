@@ -20,7 +20,7 @@ Phase 2 targets smooth **60 fps** on high-end non-gaming (HiDPI integrated-GPU) 
 
 ### Explicitly Out of Scope (Deferred to Phase 3)
 
-Phase 3 ("True O(1) World Architecture") is intentionally kept as a separate design doc to be authored after Phase 2 lands, because it builds on Phase 2's refactored `layered-scenery.js`, `plant-batches.js`, `water.js`, and `reach-builder.js` and integrates with existing plans ([pre-baked-fields.md](../pre-baked-fields.md), [tiled-world.md](../tiled-world.md)):
+Phase 3 ("True O(1) World Architecture") is intentionally kept as a separate design doc to be authored after Phase 2 lands, because it builds on Phase 2's refactored `layered-scenery.js`, `plant-batches.js`, `water.js`, and `reach-builder.js` and integrates with existing plans ([pre-baked-fields.md](pre-baked-fields.md), [tiled-world.md](tiled-world.md)):
 
 - Reach unloading (`dispose()`) and rolling `fieldTiles` slot pool (48–64 layers).
 - Decoupling per-reach ground painting & bank tracing (removing global `painting` array).

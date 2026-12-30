@@ -1,5 +1,7 @@
 # Performance Review
 
+> **Historical snapshot (5-reach build).** Most recommendations here (including pre-baked fields and reach streaming) have since been implemented across [Phases 1–3](../plans/done/phase-3-performance.md); see the follow-up [performance-architecture-review.md](./performance-architecture-review.md) and [release notes](../release-notes/phase-3-performance.md).
+
 A performance review of **Teddington Weir Pool** (`weir-pool-3d`) as of the five-reach build (`weir`, `radnor`, `eel-pie`, `ham-house`, `petersham`), focused on three goals:
 
 1. **Faster start-up** (time from navigation to first interactive frame)
@@ -179,7 +181,7 @@ Ordered by **Impact** (High → Low), then **Size of Work** (XS → XL).
 - **Indexing the merged scenery (done):** `src/layered-scenery.js` keeps each different corner once, as 53% were exact copies. The merged scenery falls again from **49 MB to 27 MB**, and all geometry from **117 MB to 95 MB**, with every triangle the same as before, bit for bit. Finding the copies takes about 0.1 s, but corners are now written straight into their packed form, so gathering the scenery is quicker overall: about **0.6 s instead of 1.0 s** in headless Chromium.
 - **Still open:** instancing, and `mergeParts`, whose shapes in the weir's reach, boats and people take 56 MB unindexed. About 27 MB of that is copies.
 - **Finding:** Geometry buffers currently take **145.6 MB in CPU RAM + ~145.6 MB on the GPU (~291 MB total)**:
-  - `eel-pie-reach`: **34.8 MB** (exceeds its 25 MB budget in `docs/plans/tiled-world.md`)
+  - `eel-pie-reach`: **34.8 MB** (exceeds its 25 MB budget in `docs/plans/done/tiled-world.md`)
   - `radnor-reach`: **17.4 MB**, `ham-house-reach`: **16.2 MB**, `petersham-reach`: **16.3 MB**
   - Root causes:
     1. `layeredScenery.js` calls `geometry.toNonIndexed()` on every mesh, expanding indexed meshes by **1.5×–3×**.
@@ -207,7 +209,7 @@ Ordered by **Impact** (High → Low), then **Size of Work** (XS → XL).
   - Push total memory well past 700–800 MB, causing mobile browser crashes.
   - Linearly increase startup time with every reach added.
 - **Recommendation:**
-  - Implement Phase 8 from `docs/plans/tiled-world.md`: build only the starting reach and its immediate neighbour before revealing frame 1, then load reaches dynamically (via `<script>` / `fetch`, as `birdsong-recordings.js` already does) when the boat approaches within ~1200 m, and `dispose()` geometries, materials, and textures when >1500 m past them.
+  - Implement Phase 8 from `docs/plans/done/tiled-world.md`: build only the starting reach and its immediate neighbour before revealing frame 1, then load reaches dynamically (via `<script>` / `fetch`, as `birdsong-recordings.js` already does) when the boat approaches within ~1200 m, and `dispose()` geometries, materials, and textures when >1500 m past them.
   - Replace the static `fieldTiles` `DataArrayTexture` with a fixed-capacity slot pool (e.g. 64–96 layers covering active reaches) updated via `gl.texSubImage3D` (or upgrade Three.js past r159 so `DataArrayTexture` supports partial layer updates).
   - Note: Implementing Items #1, #4, #6, and #8 first will already cut per-reach memory by ~60–70% and startup time by >50%, buying substantial headroom even *before* full streaming is needed.
 - **Fidelity impact:** None (haze hides scenery beyond ~1050 m).

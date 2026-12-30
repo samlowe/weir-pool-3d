@@ -2,7 +2,7 @@
 
 **Status:** Done.
 
-Implementation design and plan for Phase 3 of [docs/reviews/performance-architecture-review.md](../../reviews/performance-architecture-review.md), building on completed Phases 1 and 2 ([phase-1-performance.md](phase-1-performance.md), [phase-2-performance.md](phase-2-performance.md)) and superseding the single-file baked-field design in [pre-baked-fields.md](../pre-baked-fields.md).
+Implementation design and plan for Phase 3 of [docs/reviews/performance-architecture-review.md](../../reviews/performance-architecture-review.md), building on completed Phases 1 and 2 ([phase-1-performance.md](phase-1-performance.md), [phase-2-performance.md](phase-2-performance.md)) and superseding the single-file baked-field design in [pre-baked-fields.md](pre-baked-fields.md).
 
 ## Goals & Scope
 
@@ -192,7 +192,7 @@ In `src/landscape.js`:
 
 ### 3.3 Per-Reach Lazy Pre-Baked Clearance & Flow Fields
 
-Supersedes the single-file layout in [docs/plans/pre-baked-fields.md](pre-baked-fields.md) with a **per-reach, versioned, self-validating** layout that supports lazy loading and eviction while keeping `file://` offline compatibility.
+Supersedes the single-file layout in [docs/plans/done/pre-baked-fields.md](pre-baked-fields.md) with a **per-reach, versioned, self-validating** layout that supports lazy loading and eviction while keeping `file://` offline compatibility.
 
 #### File Layout & Format
 ```
