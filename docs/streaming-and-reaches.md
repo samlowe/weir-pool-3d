@@ -128,5 +128,7 @@ Follow these steps in order when extending the river with a new reach `<id>`:
 
 Local development and `file://` execution remain zero-build. For GitHub Pages (`weirpool.stream`), [`.github/workflows/deploy-pages.yml`](../.github/workflows/deploy-pages.yml) runs `npm run build` ([`tools/build-dist.mjs`](../tools/build-dist.mjs)) to emit minified, content-hashed bundles into `dist/`.
 
+Deploys are manual: pushing to `main` does not publish the site. Start one from the repository's Actions tab, or with `gh workflow run deploy-pages.yml`.
+
 - **Automatic discovery:** `tools/build-dist.mjs` parses `index.html`, `src/reach-manifest.js`, and `src/reach-worker.js` directly — no separate bundle configuration needs updating when adding a new reach.
 - **Smoke-test after reach changes:** Run `npm run build` to confirm all new scripts exist on disk, concatenate without top-level collisions, and pass DAG/parity checks.
