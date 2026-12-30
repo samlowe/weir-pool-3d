@@ -3,7 +3,8 @@
  * river, and the customers at the tables of the Anglers, the Boathouse and the Wharf. Each party or terrace is one moving mesh,
  * which holds still while out of view or far away. All notice the lifeboat when it comes near.
  *
- * The scenery says where people are, in its userData: walkSpots, map positions [x, z] on the walk; and patrons, each with at (the
+ * The scenery says where people are, in its userData: walkSpots, map positions [x, z] on the walk; lawnSpots, as createResident
+ * takes, for the man who waves from the lawn of Quay West; and patrons, each with at (the
  * world matrix of their space, on the floor they are over and facing +Z), seat (a name in SEATS, or none for someone standing),
  * table (the same object for all at one table) and look (the colours of their clothes and hair).
  */
@@ -217,6 +218,43 @@ WeirPool.createWeirPoolPeople = (scenery) => {
     },
   ];
 
+  /** How those who wave to the lifeboat go about it, and those who only look at it. */
+  const MANNERS = {
+    waving: { notice: [45, 75], bout: [2, 3.6], gap: [2, 5] },
+    watching: { notice: [0.5, 1], bout: [2, 3.6], gap: [2, 5] },
+  };
+
+  /**
+   * Stand someone by the river, who shifts their weight, looks about and may wave.
+   * @param {object} party What strollingParty.create gives to addOthers. They stand on its level named walk.
+   * @param {{x: number, z: number, details: object}} stander Where they are in the party's space, and how they are turned and look,
+   *   whether they wave, and optionally the manner of it.
+   * @param {number} seed Sets their idle movements apart from others'.
+   * @returns {(time: number, dt: number) => void} Moves them.
+   */
+  function addStander({ casts, lifeboat, greet, watchBoat }, { x, z, details }, seed) {
+    const cast = casts.walk;
+    const person = addDressed(cast, details, { x, z, facing: RIVERWARD + details.turned });
+    settle(person, { y: HIPS.standing + 0.007, pitch: 0.03, curve: 0.02 });
+    cast.plantFoot(person, 0, 0.11, 0.03);
+    cast.plantFoot(person, 1, -0.11, -0.05, 0.22);
+    person.solveTorso();
+    for (const hand of [0, 1]) hangHold(person, hand);
+    const greeter = greet(cast, person, {
+      ...(details.manner ?? (details.waves ? MANNERS.waving : MANNERS.watching)),
+      waves: ["overhead", "broad"],
+      turnLimit: 1.25,
+    });
+    return (time, dt) => {
+      greeter.update(dt, lifeboat);
+      watchBoat(person, greeter, 0.45 * drift(time, 17 + seed, seed), dt);
+      shiftWeight(person, time, 21 + seed, seed);
+      greeter.stand();
+      greeter.wave();
+      person.solve();
+    };
+  }
+
   /**
    * People the walk: strollers in their lanes, and others standing where the scenery marks, who shift their weight, look about
    * and in some cases wave.
@@ -247,36 +285,8 @@ WeirPool.createWeirPoolPeople = (scenery) => {
         radius: 70,
         levels: { walk: ground },
         strollers: strollers.map((details) => ({ level: "walk", ...details })),
-        addOthers: ({ casts, lifeboat, greet, watchBoat }) =>
-          standers.map(({ x, z, details }, i) => {
-            const cast = casts.walk;
-            const person = addDressed(cast, details, {
-              x,
-              z,
-              facing: RIVERWARD + details.turned,
-            });
-            settle(person, { y: HIPS.standing + 0.007, pitch: 0.03, curve: 0.02 });
-            cast.plantFoot(person, 0, 0.11, 0.03);
-            cast.plantFoot(person, 1, -0.11, -0.05, 0.22);
-            person.solveTorso();
-            for (const hand of [0, 1]) hangHold(person, hand);
-            const greeter = greet(cast, person, {
-              notice: details.waves ? [45, 75] : [0.5, 1],
-              waves: ["overhead", "broad"],
-              bout: [2, 3.6],
-              gap: [2, 5],
-              turnLimit: 1.25,
-            });
-            const seed = i * 2 + stretch * 7;
-            return (time, dt) => {
-              greeter.update(dt, lifeboat);
-              watchBoat(person, greeter, 0.45 * drift(time, 17 + seed, seed), dt);
-              shiftWeight(person, time, 21 + seed, seed);
-              greeter.stand();
-              greeter.wave();
-              person.solve();
-            };
-          }),
+        addOthers: (party) =>
+          standers.map((stander, i) => addStander(party, stander, i * 2 + stretch * 7)),
         seed: 1967 + stretch,
       });
       return {
@@ -284,6 +294,48 @@ WeirPool.createWeirPoolPeople = (scenery) => {
         update: (moment, isSeen) => party.update(moment, () => isSeen),
       };
     });
+  }
+
+  /** The man in a dark rain jacket on the lawn before Quay West, who waves whenever the lifeboat comes by. */
+  const RESIDENT = {
+    turned: 0.1,
+    waves: true,
+    manner: { notice: [66, 78], bout: [4, 7], gap: [1.2, 2.5], linger: [1.5, 4] },
+    ...walker(
+      1.03,
+      "JACKET",
+      {
+        skin: 0xd9a07c,
+        hair: 0x4c443c,
+        top: 0x1f2a36,
+        bottoms: 0x24262a,
+        shoes: 0x1c1a19,
+        looseSleeves: 0.014,
+      },
+      ["addBackHair", 0x4c443c],
+      ["addRainHood", 0x1f2a36, 0x5a636b],
+    ),
+  };
+
+  /**
+   * Stand the resident on his lawn.
+   * @param {{at: number[], along: number[], height: number}} spot His map position [x, z], the way along the front of the flats
+   *   behind him with the river on its right, and the height of the grass.
+   * @returns {{mesh: THREE.SkinnedMesh, update: Function}} One mesh, and update(moment, isSeen).
+   */
+  function createResident({ at, along, height }) {
+    const { mesh, update } = WeirPool.strollingParty.create({
+      name: "quay-west-resident",
+      corner: at,
+      along,
+      middle: 0,
+      radius: 7,
+      levels: { walk: height },
+      strollers: [],
+      addOthers: (party) => [addStander(party, { x: 0, z: 0, details: RESIDENT }, 3)],
+      seed: 1972,
+    });
+    return { mesh, update: (moment, isSeen) => update(moment, () => isSeen) };
   }
 
   /* ---------- Terraces ---------- */
@@ -544,8 +596,10 @@ WeirPool.createWeirPoolPeople = (scenery) => {
 
   const walkSpots = scenery.flatMap(({ userData }) => userData.walkSpots ?? []);
   const terraces = scenery.map(({ userData }) => userData.patrons).filter(Boolean);
+  const lawnSpots = scenery.flatMap(({ userData }) => userData.lawnSpots ?? []);
   const crowds = [
     ...createWalkParties(walkSpots),
+    ...lawnSpots.map(createResident),
     ...terraces.map((patrons, i) => createTerrace(patrons, 1971 + i)),
   ];
   const group = new THREE.Group();

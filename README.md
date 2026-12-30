@@ -109,7 +109,8 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/jointed-figures.js`, `src/footbridge-people.js`: light, posable figures, and the people on the footbridge
 - `src/slipway.js`: the lifeboat slipway, launch tractor, trailer and driver
 - `src/launch.js`: the launch from the trailer: its stages, how the boat lifts off, and what holds it until it is clear
-- `src/ferry-road.js`, `src/ferry-slipway.js`: the Boathouse, the Anglers, Quay West, and the public slipway beside the footbridge
+- `src/ferry-road.js`, `src/ferry-slipway.js`: the Boathouse, the Anglers, and the public slipway beside the footbridge
+- `src/quay-west.js`: the stepped brick flats over the lawn by the Boathouse
 - `src/footbridge-beach.js`: the shingle beach at the island end of the footbridge: its shape, surface, stones, driftwood and plants
 - `src/wharf.js`, `src/wharf-boathouse.js`: the Wharf restaurant, its terrace and river wall, and the timber boathouse next door
 - `src/wharf-flats.js`: the terraced flats and paved quays around the Wharf and the lifeboat slipway

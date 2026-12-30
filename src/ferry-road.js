@@ -1,4 +1,4 @@
-/* Landmarks at the river end of Ferry Road: the Boathouse, Flying Cloud Cafe, The Anglers, Quay West and the Tide End Cottage. */
+/* Landmarks at the river end of Ferry Road: the Boathouse, Flying Cloud Cafe, The Anglers and the Tide End Cottage. */
 /**
  * Folding timber deck chair with a striped canvas sling, facing +Z with its feet at Y = 0.
  * @param {number} [stripe] Colour alternating with natural canvas.
@@ -693,7 +693,7 @@ WeirPool.createFerryRoad = () => {
     });
   }
 
-  /** Plant the great weeping tree beside the cafe: arched limbs with curtains of leaves falling almost to the ground. */
+  /** Plant the great weeping tree beside the cafe: arched limbs with curtains of leaves trimmed to hang just clear of the heads of people on the lawn. */
   function addWeepingTree(x, z, height, radius) {
     const bark = 0x5f5447;
     world.add(
@@ -724,12 +724,13 @@ WeirPool.createFerryRoad = () => {
         );
     }
     const curtains = 300;
+    const headroom = 2.5;
     for (let i = 0; i < curtains; i++) {
       const spread = Math.sqrt((i + 0.5) / curtains);
       const angle = i * 2.39996;
       const reach = radius * spread * (0.9 + 0.2 * Math.sin((angle % 6.2832) * 5));
       const top = height * (1.02 - 0.42 * spread * spread) - random() * height * 0.16;
-      const drop = Math.min(top - 0.6, height * (0.16 + Math.pow(random(), 1.6) * 0.6));
+      const drop = Math.min(top - headroom, height * (0.16 + Math.pow(random(), 1.6) * 0.6));
       addLeafCard({
         x: x + Math.cos(angle) * reach,
         y: LEVELS.ground + top - drop / 2,
@@ -2194,129 +2195,6 @@ WeirPool.createFerryRoad = () => {
     );
   }
 
-  /** Build one block of stepped-back brick flats, with raking party walls dividing the terraces. */
-  function addTerracedFlats(flats, [x0, x1], front, back, bays) {
-    const [storeyHeight, step, storeys] = [3.05, 1.75, 3];
-    const faceAt = (storey) => front - storey * step;
-    const bay = (x1 - x0) / bays;
-    for (let storey = 0; storey < storeys; storey++) {
-      const base = storey * storeyHeight;
-      const face = faceAt(storey);
-      flats.box("brick", COLORS.redBrick, [x0, x1], [base, base + storeyHeight], [back, face]);
-      const isGround = storey === 0;
-      if (!isGround) {
-        flats.box(
-          "brick",
-          COLORS.redBrick,
-          [x0, x1],
-          [base - 0.35, base + 0.95],
-          [face + step - 0.1, face + step + 0.14],
-        );
-        flats.box(
-          "paint",
-          COLORS.stone,
-          [x0, x1],
-          [base + 0.95, base + 1.02],
-          [face + step - 0.14, face + step + 0.18],
-        );
-      }
-      for (let i = 0; i < bays; i++) {
-        const left = x0 + i * bay + 0.55;
-        const [low, high] = isGround ? [0.1, 2.35] : [base + 0.15, base + 2.35];
-        addWindow(flats.child(0, 0, face), [left, left + bay - 1.1], [low, high], {
-          across: 3,
-          up: 1,
-          bar: 0.1,
-          sill: false,
-        });
-        if (!isGround && (i + storey) % 2) {
-          const spot = new THREE.Vector3(left + 0.8, base + 1.15, face + step).applyMatrix4(
-            flats.matrix,
-          );
-          addFoliage(spot.x, spot.y, spot.z, 0.55, 0.5, 7, 0.25);
-        }
-      }
-    }
-    const top = storeys * storeyHeight;
-    const roofFace = faceAt(storeys - 1);
-    flats.box(
-      "brick",
-      COLORS.redBrick,
-      [x0, x1],
-      [top - 0.05, top + 1],
-      [roofFace - 0.25, roofFace + 0.02],
-    );
-    addRails(flats, [x0, roofFace - 0.1], [x1, roofFace - 0.1], top + 1, {
-      height: 0.35,
-      rails: 2,
-      spacing: 2.4,
-      color: COLORS.white,
-    });
-    flats.box("brick", COLORS.redBrick, [x0, x1], [top - 0.05, top + 2.5], [back, roofFace - 3.6]);
-    flats.sheet(
-      "glass",
-      0x5b6c75,
-      [
-        [x0 + 1, top + 0.9, roofFace - 2],
-        [x1 - 1, top + 0.9, roofFace - 2],
-        [x1 - 1, top + 2.9, roofFace - 4.4],
-        [x0 + 1, top + 2.9, roofFace - 4.4],
-      ],
-      0.3,
-    );
-    for (let x = x0 + 1; x <= x1 - 0.9; x += (x1 - x0 - 2) / (bays * 3))
-      flats.rod(COLORS.barge, [x, top + 0.94, roofFace - 2], [x, top + 2.94, roofFace - 4.4], 0.05);
-    for (let i = 0; i <= bays; i++) {
-      const x = clamp(x0 + i * bay, x0 + 0.17, x1 - 0.17);
-      const wall = flats.child(x, 0, 0, -Math.PI / 2);
-      const outline = [
-        [front + 1.2, 0],
-        [front + 1.2, 0.5],
-        [roofFace, top + 1.05],
-        [roofFace - 0.5, top + 1.05],
-        [roofFace - 0.5, 0],
-      ];
-      wall.prism("brick", COLORS.redBrick, outline.slice().reverse(), [-0.18, 0.18]);
-      wall.sheet(
-        "paint",
-        0xc2a590,
-        [
-          [front + 1.25, 0.56, -0.2],
-          [roofFace, top + 1.12, -0.2],
-          [roofFace, top + 1.12, 0.2],
-          [front + 1.25, 0.56, 0.2],
-        ],
-        0.08,
-      );
-    }
-  }
-
-  /** Build Quay West Court, two ziggurat blocks above a mown riverside lawn. */
-  function addQuayWest() {
-    const flats = groundFrame(-207.9, 0.2, RIVERWARD);
-    addTerracedFlats(flats, [0, 15.6], 0, -21.4, 4);
-    addTerracedFlats(flats, [18.9, 38.5], -3.2, -24.4, 5);
-    flats.box("brick", 0x94593f, [15.5, 19], [0, 11.2], [-22, -5.8]);
-    addWindow(flats.child(0, 0, -5.8), [16.4, 18.1], [0.4, 10.4], { across: 2, up: 7 });
-    const flank = flats.child(0, 0, 0, -Math.PI / 2);
-    for (const y of [1, 4.05, 7.1])
-      for (const x of [-9, -13.5, -18])
-        addWindow(flank, [x, x + 1.1], [y, y + 1.4], { across: 2, up: 1 });
-    const rear = flats.child(38.5, 0, -24.4, Math.PI);
-    for (const y of [1, 4.05, 7.1])
-      for (let x = 1.5; x < 18; x += 3.9)
-        addWindow(rear, [x, x + 1.8], [y, y + 1.3], { across: 2, up: 1 });
-    const nearRear = flats.child(15.6, 0, -21.4, Math.PI);
-    for (const y of [1, 4.05, 7.1])
-      for (let x = 1.2; x < 14; x += 3.9)
-        addWindow(nearRear, [x, x + 1.8], [y, y + 1.3], { across: 2, up: 1 });
-    for (let x = 1.9; x < 38; x += 2.1) {
-      if (x > 15 && x < 19) continue;
-      const spot = new THREE.Vector3(x, 0.4, x > 17 ? -1.5 : 1.7).applyMatrix4(flats.matrix);
-      addFoliage(spot.x, spot.y, spot.z, 0.75, 0.9 + random() * 0.7, 9, 0.2 + random() * 0.1);
-    }
-  }
-
   /** Build a plain pitched-roof cottage front and back, with its ridge along the street. */
   function addCottage(
     street,
@@ -2756,7 +2634,6 @@ WeirPool.createFerryRoad = () => {
   addGangway();
   addQuayCorner();
   addAnglers();
-  addQuayWest();
   addTideEnd();
   addCornerHouse();
   addFerryNeighbours();

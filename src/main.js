@@ -239,6 +239,7 @@
   const fixedScenery = [structures.group];
   for (const createScenery of [
     () => ferryRoad,
+    WeirPool.createQuayWest,
     WeirPool.createFerrySlipway,
     WeirPool.createFootbridgeBeach,
     WeirPool.createWharf,

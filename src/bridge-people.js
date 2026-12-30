@@ -138,6 +138,29 @@ WeirPool.bridgePeople = (() => {
         wear(person, blob([0, 0.41, 0.076], [0.036, 0.085, 0.036], 6, 5), "chest", shirtColor);
     }
 
+    /** Make a jacket into a waterproof one: a high collar, a hood folded down behind the neck, and a zip up the chest. */
+    function addRainHood(person, color, zipColor) {
+      const collar = [
+        [0.535, 0.074, 0.07, -0.01],
+        [0.5, 0.084, 0.08, -0.01],
+        [0.455, 0.11, 0.092, -0.01],
+        [0.45, 0.08, 0.07, -0.01],
+      ];
+      wear(person, shell(collar), "chest", color);
+      wear(person, blob([0, 0.475, -0.092], [0.112, 0.058, 0.062], 10, 6), "chest", color);
+      wear(person, blob([0, 0.415, -0.122], [0.07, 0.06, 0.04], 8, 5), "chest", color);
+      const zip = [
+        [0.52, 0.055],
+        [0.45, 0.085],
+        [0.4, 0.108],
+        [0.3, 0.135],
+        [0.17, 0.147],
+        [0.05, 0.151],
+      ].map(([y, z]) => new THREE.Vector3(0, y, z));
+      const route = new THREE.CatmullRomCurve3(zip);
+      wear(person, new THREE.TubeGeometry(route, 8, 0.007, 4), "chest", zipColor);
+    }
+
     /** Carry short hair down the back of the head to the nape. */
     function addBackHair(person, color) {
       wear(person, blob([0, -0.012, -0.04], [0.078, 0.082, 0.07], 9, 6), "head", color);
@@ -274,6 +297,7 @@ WeirPool.bridgePeople = (() => {
       addPerson,
       wear,
       addCollar,
+      addRainHood,
       addBackHair,
       addLongHair,
       addBun,
