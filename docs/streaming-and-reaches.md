@@ -121,3 +121,12 @@ Follow these steps in order when extending the river with a new reach `<id>`:
    - **Confirmed Worker build:** Verify `WeirPool.debug.reachBuilder.workerStats()` reports `<id>` in `built` with `fallbacks: []`.
    - **Eviction & revisit leak check:** Teleport `weir → <new-place> → weir → <new-place> → weir` and confirm `renderer.info.memory` (`geometries`, `textures`), `water.activeSlotCount()`, and `bakedFields.sources[id]` (`"baked"`) stay flat with zero leaks.
    - **`file://` offline check:** Open `index.html` directly from disk and travel to `<new-place>`.
+
+---
+
+## 5. Production Bundling (`dist/`)
+
+Local development and `file://` execution remain zero-build. For GitHub Pages (`weirpool.stream`), [`.github/workflows/deploy-pages.yml`](../.github/workflows/deploy-pages.yml) runs `npm run build` ([`tools/build-dist.mjs`](../tools/build-dist.mjs)) to emit minified, content-hashed bundles into `dist/`.
+
+- **Automatic discovery:** `tools/build-dist.mjs` parses `index.html`, `src/reach-manifest.js`, and `src/reach-worker.js` directly — no separate bundle configuration needs updating when adding a new reach.
+- **Smoke-test after reach changes:** Run `npm run build` to confirm all new scripts exist on disk, concatenate without top-level collisions, and pass DAG/parity checks.

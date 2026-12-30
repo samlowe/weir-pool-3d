@@ -29,7 +29,18 @@ WeirPool.reachLoader = (() => {
     });
   }
 
-  /** Inject a script with up to 2 automatic retries when online. */
+  /** Check whether a failed HTTP script URL returned 404 (e.g. a stale hashed chunk after a deploy). */
+  async function isHttpNotFound(url) {
+    if (location.protocol === "file:" || navigator.onLine === false) return false;
+    try {
+      const response = await fetch(url, { method: "HEAD", cache: "no-store" });
+      return response.status === 404;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Inject a script with up to 2 automatic retries when online (skipping retries on HTTP 404). */
   async function injectWithRetry(url) {
     let lastError = null;
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
@@ -37,6 +48,10 @@ WeirPool.reachLoader = (() => {
         return await injectScript(url);
       } catch (error) {
         lastError = error;
+        if (attempt === 0 && (await isHttpNotFound(url))) {
+          lastError.isNotFound = true;
+          throw lastError;
+        }
         if (attempt < RETRY_DELAYS_MS.length && navigator.onLine !== false) {
           await wait(RETRY_DELAYS_MS[attempt]);
           continue;

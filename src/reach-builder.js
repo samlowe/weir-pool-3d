@@ -49,7 +49,7 @@ WeirPool.createReachBuilder = (game) => {
     )
       return;
     try {
-      worker = new Worker("src/reach-worker.js");
+      worker = new Worker(WeirPool.WORKER_URL ?? "src/reach-worker.js");
     } catch {
       worker = null;
       return;

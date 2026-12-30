@@ -719,16 +719,23 @@
     } catch (error) {
       console.warn(`Could not prepare ${place.name}:`, error.message);
       if (myId !== travelId || renderer.getContext().isContextLost()) return;
-      showInterruption(`Couldn't load ${place.name}. Check your connection and try again.`, {
-        isWaiting: false,
-        canRetry: true,
-        onRetry: () => travelTo(place),
-        onCancel: () => {
-          travelId++;
-          isTravelPaused = false;
-          loading.remove();
+      const isStaleDeploy = Boolean(error?.isNotFound);
+      showInterruption(
+        isStaleDeploy
+          ? `A newer version of the site is available. Reload to go to ${place.name}.`
+          : `Couldn't load ${place.name}. Check your connection and try again.`,
+        {
+          isWaiting: false,
+          canRetry: true,
+          retryLabel: isStaleDeploy ? "Reload" : "Try again",
+          onRetry: isStaleDeploy ? () => reloadAtPlace(place) : () => travelTo(place),
+          onCancel: () => {
+            travelId++;
+            isTravelPaused = false;
+            loading.remove();
+          },
         },
-      });
+      );
       return;
     }
     if (myId !== travelId || renderer.getContext().isContextLost()) return;
@@ -1147,14 +1154,37 @@
     return trip;
   }
 
+  /** Reload the page aimed at place, clearing any overriding hash location so the destination wins. */
+  function reloadAtPlace(place) {
+    const next = new URL(location.href);
+    next.searchParams.set("place", place.id);
+    if (next.hash) {
+      const hashParams = new URLSearchParams(next.hash.slice(1));
+      hashParams.delete("place");
+      hashParams.delete("lat");
+      hashParams.delete("lon");
+      const rest = hashParams.toString();
+      next.hash = rest ? `#${rest}` : "";
+    }
+    if (next.href === location.href) location.reload();
+    else location.assign(next.href);
+  }
+
   /** Cover the scene with the loading screen and message, wiring managed Retry and optional Cancel handlers. */
   function showInterruption(
     message,
-    { isWaiting, canRetry, onRetry = () => location.reload(), onCancel = null },
+    {
+      isWaiting,
+      canRetry,
+      retryLabel = "Try again",
+      onRetry = () => location.reload(),
+      onCancel = null,
+    },
   ) {
     loading.querySelector(".spinner").hidden = !isWaiting;
     loading.querySelector(".message").textContent = message;
     const retry = loading.querySelector(".retry");
+    retry.textContent = retryLabel;
     retry.hidden = !canRetry;
     retry.onclick = canRetry ? onRetry : null;
     const cancel = loading.querySelector(".cancel");
