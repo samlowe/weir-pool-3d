@@ -1096,7 +1096,8 @@ WeirPool.createStructures = () => {
   addMooredBoats();
   const buildings = MAP_DATA.buildings.map((building) => ({
     ...building,
-    isBuiltElsewhere: WeirPool.lensbury.isBuiltHere(building),
+    isBuiltElsewhere:
+      WeirPool.lensbury.isBuiltHere(building) || WeirPool.isFerryCornerHouse(building),
   }));
   group.add(WeirPool.createOrdinaryBuildings(buildings, seededRandom(23)).group);
   return { group, footbridge };

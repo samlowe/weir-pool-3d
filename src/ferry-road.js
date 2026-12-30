@@ -1,4 +1,65 @@
 /* Landmarks at the river end of Ferry Road: the Boathouse, Flying Cloud Cafe, The Anglers, Quay West and the Tide End Cottage. */
+/**
+ * Folding timber deck chair with a striped canvas sling, facing +Z with its feet at Y = 0.
+ * @param {number} [stripe] Colour alternating with natural canvas.
+ * @returns {object[]} Fresh geometry and colour pairs for placement and merging.
+ */
+WeirPool.deckChairParts = (stripe = 0xe65b2f) => {
+  const parts = [];
+  const wood = 0xc4935e;
+  /** Span two points in the side elevation with a rectangular slat or strip of canvas. */
+  function span(x, [y, z], [endY, endZ], width, thickness, color) {
+    const dy = endY - y,
+      dz = endZ - z;
+    const geometry = new THREE.BoxGeometry(width, thickness, Math.hypot(dy, dz))
+      .rotateX(-Math.atan2(dy, dz))
+      .translate(x, (y + endY) / 2, (z + endZ) / 2);
+    parts.push({ geometry, color });
+  }
+  const top = [1.01, -0.46],
+    front = [0.41, 0.38];
+  for (const side of [-1, 1]) {
+    span(side * 0.278, [0.018, 0.42], top, 0.032, 0.045, wood);
+    span(side * 0.244, [0.02, -0.43], front, 0.032, 0.045, wood);
+    span(side * 0.312, [0.095, -0.28], [0.67, -0.16], 0.025, 0.034, wood);
+    parts.push({
+      geometry: WeirPool.util.rodBetween(
+        [side * 0.25, 0.28, 0.19],
+        [side * 0.3, 0.28, 0.19],
+        0.018,
+        8,
+      ),
+      color: 0x555553,
+    });
+  }
+  for (const [y, z] of [top, front, [0.095, -0.28]])
+    parts.push({
+      geometry: WeirPool.util.rodBetween([-0.31, y, z], [0.31, y, z], 0.023, 8),
+      color: wood,
+    });
+  const sling = [top, [0.48, -0.19], [0.32, -0.05], [0.295, 0.09], front];
+  for (let i = -4; i <= 4; i++)
+    for (let j = 1; j < sling.length; j++)
+      span(i * 0.05, sling[j - 1], sling[j], 0.05, 0.009, i % 2 ? 0xfff4dc : stripe);
+  return parts;
+};
+
+/** Identify the Ferry Road row by shared party-wall corners and the last block's street corner.
+ * @param {{points: number[]}} building Mapped footprint in flat X/Z pairs.
+ * @returns {boolean} Whether the hand-built row replaces this ordinary building.
+ */
+WeirPool.isFerryCornerHouse = ({ points }) =>
+  points.some(
+    (x, i) =>
+      i % 2 === 0 &&
+      ((x === -231.5 && points[i + 1] === 52.1) ||
+        (x === -243.6 && points[i + 1] === 61.8) ||
+        (x === -254.6 && points[i + 1] === 72.3) ||
+        (x === -266 && points[i + 1] === 82.6) ||
+        (x === -272.1 && points[i + 1] === 87)),
+  );
+
+/** Build the Ferry Road landmarks and their riverside furnishings. */
 WeirPool.createFerryRoad = () => {
   const { LEVELS } = WeirPool.world;
   const { mergeParts, rodBetween, canvasTexture, seededRandom, lerp, clamp } = WeirPool.util;
@@ -40,6 +101,7 @@ WeirPool.createFerryRoad = () => {
   const FLAG_COLORS = [0xd8262c, 0xf2c230, 0x7a4fa3, 0x8fbf3a, 0xe8742c, 0x3f78bd, 0xe2467a];
   const random = seededRandom(71);
   const patrons = [];
+  const flags = [];
   const buckets = {
     paint: [],
     boards: [],
@@ -154,17 +216,32 @@ WeirPool.createFerryRoad = () => {
         );
       },
       /** Mount part of the sign atlas on a rectangle facing the viewer. */
-      sign: (name, x, y, z, width, height) => {
+      sign: (name, x, y, z, width, height, phase = null) => {
         const [left, top, w, h] = SIGN_REGIONS[name];
-        const geometry = new THREE.PlaneGeometry(width, height).translate(x, y, z);
+        const geometry = new THREE.PlaneGeometry(
+          width,
+          height,
+          phase === null ? 1 : 16,
+          phase === null ? 1 : 4,
+        ).translate(x, y, z);
         const { uv } = geometry.attributes;
-        for (let i = 0; i < 4; i++)
+        if (phase !== null)
+          flags.push({
+            geometry,
+            matrix,
+            phase,
+            name,
+            width,
+            origin: [x - width / 2, y + height / 2, z],
+          });
+        for (let i = 0; i < uv.count; i++) {
           uv.setXY(
             i,
             (left + uv.getX(i) * w) / ATLAS_WIDTH,
             1 - (top + (1 - uv.getY(i)) * h) / ATLAS_HEIGHT,
           );
-        add("signs", 0xffffff, geometry);
+        }
+        if (phase === null) add("signs", 0xffffff, geometry);
       },
       child: (x, y, z, angle = 0) =>
         createFrame(
@@ -198,6 +275,7 @@ WeirPool.createFerryRoad = () => {
     ensign: [1090, 680, 300, 180],
     pennant: [1400, 680, 260, 180],
     notice: [1500, 564, 300, 100],
+    harbour: [1670, 680, 360, 240],
   };
 
   /** Write a centred line of text, spread to an exact width by letter spacing. */
@@ -345,6 +423,15 @@ WeirPool.createFerryRoad = () => {
         context.lineWidth = 5;
         context.font = `bold 74px ${sans}`;
         spacedText(context, "BOATHOUSE DESIGN STUDIO", w / 2, h * 0.55, w * 0.96);
+      },
+      harbour: (context, w, h) => {
+        context.fillStyle = "#203967";
+        context.fillRect(0, 0, w, h);
+        context.fillStyle = "#f5f4ec";
+        context.textAlign = "center";
+        context.font = `bold 56px ${sans}`;
+        context.fillText("TEDDINGTON", w / 2, 87, w - 24);
+        context.fillText("HARBOUR", w / 2, 156, w - 56);
       },
       anglersPicture: paintAnglersPicture,
       tideEnd: (context, w, h) => {
@@ -1111,7 +1198,7 @@ WeirPool.createFerryRoad = () => {
     quayside.box("paint", COLORS.steel, [1.98, 2.2], [0, 4.45], [-0.75, -0.55]);
     quayside.box("paint", COLORS.steel, [15.9, 16.15], [0, 3.6], [-0.75, -0.5]);
     quayside.rod(0xd9dcdb, [16.6, 0, -0.7], [16.6, 6.3, -0.7], 0.035, 5);
-    quayside.sign("pennant", 17.15, 5.7, -0.7, 1.05, 0.75);
+    quayside.sign("pennant", 17.15, 5.7, -0.7, 1.05, 0.75, 3.2);
     for (const [target, first] of [
       [[4.7, 4.1, -13.4], 0],
       [[12.5, 4.1, -13.4], 3],
@@ -1361,7 +1448,7 @@ WeirPool.createFerryRoad = () => {
     });
     gate.box("paint", COLORS.white, [-0.3, 0.25], [1.4, 1.65], [0.04, 0.06]);
     gangway.rod(0xdfe3e3, [16.6, -2.1, -2.6], [16.6, 2.7, -2.6], 0.03, 5);
-    gangway.child(16.6, 0, -2.6, 0.5).sign("ensign", 0.62, 2.2, 0, 1.2, 0.72);
+    gangway.child(16.6, 0, -2.6, 1.65).sign("ensign", 0.62, 2.2, 0, 1.2, 0.72, 0.65);
   }
 
   /** Dress the public corner of the quay with a bench, a bin and evergreen shrubs. */
@@ -2290,6 +2377,191 @@ WeirPool.createFerryRoad = () => {
       );
   }
 
+  /** Low red-brick neighbour followed by matching pairs with projecting white-trimmed gables. */
+  function addFerryNeighbours() {
+    const low = groundFrame(-237.9, 57.5, [6.4, -5.4]);
+    const pairs = [
+      groundFrame(-248.2, 65.9, [9.4, -8.2]),
+      groundFrame(-259.3, 76.4, [9.4, -8.5]),
+      groundFrame(-270.7, 86.5, [9.6, -8.3]),
+      groundFrame(-284.35, 97.63, [15.1, -13.1]),
+    ];
+    const buff = 0xb69068;
+    const trim = COLORS.white;
+    const slate = 0x524b4a;
+    const sash = { edge: 0.08, bar: 0.035 };
+    /** Build the common brick shell, slate slopes and rear sashes. */
+    function addShell(face, width, depth, eaves, rise, brick) {
+      face.box("brick", brick, [0, width], [0, eaves], [-depth, 0]);
+      const end = face.child(width, 0, 0, Math.PI / 2);
+      end.prism(
+        "brick",
+        brick,
+        [
+          [0, eaves],
+          [depth / 2, eaves + rise],
+          [depth, eaves],
+        ],
+        [-width, 0],
+      );
+      for (const z of [0.2, -depth - 0.2]) {
+        face.sheet("slate", slate, [
+          [0, eaves + 0.06, z],
+          [width + 0.11, eaves + 0.06, z],
+          [width + 0.11, eaves + rise + 0.14, -depth / 2],
+          [0, eaves + rise + 0.14, -depth / 2],
+        ]);
+        face.rod(
+          trim,
+          [width + 0.08, eaves, z],
+          [width + 0.08, eaves + rise + 0.06, -depth / 2],
+          0.12,
+          4,
+        );
+      }
+      const eaveRuns =
+        face === low
+          ? [[0, width]]
+          : [
+              [0, 1],
+              [5.25, 7.22],
+              [11.48, width],
+            ];
+      for (const [a, b] of eaveRuns)
+        face.rod(COLORS.darkSlate, [a, eaves, 0.2], [b, eaves, 0.2], 0.075, 6);
+      const back = face.child(width, 0, -depth, Math.PI);
+      for (const x of [width * 0.24, width * 0.74])
+        for (const y of [0.8, 3.42]) addWindow(back, [x - 0.58, x + 0.58], [y, y + 1.48], sash);
+    }
+    addShell(low, 8.38, 12, 5.74, 1.54, 0xb47051);
+    for (const x of [1.52, 4.1, 6.8]) {
+      addWindow(low, [x - 0.53, x + 0.53], [3.36, 5.06], sash);
+      if (x !== 4.1) addWindow(low, [x - 0.56, x + 0.56], [0.72, 2.38], sash);
+    }
+    low.box("paint", 0x31473e, [3.57, 4.63], [0, 2.35], [0, 0.07]);
+    for (const z of [-4.8, -5.7, -6.6]) addChimney(low, 7.93, 6.5, z, 1.63, 0.72, 0x936747);
+    for (const tall of pairs) {
+      addShell(tall, 12.47, 11.3, 8.05, 2.45, buff);
+      const flank = tall.child(12.47, 0, 0, Math.PI / 2);
+      for (const x of [2.4, 5.6, 8.8]) addWindow(flank, [x - 0.52, x + 0.52], [7.68, 8.66], sash);
+      for (const centre of [3.12, 9.35]) {
+        const house = tall.child(centre, 0, 0);
+        house.prism(
+          "brick",
+          buff,
+          [
+            [-1.98, 7.9],
+            [0, 9.96],
+            [1.98, 7.9],
+          ],
+          [-4.65, 0.25],
+        );
+        for (const x of [-2.14, 2.14]) {
+          house.sheet("slate", slate, [
+            [x, 7.96, 0.36],
+            [0, 10.12, 0.36],
+            [0, 10.12, -4.65],
+            [x, 7.96, -4.65],
+          ]);
+          house.rod(trim, [x, 7.9, 0.36], [0, 10.08, 0.36], 0.14, 4);
+        }
+        addWindow(house.child(0, 0, 0.26), [-0.65, 0.65], [7.07, 8.79], sash);
+        addWindow(house, [-0.94, 0.94], [4.06, 6.07], sash);
+        addWindow(house, [1.84, 2.56], [4.42, 5.99], sash);
+        house.box("paint", trim, [-1.01, 1.01], [6.07, 6.24], [0, 0.12]);
+        house.box("paint", 0x38423d, [1.7, 2.77], [0, 2.48], [0, 0.08]);
+        house.box("paint", trim, [-1.25, 1.25], [0, 3.12], [0, 0.83]);
+        house.box("paint", trim, [-1.36, 1.36], [2.99, 3.22], [0, 0.96]);
+        addWindow(house.child(0, 0, 0.83), [-1.09, 1.09], [0.71, 2.86], { ...sash, across: 3 });
+        for (const side of [-1, 1])
+          addWindow(
+            house.child(side * 1.25, 0, 0.41, (side * Math.PI) / 2),
+            [-0.34, 0.34],
+            [0.71, 2.86],
+            { across: 1 },
+          );
+        house.rod(COLORS.darkSlate, [2.95, 0, 0.1], [2.95, 8, 0.1], 0.06, 6);
+      }
+      for (const x of [0.4, 6.23]) addChimney(tall, x, 9.5, -5.65, 1.64, 1.03, 0x8f6549);
+    }
+    for (const face of [low, ...pairs]) {
+      for (let x = 0.5; x < (face === low ? 8 : 12); x += 0.74) {
+        const p = new THREE.Vector3(x, 0.85, 2.4).applyMatrix4(face.matrix);
+        addFoliage(p.x, p.y, p.z, 0.84, 1.9, 16, 0.25, { lightness: 0.25 });
+      }
+    }
+  }
+
+  /** White-painted end house with a shallow slate roof and a recessed round-headed porch. */
+  function addCornerHouse() {
+    const front = groundFrame(-231.5, 52.1, [1, -1]);
+    const white = 0xf6f4ec;
+    const width = 8.06;
+    const side = front.child(width, 0, 0, Math.PI / 2);
+    front.box("paint", white, [0, width], [0, 6.3], [-10, -1]);
+    front.box("paint", white, [0, 5.72], [0, 6.3], [-1, 0]);
+    front.box("paint", white, [7.08, width], [0, 6.3], [-1, 0]);
+    const arch = Array.from({ length: 13 }, (_, i) => {
+      const angle = (i * Math.PI) / 12;
+      return [6.4 + 0.68 * Math.cos(angle), 2.05 + 0.68 * Math.sin(angle)];
+    });
+    front.prism("paint", white, [...arch, [5.72, 6.3], [7.08, 6.3]], [-1, 0]);
+    front.box("paint", 0x202d30, [5.73, 7.07], [0, 2.4], [-1, -0.96]);
+    front.box("paint", COLORS.stone, [5.72, 7.08], [0, 0.1], [-1, 0.17]);
+    const sash = { bar: 0.035, edge: 0.08 };
+    for (const x of [1.8, 6.4]) addWindow(front, [x - 0.65, x + 0.65], [3.72, 5.69], sash);
+    addWindow(front, [1.15, 2.45], [0.48, 2.82], sash);
+    addWindow(side, [3.1, 4.18], [3.72, 5.69], sash);
+    side.prism(
+      "paint",
+      white,
+      [
+        [0, 6.3],
+        [5, 7.35],
+        [10, 6.3],
+      ],
+      [-0.22, 0],
+    );
+    for (const z of [0.18, -10.18]) {
+      front.sheet("slate", COLORS.darkSlate, [
+        [-0.04, 6.36, z],
+        [width + 0.08, 6.36, z],
+        [width + 0.08, 7.43, -5],
+        [-0.04, 7.43, -5],
+      ]);
+      front.rod(white, [width, 6.3, z], [width, 7.4, -5], 0.13, 4);
+    }
+    front.box("paint", white, [0, width], [6.08, 6.32], [0, 0.17]);
+    front.rod(COLORS.darkSlate, [0, 6.31, 0.19], [width, 6.31, 0.19], 0.07, 6);
+    for (const x of [0.4, width - 0.4]) addChimney(front, x, 6.6, -5, 1.62, 0.78, 0x937557);
+
+    const rear = front.child(0, 0, -10);
+    rear.box("paint", white, [0, 7.45], [0, 5.5], [-6.5, 0]);
+    rear.box("slate", COLORS.darkSlate, [0, 7.55], [5.5, 5.7], [-6.6, 0]);
+    const flank = rear.child(7.45, 0, 0, Math.PI / 2);
+    for (const x of [1.8, 4.9])
+      for (const y of [0.9, 3.38]) addWindow(flank, [x - 0.55, x + 0.55], [y, y + 1.44], sash);
+    addCornerGarden(front, width);
+  }
+
+  /** Climbing greenery around the porch, a clipped side hedge and the low brick garden boundary. */
+  function addCornerGarden(front, width) {
+    /** Place a cluster of foliage relative to the facade. */
+    function leaves(x, y, z, radius, height) {
+      const spot = new THREE.Vector3(x, y, z).applyMatrix4(front.matrix);
+      addFoliage(spot.x, spot.y, spot.z, radius, height, 20, 0.24, { lightness: 0.26 });
+    }
+    for (let y = 0.5; y < 3.4; y += 0.65) leaves(4.75, y, 0.28, 0.82, 1.15);
+    for (let x = 2.2; x < 6.7; x += 0.55) leaves(x, 3.05, 0.28, 0.58, 0.82);
+    for (let z = -8; z < 0; z += 0.68) leaves(width + 0.52, 1.36, z, 0.86, 2.9);
+    const rail = { height: 1.08, pitch: 0.16, width: 0.027, color: COLORS.black, postEvery: 1.5 };
+    front.box("brick", COLORS.wallBrick, [3.7, width + 0.8], [0, 0.34], [4.45, 4.88]);
+    addPales(front, [3.7, 4.62], [width + 0.8, 4.62], { ...rail, base: 0.34 });
+    addPales(front, [width + 0.8, 4.62], [width + 1.5, 3.5], rail);
+    addPales(front, [width + 1.5, 3.5], [width + 1.5, -7], { ...rail, height: 1.75 });
+    for (let x = 4; x < width + 0.8; x += 0.57) leaves(x, 0.69, 4.12, 0.55, 0.96);
+  }
+
   /** Build the Tide End Cottage pub and the pastel terrace that leads from it towards the river. */
   function addTideEnd() {
     const street = groundFrame(-194.7, 48.2, [-0.718, 0.695]);
@@ -2400,6 +2672,82 @@ WeirPool.createFerryRoad = () => {
     };
   }
 
+  /** Build up a tender in overlapping varnished strakes under a tented navy cover. */
+  function addTender(boat) {
+    const sections = [
+      [-1.85, 0.015, 0.61, 0.62],
+      [-1.45, 0.36, 0.53, 0.65],
+      [-0.85, 0.61, 0.45, 0.71],
+      [0, 0.69, 0.41, 0.83],
+      [0.85, 0.65, 0.41, 0.63],
+      [1.65, 0.49, 0.45, 0.49],
+    ];
+    /** Corners of one plank at a cross-section, flaring out from the keel. */
+    function edge([x, beam, rim], row) {
+      const share = row / 7;
+      const half = beam * (0.55 + 0.45 * Math.sqrt(share));
+      const y = lerp(-0.15, rim, share);
+      return [
+        [x, y, -half],
+        [x, y, half],
+      ];
+    }
+    for (let i = 1; i < sections.length; i++) {
+      const a = sections[i - 1],
+        b = sections[i];
+      for (let row = 0; row < 7; row++) {
+        const corners = [a, b].flatMap((section) => [
+          ...edge(section, row),
+          ...edge(section, row + 1).reverse(),
+        ]);
+        boat.add(
+          "paint",
+          row === 6 ? 0x69391f : row % 2 ? 0xb66930 : 0xd38a45,
+          solidFromCorners(corners),
+        );
+      }
+      for (const side of [-1, 1])
+        boat.sheet(
+          "cloth",
+          0x26334b,
+          [
+            [a[0], a[2], side * a[1]],
+            [b[0], b[2], side * b[1]],
+            [b[0], b[3], 0],
+            [a[0], a[3], 0],
+          ],
+          0.025,
+        );
+    }
+    for (const side of [-1, 1])
+      boat.rod(0xd5c4a1, [side * 1.42, 0.45, -0.34], [side * 2.2, 0.6, -1.05], 0.016, 5);
+  }
+
+  /** Along each pontoon +X runs downstream and +Z points towards the bank. */
+  function addPontoonFurniture() {
+    const deck = 0.59 - LEVELS.ground;
+    const anglers = groundFrame(-136.8, 13.6, [11.1, 4.6]);
+    for (const [along, turn, color] of [
+      [7.8, -0.14, 0xe65b2f],
+      [9.05, 0.18, 0x347aaa],
+    ]) {
+      const chair = anglers.child(along, deck, -0.26, Math.PI + turn);
+      for (const { geometry, color: tint } of WeirPool.deckChairParts(color))
+        chair.add("paint", tint, geometry);
+    }
+    const harbour = groundFrame(-171.3, -11.4, [8, 4.9]);
+    addTender(harbour.child(6.4, -LEVELS.ground, 1.85));
+    for (const [along, phase] of [
+      [1.5, 0],
+      [9.1, 1.8],
+    ]) {
+      const pole = harbour.child(along, deck, -0.8, Math.PI);
+      pole.rod(COLORS.white, [0, 0, 0], [0, 3.4, 0], 0.028, 8);
+      pole.sign("harbour", 0.77, 2.82, 0, 1.54, 1.02, phase);
+    }
+  }
+
+  addPontoonFurniture();
   addBoathouse();
   addQuayWall();
   addSailCanopy();
@@ -2410,10 +2758,64 @@ WeirPool.createFerryRoad = () => {
   addAnglers();
   addQuayWest();
   addTideEnd();
+  addCornerHouse();
+  addFerryNeighbours();
 
   const group = new THREE.Group();
   group.userData.patrons = patrons;
   const materials = createMaterials();
+  for (const { geometry, matrix, name } of flags) {
+    geometry.setAttribute(
+      "color",
+      new THREE.BufferAttribute(
+        new Float32Array(geometry.attributes.position.count * 3).fill(1),
+        3,
+      ),
+    );
+    WeirPool.util.keepShape(geometry);
+    const mesh = new THREE.Mesh(geometry, materials.signs);
+    mesh.name = `teddington-${name}-flag`;
+    const hoist = new THREE.Vector3().fromBufferAttribute(geometry.attributes.position, 0);
+    hoist.y -= geometry.parameters.height / 2;
+    geometry.boundingSphere = new THREE.Sphere(
+      hoist,
+      geometry.parameters.width + geometry.parameters.height / 2,
+    );
+    mesh.applyMatrix4(matrix);
+    group.add(mesh);
+  }
+  /** Send ripples from the fixed hoists to the free edges in a shared, varying breeze. */
+  group.userData.animateFlags = (time) => {
+    for (const { geometry, phase, width, origin } of flags) {
+      const { position } = geometry.attributes;
+      const { widthSegments: cols, heightSegments: rows, height } = geometry.parameters;
+      const step = width / cols;
+      const t = time - 0.24 * phase;
+      const gust = 0.5 + 0.32 * Math.sin(1.13 * t) + 0.18 * Math.sin(2.07 * t + 0.6);
+      // Walk each horizontal seam at constant stitch length: lifting the cloth also extends its reach.
+      for (let row = 0; row <= rows; row++) {
+        const v = row / rows;
+        let [x, y, z] = origin;
+        y -= v * height;
+        for (let col = 1; col <= cols; col++) {
+          const u = col / cols;
+          const wave = 11 * u - 6.8 * time + phase + v * 0.85;
+          const drop = (0.93 - 0.72 * gust) * (0.68 + 0.55 * u) + 0.14 * u * Math.sin(wave);
+          const turn =
+            0.18 * Math.sin(1.5 * t) +
+            (0.24 + 0.24 * u) * Math.sin(wave) +
+            0.12 * Math.sin(1.9 * wave + v);
+          const reach = step * Math.cos(drop);
+          x += reach * Math.cos(turn);
+          y -= step * Math.sin(drop);
+          z += reach * Math.sin(turn);
+          position.setXYZ(row * (cols + 1) + col, x, y, z);
+        }
+      }
+      position.needsUpdate = true;
+      geometry.computeVertexNormals();
+    }
+  };
   for (const [name, parts] of Object.entries(buckets)) {
     const mesh = new THREE.Mesh(mergeParts(parts), materials[name]);
     mesh.name = `ferry-road-${name}`;

@@ -542,6 +542,43 @@ WeirPool.createFerrySlipway = () => {
     return merged;
   }
 
+  /** The Anglers' boards, noses uphill and tails hanging over the kerb beside the gangway. */
+  const boards = [
+    {
+      x: -144.95,
+      z: 19.63,
+      yaw: -0.53,
+      pitch: 0.41,
+      board: 0x2860aa,
+      pad: 0x203e72,
+      stripe: 0xff912c,
+    },
+    {
+      x: -143.77,
+      z: 20.03,
+      yaw: -0.34,
+      pitch: 0.59,
+      board: 0xf4f2ed,
+      pad: 0x409cd5,
+      stripe: 0xe44531,
+    },
+  ];
+
+  /** Lay the inflatables across the camber of the bank, with contrasting tail stripes and grab handles. */
+  function addBoards(parts) {
+    for (const { x, z, yaw, pitch, board, pad, stripe } of boards) {
+      const placement = new THREE.Matrix4()
+        .makeRotationFromEuler(new THREE.Euler(-pitch, yaw, 0.21, "YXZ"))
+        .setPosition(x, ferryForeshoreHeight(x, z) + 0.065, z);
+      const pieces = WeirPool.paddleboard.parts({ board, pad, rail: 0xf5f3ec });
+      for (const tail of [-0.91, -0.81, -0.71])
+        pieces.push({ geometry: boxAt(0.56, 0.004, 0.046, 0, 0.096, tail), color: stripe });
+      pieces.push({ geometry: boxAt(0.04, 0.026, 0.19, 0, 0.106, 0), color: 0x24272b });
+      for (const { geometry, color } of pieces)
+        parts.push({ geometry: geometry.applyMatrix4(placement), color });
+    }
+  }
+
   /** Tell whether scrub may grow at a place, given its radius: off the slip, paths, lawn and built things. */
   function isScrubby(x, z, radius) {
     const slip = ferrySlipPosition(x, z);
@@ -575,8 +612,17 @@ WeirPool.createFerrySlipway = () => {
         const isGrass = random() < 0.62 - 0.45 * thicket;
         const size = isGrass ? 0.45 + random() * 0.65 : 0.7 + random() * (0.6 + 0.4 * thicket);
         if (thicket < -0.45 && random() < 0.55) continue;
-        if (isScrubby(px, pz, size / 2))
-          plants[isGrass ? "grass" : "bramble"].push({ x: px, z: pz, size, shade: random() });
+        if (!isScrubby(px, pz, size / 2)) continue;
+        const shade = random();
+        const underBoard = boards.some(({ x, z, yaw }) => {
+          const dx = px - x,
+            dz = pz - z;
+          return (
+            Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) < 0.4 + size * 0.45 &&
+            Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw)) < 1.55 + size * 0.45
+          );
+        });
+        if (!underBoard) plants[isGrass ? "grass" : "bramble"].push({ x: px, z: pz, size, shade });
       }
     }
     for (const { x, z } of walkPolyline(
@@ -646,6 +692,7 @@ WeirPool.createFerrySlipway = () => {
   addSlipHeadRail(solids);
   addNoticeboard(solids);
   addGangway(solids);
+  addBoards(solids);
   for (const table of PICNIC_TABLES) addPicnicTable(solids, ...table);
   addRetainingWalls(solids);
   addMesh(
