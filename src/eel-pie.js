@@ -348,6 +348,7 @@ WeirPool.reachDesigns["eel-pie"] = (() => {
       yield* eelPieLandmarks.build(listChalets(DATA.buildings));
       yield* eelPieEmbankment.buildWalls();
       yield eelPieRiverside.buildWalls();
+      if (!globalThis.IS_REACH_WORKER) yield* WeirPool.eelPiePeople.build();
     },
     listParts: () => [
       ...pierParts(),

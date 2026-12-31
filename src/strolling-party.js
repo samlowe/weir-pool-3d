@@ -1,7 +1,7 @@
 /*
  * A party of people out by the river, as one moving mesh: those who stroll to and fro along straight lanes and stop at each end to
- * look at the water, and any others standing about. All watch the lifeboat go by and some wave to it. Richmond's riverside and the
- * walk by the weir are both peopled this way.
+ * look at the water, and any others standing about. All watch the lifeboat go by and some wave to it. Richmond's riverside, the
+ * walk by the weir, Radnor Gardens and Twickenham's Embankment are all peopled this way.
  *
  * Places are given in metres along a straight front, measured from a corner of it, and inland from its line.
  */
@@ -129,5 +129,109 @@ WeirPool.strollingParty = (() => {
     return { mesh, lifeboat, update };
   }
 
-  return { create, RIVERWARD };
+  /** How those who wave to the lifeboat go about it, and those who only look at it. */
+  const MANNERS = {
+    waving: { notice: [45, 75], bout: [2, 3.6], gap: [2, 5] },
+    watching: { notice: [0.5, 1], bout: [2, 3.6], gap: [2, 5] },
+  };
+
+  /**
+   * Stand someone by the river, who shifts their weight, looks about and may wave.
+   * @param {object} party What create gives to addOthers. They stand on its level named walk.
+   * @param {{x: number, z: number, details: object}} stander Where they are in the party's space, and how they are turned and look,
+   *   whether they wave, and optionally the manner of it.
+   * @param {number} seed Sets their idle movements apart from others'.
+   * @returns {(time: number, dt: number) => void} Moves them.
+   */
+  function addStander({ casts, lifeboat, greet, watchBoat }, { x, z, details }, seed) {
+    const { drift, settle, shiftWeight } = WeirPool.figures;
+    const { addDressed, hangHold } = WeirPool.bridgePeople;
+    const cast = casts.walk;
+    const person = addDressed(cast, details, { x, z, facing: RIVERWARD + details.turned });
+    settle(person, { y: 0.937, pitch: 0.03, curve: 0.02 });
+    cast.plantFoot(person, 0, 0.11, 0.03);
+    cast.plantFoot(person, 1, -0.11, -0.05, 0.22);
+    person.solveTorso();
+    for (const hand of [0, 1]) hangHold(person, hand);
+    const greeter = greet(cast, person, {
+      ...(details.manner ?? (details.waves ? MANNERS.waving : MANNERS.watching)),
+      waves: ["overhead", "broad"],
+      turnLimit: 1.25,
+    });
+    return (time, dt) => {
+      greeter.update(dt, lifeboat);
+      watchBoat(person, greeter, 0.45 * drift(time, 17 + seed, seed), dt);
+      shiftWeight(person, time, 21 + seed, seed);
+      greeter.stand();
+      greeter.wave();
+      person.solve();
+    };
+  }
+
+  /** What people put down before they sit. */
+  const LUGGAGE = ["addRucksack", "addShoulderBag"];
+
+  /** Seat a person with their feet out before them and their hands in their lap. */
+  function sitDown(person, { hips, pitch, curve, ankle, hand: lap }) {
+    const { settle, BODY } = WeirPool.figures;
+    const { scale } = person;
+    settle(person, { y: hips.y / scale, z: hips.z / scale, pitch, curve });
+    [1, -1].forEach((side, i) => {
+      const foot = person.stands[i];
+      foot.ankle.set(side * ankle.aside, BODY.ankle, ankle.z / scale);
+      foot.yaw = side * 0.2;
+      foot.knee.set(side * 0.15, 1, 0.5);
+      const hand = person.holds[i];
+      hand.grip.set(side * lap.aside, lap.y / scale, lap.z / scale);
+      WeirPool.bridgePeople.layHand(hand, -side * 0.35, 0.2);
+      hand.elbow.set(side * 0.9, -0.3, -0.5);
+    });
+  }
+
+  /**
+   * Seat someone by the river, who looks about, watches the boat and may wave to it.
+   * @param {object} party What create gives to addOthers. They sit on its level named walk.
+   * @param {{x: number, z: number, details: object, posture: object}} sitter Where they are in the party's space; how they are turned
+   *   and look, and whether they wave; and how they sit: hips {y, z}, pitch, curve, ankle {aside, z} and hand {aside, y, z}, in metres
+   *   from the ground under the middle of the seat and radians.
+   * @param {number} seed Sets their idle movements apart from others'.
+   * @returns {(time: number, dt: number) => void} Moves them.
+   */
+  function addSitter({ casts, lifeboat, greet, watchBoat }, { x, z, details, posture }, seed) {
+    const { drift } = WeirPool.figures;
+    const cast = casts.walk;
+    const extras = details.extras.filter(([extra]) => !LUGGAGE.includes(extra));
+    const place = { x, z, facing: RIVERWARD + details.turned };
+    const person = WeirPool.bridgePeople.addDressed(cast, { ...details, extras }, place);
+    sitDown(person, posture);
+    const greeter = greet(cast, person, {
+      ...(details.waves ? MANNERS.waving : MANNERS.watching),
+      waves: ["overhead", "broad"],
+      turnLimit: 0,
+    });
+    const { rest, pose } = person;
+    return (time, dt) => {
+      greeter.update(dt, lifeboat, false);
+      watchBoat(person, greeter, 0.5 * drift(time, 19 + 3 * seed, seed), dt);
+      pose.hips.set(rest.x, rest.y, rest.z);
+      pose.curve = rest.curve + 0.008 * Math.sin(time * 1.4 + seed);
+      greeter.stand();
+      greeter.wave();
+      person.solve();
+    };
+  }
+
+  /**
+   * Find a place on the map in a party's space.
+   * @param {{corner: number[], along: number[], middle: number}} line As create takes.
+   * @param {number[]} spot The place as [x, z].
+   * @returns {{x: number, z: number}} Metres inland of the party's line, and metres along it from its middle.
+   */
+  function placeOn({ corner, along, middle }, [x, z]) {
+    const [dirX, dirZ] = along.map((part) => part / Math.hypot(...along));
+    const [dx, dz] = [x - corner[0], z - corner[1]];
+    return { x: dx * dirZ - dz * dirX, z: dx * dirX + dz * dirZ - middle };
+  }
+
+  return { create, addStander, addSitter, placeOn, MANNERS, RIVERWARD };
 })();

@@ -1,25 +1,16 @@
 /*
  * The people on Richmond Bridge's pavements, as one moving mesh: some stand at the parapets watching the river and some stroll
- * across, and they wave to the lifeboat as it comes near. They are built from the same parts as those on the footbridge.
+ * across, and they wave to the lifeboat as it comes near. They are gathered by src/bridge-crowd.js.
  */
 WeirPool.richmondBridgePeople = (() => {
   /** Metres along the bridge to the middle of the crowd, and how far off the boat may be before everyone holds still. */
   const MIDDLE = 77;
   const ASLEEP = 200;
-  /** Metres that the boat moves in a frame if it was put there. */
-  const JUMP = 20;
-  /** Metres from the middle of the bridge along it within which the river passes beneath. */
-  const RIVER_HALF = 47;
-  /** How near the bridge the boat is, in metres, for it to be passing under. */
-  const UNDER = 9;
+  /** Metres from the middle of the crowd within which the river passes beneath, and how near the bridge the boat is to be under it. */
+  const RIVER = { half: 47, under: 9 };
   /** Metres across to where hands rest on the parapets, how high those are above the pavements, and where people stand. */
-  const PARAPET_AT = 5.05;
-  const PARAPET_HEIGHT = 1.02;
-  const AT_PARAPET = 4.66;
-  const [UPSTREAM, DOWNSTREAM] = [-Math.PI / 2, Math.PI / 2];
-  const SIDES = [1, -1];
-
-  const NOTICE = [48, 82];
+  const PARAPET = { at: 5.05, height: 1.02, standAt: 4.66 };
+  const { UPSTREAM, DOWNSTREAM } = WeirPool.bridgeCrowd;
 
   /**
    * Those who stand at a parapet: distance along the bridge, the way they face, size, which hands are on the parapet (0 the
@@ -172,138 +163,21 @@ WeirPool.richmondBridgePeople = (() => {
    * @returns {THREE.SkinnedMesh} One mesh, which update moves.
    */
   function build(site, pavementAt) {
-    const { createRig, drift, watch, settle, shiftWeight } = WeirPool.figures;
-    const { createCast, createStroller, layHand, addDressed, hangHold } = WeirPool.bridgePeople;
-    const { createGreeter } = WeirPool.footbridgeGreeting;
-    const { seededRandom } = WeirPool.util;
-
-    const rig = createRig();
-    const random = seededRandom(1937);
-    const footingAt = (z) => pavementAt(z + MIDDLE);
-    const parapetTopAt = (z) => footingAt(z) + PARAPET_HEIGHT;
-    const cast = createCast({ rig, footingAt, parapetAt: PARAPET_AT, parapetTopAt });
-    const lifeboat = { position: new THREE.Vector3(), hasJumped: false, isPassingUnder: false };
-    const lastPosition = new THREE.Vector3(Infinity, 0, 0);
-    const nobodyPassing = { z: Infinity, way: 0 };
-
-    /** Let a person greet the boat in a manner of their own. */
-    const greet = (person, manner) =>
-      createGreeter(person, {
-        manner: { notice: NOTICE, ...manner },
-        random,
-        face: cast.face,
-        footingUnder: cast.footingUnder,
-        walker: nobodyPassing,
-      });
-
-    /** Watch the boat, from further off while greeting it, or otherwise look a way given by a turn and tilt. */
-    const watchBoat = (person, greeter, turn, dt) =>
-      watch(person, lifeboat.position, {
-        turn,
-        tilt: -0.1,
-        range: greeter.state.isEngaged ? 110 : 60,
-        dt,
-      });
-
-    /** Someone at a parapet who shifts their weight, looks about and waves. */
-    function createStander(details, seed) {
-      const { s, facing, onParapet, manner } = details;
-      const person = addDressed(cast, details, {
-        x: Math.sign(facing) * AT_PARAPET,
-        z: s - MIDDLE,
-        facing,
-      });
-      settle(person, { y: 0.937, pitch: 0.04, curve: 0.02 });
-      cast.plantFoot(person, 0, 0.11, 0.03);
-      cast.plantFoot(person, 1, -0.11, -0.05, 0.22);
-      person.solveTorso();
-      person.holds.forEach((hand, i) => {
-        const side = SIDES[i];
-        hand.isOnParapet = onParapet.includes(i);
-        if (hand.isOnParapet) {
-          cast.parapetPoint(person, hand.grip, { ahead: side * 0.14, inward: 0.02 });
-          layHand(hand, -side * 0.3, 0.1);
-          hand.elbow.set(side * 0.7, -1, -0.4);
-          return;
-        }
-        hangHold(person, i);
-      });
-      const greeter = greet(person, { turnLimit: 1.25, lean: 0.08, ...manner });
-      return (time, dt) => {
-        greeter.update(dt, lifeboat);
-        watchBoat(person, greeter, 0.35 * drift(time, 17 + 3 * seed, seed), dt);
-        shiftWeight(person, time, 19 + 4 * seed, seed);
-        greeter.stand();
-        greeter.wave();
-        person.solve();
-      };
-    }
-
-    /** Someone who strolls to and fro, stops to look over the parapet at each end, and waves as they go. */
-    function addStroller(details, seed) {
-      const { side, lane } = details;
-      const person = addDressed(cast, details);
-      const greeter = greet(person, {
-        notice: [55, 85],
-        waves: ["overhead", "broad"],
-        bout: [2.4, 4.4],
-        gap: [0.9, 2.2],
-        isWalking: true,
-        turnLimit: 0,
-        sight: 2.3,
-      });
-      return createStroller({
-        cast,
-        person,
-        greeter,
-        lifeboat,
-        watchBoat,
-        seed,
-        walk: { ...details.walk, ends: details.walk.ends.map((s) => s - MIDDLE) },
-        lane: side * lane,
-        outward: side * DOWNSTREAM,
-      });
-    }
-
-    const animations = [
-      ...STANDING.map(createStander),
-      ...STROLLING.map((details, i) => addStroller(details, STANDING.length + i)),
-    ];
-    const crowd = rig.finish(60);
-    const [x, z] = site.at(MIDDLE);
-    crowd.position.set(x, 0, z);
-    crowd.rotation.y = Math.atan2(site.along[0], site.along[1]);
-    crowd.updateMatrix();
-    const mooring = crowd.matrix.clone().invert();
-
-    /** Find the boat on the bridge's map, and tell whether it has been put there or is about to pass under. */
-    function trackBoat(boat, dt) {
-      const { position } = lifeboat;
-      position.set(boat.x, boat.y + 0.8, boat.z).applyMatrix4(mooring);
-      const moved = position.distanceTo(lastPosition);
-      const closing = Math.abs(lastPosition.x) - Math.abs(position.x);
-      lifeboat.hasJumped = moved > JUMP;
-      const soon = lifeboat.hasJumped || dt === 0 ? 0 : (closing / dt) * 1.3;
-      lifeboat.isPassingUnder =
-        Math.abs(position.x) < UNDER + Math.max(soon, 0) && Math.abs(position.z) < RIVER_HALF;
-      lastPosition.copy(position);
-    }
-
-    /** Move everyone. */
-    function move(time, dt) {
-      for (const animation of animations) animation(time, dt);
-      rig.commit();
-    }
-
-    animate = ({ time, dt, boat }) => {
-      trackBoat(boat, dt);
-      if (Math.hypot(lifeboat.position.x, lifeboat.position.z) < ASLEEP) move(time, dt);
-    };
-    trackBoat({ x: crowd.position.x + ASLEEP, y: 0, z: crowd.position.z }, 0);
-    move(0, 0);
-    crowd.name = "richmond-bridge-people";
-    crowd.userData.staysApart = true;
-    return crowd;
+    const crowd = WeirPool.bridgeCrowd.create({
+      name: "richmond-bridge-people",
+      site,
+      footingAlong: pavementAt,
+      middle: MIDDLE,
+      radius: 60,
+      parapet: PARAPET,
+      river: RIVER,
+      asleep: ASLEEP,
+      standing: STANDING,
+      strolling: STROLLING,
+      seed: 1937,
+    });
+    animate = crowd.update;
+    return crowd.mesh;
   }
 
   /**
@@ -318,5 +192,17 @@ WeirPool.richmondBridgePeople = (() => {
     animate = null;
   }
 
-  return { build, update, dispose };
+  return {
+    build,
+    update,
+    dispose,
+    /** How those at the parapets look and wave, for others like them elsewhere. */
+    ONLOOKERS: STANDING.map(({ scale, manner, look, torso, extras }) => ({
+      scale,
+      manner,
+      look,
+      torso,
+      extras,
+    })),
+  };
 })();

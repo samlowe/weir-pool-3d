@@ -60,6 +60,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       ({ id, points }) =>
         !cholmondeley.builtIds.has(id) &&
         !WeirPool.richmondBackChannel.replacedBuildings.has(id) &&
+        !WeirPool.ducksWalk.replacedBuildings.has(id) &&
         !util.toPoints(points).some(isTaken),
     );
   }
@@ -230,8 +231,8 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
         3.1,
         COLOR.black,
       );
-      for (const u of [-97.6, -94.4, -92]) kit.addPicnicTable(patio, [u, 11.4], COLOR.timber);
-      for (const u of [-96, -92.6]) kit.addPicnicTable(patio, [u, 14.6], COLOR.timber);
+      for (const place of WeirPool.WHITE_CROSS_GARDEN.tables)
+        kit.addPicnicTable(patio, place, COLOR.timber);
       kit.addParasol(patio, [-96.5, 13], 0x1b2326);
       kit.addParasol(patio, [-92.4, 12.8], 0xe8e2d2);
       for (const u of [-99, -96, -93])
@@ -898,6 +899,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     riversideHall();
     yield;
     whiteCross();
+    if (!globalThis.IS_REACH_WORKER) kit.group.add(...WeirPool.whiteCrossPeople.build());
     lane.build(kit);
     house(pier, -139, 17, 29, 2, 0xb28e69);
     const gardens = kit.createFrame([703, -3082], [-1, -0.72]);
@@ -907,28 +909,6 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
 
     WeirPool.richmondTerraces.build(kit, bridge);
     yield;
-    const villas = kit.createFrame([679, -3128], [-1, -0.55]);
-    for (const [i, from] of [0, 16, 36, 51, 73, 95, 112, 130].entries()) {
-      const eaves = 6.5 + (i % 3);
-      const front = 5 + (i % 2) * 3;
-      kit.addGabledRange(villas, {
-        from,
-        width: 11,
-        front,
-        depth: front + 13,
-        eaves,
-        ridge: eaves + 3.7,
-        surface: i % 2 ? surfaces.render : surfaces.brick,
-        color: i % 2 ? 0xe0d5c3 : 0x995946,
-        roof: i % 3 ? COLOR.slate : COLOR.tile,
-      });
-      const face = kit.createWall(villas, [from, front], [from + 11, front]);
-      for (const u of [1, 4.4, 7.8]) {
-        for (const y of [0.55, 3.85]) addOpening(face, "casement", [u, y, 2.2, 1.9]);
-      }
-      addOpening(face, "sash", [4.8, eaves + 0.1, 1.4, 1.9]);
-    }
-    yield;
     WeirPool.richmondLock.twickenhamDetails(kit);
     yield;
     WeirPool.richmondApproaches.build(kit);
@@ -936,6 +916,8 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     cholmondeley.build(kit);
     yield;
     WeirPool.richmondBackChannel.build(kit);
+    yield;
+    WeirPool.ducksWalk.build(kit);
     yield;
     kit.addMeshes();
     yield kit.group;
@@ -1133,7 +1115,8 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       (i > reach.map.cuts.find((cut) => cut.direction === "downstream").edge &&
         !cholmondeley.isPlantedBank(x) &&
         !isTowpathBank(x)),
-    isWallBuiltAt: (x, z) => slip.isAtHead(x, z) || quayWall.isAt(x, z),
+    isWallBuiltAt: (x, z) =>
+      slip.isAtHead(x, z) || (quayWall.isAt(x, z) && !cholmondeley.isPlantedBank(x)),
     buildWalls: quayWall.build,
     isIslandWalledAt: () => false,
     isIslandWallBuiltAt: () => false,
@@ -1147,6 +1130,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
     keepClear: [clear, asgillGarden, asgillOutlook, gazeboGarden, ...decks],
     isInTheWay: ({ x, z }) =>
       WeirPool.richmondBackChannel.isInTheWay({ x, z }) ||
+      WeirPool.ducksWalk.isInTheWay({ x, z }) ||
       util.distanceToPolyline(x, z, towpath) < 9 ||
       util.distanceToPolyline(x, z, walk) < 8 ||
       util.distanceToPolyline(x, z, cholmondeley.walk) < 6 ||
@@ -1197,6 +1181,7 @@ WeirPool.reachDesigns["richmond-riverside"] = (() => {
       ...cholmondeley.listPlants(),
       ...WeirPool.richmondApproaches.listPlants(),
       ...WeirPool.richmondBackChannel.listPlants(),
+      ...WeirPool.ducksWalk.listPlants(),
     ],
     moorBoats: () => [
       ...WeirPool.cruisers.moor(WeirPool.riversideMoorings.boats),

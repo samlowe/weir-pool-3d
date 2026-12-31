@@ -272,5 +272,17 @@ WeirPool.richmondStrollers = (() => {
     animate = null;
   }
 
-  return { build, update, dispose };
+  return {
+    build,
+    update,
+    dispose,
+    /** How each of them looks and whether they wave, for others like them elsewhere. */
+    WARDROBE: STROLLING.map(({ scale, waves, look, torso, extras }) => ({
+      scale,
+      waves,
+      look,
+      torso,
+      extras,
+    })),
+  };
 })();

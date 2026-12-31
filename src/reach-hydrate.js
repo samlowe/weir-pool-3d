@@ -188,8 +188,17 @@ WeirPool.reachHydrate = (() => {
       for (const actor of WeirPool.richmondBoathouses?.buildAnimatedActors?.() ?? [])
         group.add(actor);
     }
+    if (id === "richmond" && WeirPool.richmondCafePeople)
+      group.add(WeirPool.richmondCafePeople.build());
     if (id === "richmond-riverside" && WeirPool.richmondStrollers)
       group.add(WeirPool.richmondStrollers.build());
+    if (id === "richmond-riverside" && WeirPool.whiteCrossPeople)
+      group.add(...WeirPool.whiteCrossPeople.build());
+    if (id === "radnor" && WeirPool.radnorGardensPeople)
+      group.add(WeirPool.radnorGardensPeople.build());
+    if (id === "eel-pie" && WeirPool.eelPiePeople) group.add(...WeirPool.eelPiePeople.build());
+    if (id === "ham-house" && WeirPool.hamHouseDeckchairs)
+      group.add(...WeirPool.hamHouseDeckchairs.build());
 
     return group;
   }

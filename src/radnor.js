@@ -96,20 +96,9 @@ WeirPool.reachDesigns.radnor = (() => {
   ];
   const [SWAN_ISLAND] = DATA.islands.map(({ points }) => toPoints(points));
 
-  /** The war memorial in Radnor Gardens, and the benches along the riverside there with the way they face, all as [x, z]. */
+  /** The war memorial in Radnor Gardens, as [x, z]. */
   const MEMORIAL = [-816.4, -1135.6];
-  const BENCHES = [
-    [-786.1, -1094.3],
-    [-787.3, -1106.9],
-    [-790.3, -1121.7],
-    [-796.1, -1157.2],
-    [-798.2, -1169.6],
-    [-800, -1177.7],
-    [-800.8, -1185.8],
-    [-802.6, -1196.1],
-    [-804.5, -1212.2],
-    [-808.7, -1239.9],
-  ];
+  const BENCHES = WeirPool.RADNOR_GARDENS_BENCHES;
 
   /** The upstream end of the island, where the yard lies open to the river. */
   const HEAD_OF_SWAN_ISLAND = [
@@ -573,6 +562,7 @@ WeirPool.reachDesigns.radnor = (() => {
       yield strawberryValeBank.buildRadnor();
       yield marinersEntrance.build();
       yield WeirPool.swanIslandYard.build();
+      if (!globalThis.IS_REACH_WORKER) yield WeirPool.radnorGardensPeople.build();
     },
     listAddedPlants: () => [...radnorCrossDeep.listPlants(), ...radnorVilla.listPlants()],
     listParts: () => [

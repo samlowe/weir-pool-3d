@@ -659,38 +659,19 @@ WeirPool.richmondDrawDock = (() => {
     ];
   }
 
-  /** Sit a few geese and ducks at the water's edge at the foot of the slip. */
-  function fowlParts() {
-    return [
-      [17.9, 3.1, "goose", 0.4],
-      [18.3, 4.4, "goose", -1.1],
-      [18, 6.8, "duck", 2.2],
-      [18.5, 7.6, "goose", 0.1],
-      [17.9, 5.6, "duck", -2.4],
-    ].flatMap(([u, v, kind, turn]) =>
-      WeirPool.standingFowl.parts({
-        position: at(u, Math.max(0, level(u)), v),
-        angle: span.angle + turn,
-        kind,
-      }),
-    );
-  }
-
-  /** Park a car on each side of the road at the top, and leave a third down the slip where the tide can reach it. */
-  function parkedCarParts() {
-    return [
-      [-7.4, 3.1, 0x2d4f7c, "hatchback"],
-      [-8.2, 9.6, 0xc4c7c6, "estate"],
-      [15.9, 9.7, 0x7e1f24, "saloon"],
-    ].flatMap(([u, v, paint, kind]) =>
-      carModels.parts({
-        position: at(u, level(u), v),
-        angle: span.angle,
-        pitch: u > 0 ? Math.atan(FALL) : 0,
-        paint,
-        kind,
-      }),
-    );
+  /** Park a car on each side of the road at the top, one of them facing away from the river, and leave a third down the slip where the tide can reach it. */
+  function buildCars() {
+    const cars = [
+      [-7.4, 3.1, 0x2d4f7c, 0],
+      [-8.2, 9.6, 0xd9dcdd, Math.PI],
+      [15.9, 9.7, 0x8c1a20, 0],
+    ].map(([u, v, paint, turned]) => ({
+      position: at(u, level(u), v),
+      angle: span.angle + turned,
+      pitch: u > 0 ? Math.atan(FALL) : 0,
+      paint,
+    }));
+    return carModels.build(cars);
   }
 
   /** The ground that the dock drops into, to be cut out of the painted ground and the natural bank. */
@@ -705,7 +686,7 @@ WeirPool.richmondDrawDock = (() => {
   });
 
   /**
-   * List the dock, its walls and the cars parked at its top.
+   * List the dock and its walls.
    * @returns {Array<{geometry: THREE.BufferGeometry, color: number}>} Parts ready to merge.
    */
   function listParts() {
@@ -720,10 +701,8 @@ WeirPool.richmondDrawDock = (() => {
       ...abutmentParts(random),
       ...postParts(),
       ...riverWallParts(random),
-      ...fowlParts(),
-      ...parkedCarParts(),
     ];
   }
 
-  return { footprint, listParts };
+  return { footprint, listParts, buildCars };
 })();

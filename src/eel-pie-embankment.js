@@ -178,11 +178,9 @@ WeirPool.eelPieEmbankment = (() => {
   /** The slipway before the brick boathouse, down to the water from its head. */
   const { ROWING_STEPS, SLIPWAY } = eelPieMoorings;
   const onSlipway = placeAt(SLIPWAY.origin, SLIPWAY.right);
-  /** The footbridge's line from Twickenham to the island. */
-  const BRIDGE_LINE = [
-    [-496.4, -1729.2],
-    [-459.3, -1697.7],
-  ];
+  const { line: BRIDGE_LINE } = WeirPool.EEL_PIE_BRIDGE;
+  /** Find the height of the footbridge's deck a share of the way over from Twickenham. */
+  const deckHeight = (share) => WeirPool.EEL_PIE_BRIDGE.deckHeight(share);
   /** Half the thickness of the footbridge's piers, along it. */
   const PIER_HALF = 0.55;
   const onSteps = placeAt(ROWING_STEPS.origin, ROWING_STEPS.right);
@@ -239,26 +237,6 @@ WeirPool.eelPieEmbankment = (() => {
     ];
   }
 
-  /** Find the height of the footbridge's deck a share of the way over from Twickenham. */
-  function deckHeight(share) {
-    const profile = [
-      [0, 2.75],
-      [0.2, 3.45],
-      [0.4, 4.25],
-      [0.55, 4.85],
-      [0.7, 5.2],
-      [0.8, 5.05],
-      [0.9, 4.45],
-      [1, 3.5],
-    ];
-    const next = Math.max(
-      1,
-      profile.findIndex(([at]) => at >= share),
-    );
-    const [[from, low], [to, high]] = [profile[next - 1], profile[next]];
-    return lerp(low, high, (share - from) / (to - from));
-  }
-
   /** Build a straight beam between two points, level from side to side, of a width and depth. */
   function beamBetween(from, to, width, depth) {
     const [dx, dy, dz] = to.map((value, i) => value - from[i]);
@@ -272,7 +250,7 @@ WeirPool.eelPieEmbankment = (() => {
   /** Build the footbridge: a slim green steel arch with close-barred rails, on two concrete piers, and its ramp on the island. */
   function bridgeParts() {
     const frame = frameBetween(...BRIDGE_LINE);
-    const [half, count] = [1.15, 24];
+    const { half, bays: count } = WeirPool.EEL_PIE_BRIDGE;
     const at = (across, share, rise = 0) =>
       frame.at(across, deckHeight(share) + rise, frame.length * share);
     const parts = [];

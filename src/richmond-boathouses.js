@@ -1630,69 +1630,14 @@ WeirPool.richmondBoathouses = (() => {
 
   /** Café benches under the trees, leaving the landing of the river walkway and towpath open. */
   function addBridgeCafe() {
-    const front = frontBetween(bridge.at(122, 9), bridge.at(122, 24));
-    const tables = [
-      [1.8, 8.2],
-      [5, 9],
-      [8.5, 8],
-      [12, 9],
-      [10.3, 2],
-      [13.5, 2.4],
-    ];
-    const shirts = [0x9b4834, 0x345774, 0xe4dac7, 0x426854, 0xd19349];
-    tables.forEach(([u, v], i) => {
-      addTable(front, [u, v], PAINT.beerTable);
-      if (i === 1 || i === 3) addParasol(front, [u, v], [0x76362d, 0x913e32]);
-      for (const side of [-1, 1]) {
-        if (side === 1 && i === 4) continue;
-        const seat = v + side * 0.73;
-        const x = u + (i % 2 ? 0.46 : -0.4) * side;
-        const shirt = shirts[(i + 1 + side) % shirts.length];
-        addBlock(front, [x - 0.2, x + 0.2], [0.46, 1.04], [seat - 0.14, seat + 0.14], shirt);
-        addBlock(
-          front,
-          [x - 0.12, x + 0.12],
-          [1.04, 1.31],
-          [seat - 0.12, seat + 0.12],
-          i % 3 ? 0xc79069 : 0x86583e,
-          PAINT.charcoal,
-        );
-        for (const leg of [x - 0.1, x + 0.1]) {
-          const knee = seat - 0.3 * side;
-          addBlock(
-            front,
-            [leg - 0.07, leg + 0.07],
-            [0.46, 0.56],
-            [Math.min(knee, seat), Math.max(knee, seat)],
-            PAINT.charcoal,
-          );
-          const shoulder = x + (leg - x) * 2.1;
-          parts.push({
-            geometry: rodBetween(
-              front.at(shoulder, 0.96, seat),
-              front.at(shoulder, 0.83, v + side * 0.32),
-              0.065,
-              5,
-            ),
-            color: shirt,
-          });
-          addBlock(
-            front,
-            [leg - 0.07, leg + 0.07],
-            [0, 0.5],
-            [knee - 0.08, knee + 0.08],
-            PAINT.charcoal,
-          );
-        }
-        addBlock(
-          front,
-          [x, x + 0.09],
-          [0.8, 0.94],
-          [v + side * 0.2, v + side * 0.2 + 0.09],
-          PAINT.cream,
-        );
-      }
-    });
+    const { line, tables, shaded, seats, mugAt } = WeirPool.RICHMOND_BRIDGE_CAFE;
+    const front = frontBetween(...line);
+    for (const [u, v] of tables) addTable(front, [u, v], PAINT.beerTable);
+    for (const i of shaded) addParasol(front, tables[i], [0x76362d, 0x913e32]);
+    for (const { table, u, side } of seats) {
+      const v = tables[table][1] + side * mugAt;
+      addBlock(front, [u + 0.3, u + 0.39], [0.8, 0.94], [v - 0.045, v + 0.045], PAINT.cream);
+    }
     addPlanter(front, [0, 6], 10.8);
     addPlanter(front, [8, 14], 10.8);
     for (const u of [0.5, 14.5])
@@ -1839,12 +1784,16 @@ WeirPool.richmondBoathouses = (() => {
     );
   }
 
-  /** Build what has a material of its own: the painted signs, the paddlers and the textured buildings upstream. */
+  /** Build what has a material of its own: the painted signs, the parked cars, the paddlers and the textured buildings upstream. */
   const build = () => [
     ...buildSigns(),
+    ...WeirPool.richmondDrawDock.buildCars(),
     ...(globalThis.IS_REACH_WORKER
       ? []
-      : [WeirPool.richmondCanoeClub.build({ deck: TIDAL + CLUB_DECK, frontBetween })]),
+      : [
+          WeirPool.richmondCanoeClub.build({ deck: TIDAL + CLUB_DECK, frontBetween }),
+          WeirPool.richmondCafePeople.build(),
+        ]),
     WeirPool.richmondWaterfront.build(ROW_LINE),
   ];
 

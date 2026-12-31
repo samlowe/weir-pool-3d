@@ -138,9 +138,15 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/richmond-quay-wall.js`: the old stone river wall there, with its ivy and its steps into the water
 - `src/richmond-terraces.js`: the paved walk, grass banks, steps, benches and lamps between Richmond Riverside's buildings and the river
 - `src/richmond-strollers.js`: the people who walk to and fro there
-- `src/strolling-party.js`: a party of strollers and standers as one moving mesh, shared by Richmond's riverside and the walk by the weir
+- `src/strolling-party.js`: a party of strollers and standers as one moving mesh, shared by Richmond's riverside, the walk by the weir, Radnor Gardens and Twickenham's Embankment
+- `src/bridge-crowd.js`: a crowd at a bridge's parapets and walking over it, shared by Richmond Bridge and the footbridge to Eel Pie Island
+- `src/radnor-gardens-people.js`: the people strolling, sitting and standing in Radnor Gardens
+- `src/eel-pie-people.js`, `src/ham-house-deckchairs.js`: the people on Twickenham's Embankment and the Eel Pie footbridge, and those in deckchairs by the slipway near Ham House
+- `src/hatchback-shell.js`, `src/car-models.js`: the hatchback shaped after photographs of a VW Golf, and the other parked cars and vans
+- `src/table-company.js`: customers chatting and drinking at tables, shared by the terraces by the weir pool the café by Richmond Bridge (`src/richmond-cafe-people.js`) and the White Cross (`src/white-cross-people.js`)
 - `src/weir-pool-people.js`: the people on that walk, and the customers at the tables of the Anglers, the Boathouse and the Wharf
 - `src/water-lane-slip.js`, `src/water-lane-tree.js`, `src/water-lane.js`, `src/water-lane-fronts.js`: the draw dock beside the White Cross and the tree on its quay, the street of setts that leads down to it, and the two houses on its corner
+- `src/ducks-walk.js`: the houses and gardens at the end of Ducks Walk, across the river from the White Cross
 - `src/richmond.js`: the reach as far as Richmond Bridge: its banks, gardens and trees, with the hill, the houses along its top, the Star & Garter, the mansion flats across from the canoe club, the bridge, the boathouses and the moored boats in `src/richmond-*.js` and `src/star-and-garter.js`
 - `src/ham-house-estate.js`, `src/ham-house-front.js`: Ham House, its forecourt, drive and grounds
 - `src/ham-house-marble-hill.js`, `src/ham-house-villa.js`, `src/ham-house-octagon.js`: Marble Hill House and its lawn, and Orleans House's Octagon

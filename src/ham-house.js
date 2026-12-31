@@ -224,7 +224,7 @@ WeirPool.reachDesigns["ham-house"] = (() => {
     return parts;
   }
 
-  /** Dress the empty length below the last cruisers. The fittings are inferred, not surveyed. */
+  /** Dress the far end, below the ferry's part of it. The fittings are inferred, not surveyed. */
   function outerBerths(pier) {
     const random = seededRandom(1726);
     const frames = pier.slice(-2).map((end, i) => frameBetween(pier.at(i - 3), end));
@@ -306,6 +306,7 @@ WeirPool.reachDesigns["ham-house"] = (() => {
     *buildLandmarks() {
       yield* buildBlocks();
       for (const part of PARTS) yield* part.buildLandmarks();
+      if (!globalThis.IS_REACH_WORKER) yield* WeirPool.hamHouseDeckchairs.build();
     },
     listParts,
   };

@@ -4,6 +4,7 @@
  */
 WeirPool.SHARED_SCENERY_SCRIPTS = [
   "src/shaped-banks.js",
+  "src/hatchback-shell.js",
   "src/car-models.js",
   "src/standing-fowl.js",
   "src/eel-pie-greenery.js",
@@ -25,7 +26,7 @@ WeirPool.REACH_MANIFEST = {
       "src/radnor-gardens-bank.js",
       "src/radnor.js",
     ],
-    mainThreadActors: [],
+    mainThreadActors: ["src/richmond-strollers.js", "src/radnor-gardens-people.js"],
   },
   "eel-pie": {
     bakedField: "src/baked-fields/eel-pie.js",
@@ -43,7 +44,11 @@ WeirPool.REACH_MANIFEST = {
       "src/eel-pie-landmarks.js",
       "src/eel-pie.js",
     ],
-    mainThreadActors: [],
+    mainThreadActors: [
+      "src/richmond-bridge-people.js",
+      "src/richmond-strollers.js",
+      "src/eel-pie-people.js",
+    ],
   },
   "ham-house": {
     bakedField: "src/baked-fields/ham-house.js",
@@ -63,7 +68,7 @@ WeirPool.REACH_MANIFEST = {
       "src/ham-house-gardens-bank.js",
       "src/ham-house.js",
     ],
-    mainThreadActors: [],
+    mainThreadActors: ["src/richmond-strollers.js", "src/ham-house-deckchairs.js"],
   },
   petersham: {
     bakedField: "src/baked-fields/petersham.js",
@@ -99,6 +104,7 @@ WeirPool.REACH_MANIFEST = {
       "src/water-lane-slip.js",
       "src/water-lane-fronts.js",
       "src/water-lane.js",
+      "src/ducks-walk.js",
       "src/richmond-quay-wall.js",
       "src/richmond-terraces.js",
       "src/richmond-riverside.js",
@@ -114,6 +120,7 @@ WeirPool.REACH_MANIFEST = {
     mainThreadActors: [
       "src/richmond-bridge-people.js",
       "src/richmond-canoe-club.js",
+      "src/richmond-cafe-people.js",
       "src/richmond-bus.js",
     ],
   },
@@ -134,10 +141,11 @@ WeirPool.REACH_MANIFEST = {
       "src/water-lane-slip.js",
       "src/water-lane-fronts.js",
       "src/water-lane.js",
+      "src/ducks-walk.js",
       "src/richmond-quay-wall.js",
       "src/richmond-terraces.js",
       "src/richmond-riverside.js",
     ],
-    mainThreadActors: ["src/richmond-strollers.js"],
+    mainThreadActors: ["src/richmond-strollers.js", "src/white-cross-people.js"],
   },
 };

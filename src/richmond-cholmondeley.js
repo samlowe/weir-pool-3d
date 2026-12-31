@@ -26,7 +26,7 @@ WeirPool.richmondCholmondeley = (() => {
   ];
   /** The water's edge below the towpath, from near the lock to where the walk's begins. */
   const towpathEdge = [[285, -3575.6], [415, -3423], edge[0]];
-  /** The stretch of x over which the Surrey bank is planted rather than walled. */
+  /** The stretch of x that the gardens' walls and hedges are built over. */
   const BANK = { from: 485, to: 745 };
   /** Where the steps go down to the water below Asgill House. */
   const STEPS = [525, -3344.7];
@@ -479,7 +479,8 @@ WeirPool.richmondCholmondeley = (() => {
   return {
     builtIds: new Set([ASGILL_ID, GAZEBO_ID]),
     walk,
-    isPlantedBank: (x) => x > BANK.from && x < BANK.to,
+    /** Whether the bank is planted rather than walled, which it is from the end of the old quay on. */
+    isPlantedBank: (x) => x > BANK.from && x < edge.at(-1)[0],
     build,
     listPlants,
   };

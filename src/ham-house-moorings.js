@@ -1,8 +1,8 @@
 /*
  * What is moored about Hammerton's Ferry: a row of boats along the river side of the pontoon off Orleans Gardens; and by the ferry's own
- * pontoon the old barge with a cabin on it that is its headquarters, a houseboat between the two, its rowing skiffs, and bigger cruisers
- * further down. The order, colours and spacing are after a wide photograph of the whole of it from the Ham side, laid along the pontoons
- * in OpenStreetMap, but what each boat is and how long is judged by eye. This is loaded before the world is built, so that they can stand
+ * pontoon the old barge with a cabin on it that is its headquarters, a houseboat between the two, its rowing skiffs, and motor boats down
+ * both sides of the rest of it. The order, colours and spacing are after a wide photograph of the whole of it from the Ham side and one
+ * from the air, laid along the pontoons in OpenStreetMap, but what each boat is and how long is judged by eye. This is loaded before the world is built, so that they can stand
  * in the way of others.
  */
 WeirPool.hamHouseMoorings = (() => {
@@ -58,21 +58,45 @@ WeirPool.hamHouseMoorings = (() => {
     [53.4, covered(9.4, 1.45, 0x3f444c, 0xdfe0d8)],
   ];
 
-  /** The bigger cruisers along the ferry's pontoon, downstream of an empty length of it, by metres along it in the same way. */
+  /** The boats on the river side of the ferry's pontoon, by metres along it in the same way, past the water that the ferry needs. */
   const DOWNSTREAM = [
+    [19.4, cruiser(7.4, 1)],
+    [29.4, cruiser(8, 2)],
     [40, cruiser(8.6, 2)],
     [52, flybridge(12, 1.75, 0x3a4252)],
     [68, covered(13.6, 1.8, 0xd8cdb4, 0xe9e4d6)],
+    [83.3, cruiser(5.6, 0)],
     [90, cruiser(8.2, 2)],
+    [100, cruiser(7.2, 1)],
+    [109, covered(7.4, 1.3, 0x2a5fa0)],
   ];
 
-  /** Lay boats along the river side of a pontoon, bows upstream and close against it. */
-  const layAlong = (pontoon, boats) =>
+  /** Those on its bank side, from the end of the houseboat to the end of the pontoon. */
+  const BANK_SIDE = [
+    [32.6, covered(10.4, 1.7, 0x1f3f86, 0x5c1c26)],
+    [44.8, cruiser(8.4, 2)],
+    [55, covered(5.8, 1.1, 0x2f3c46)],
+    [62.4, cruiser(7.6, 1)],
+    [71.6, cruiser(6.2, 0)],
+    [79.4, cruiser(8, 2)],
+    [89.2, covered(6.8, 1.25, 0x3c7fb0)],
+    [97.8, cruiser(7, 1)],
+    [106.6, cruiser(5.8, 0)],
+    [114.2, cruiser(7.4, 1)],
+  ];
+
+  /** Lay boats along the river side of a pontoon, or along its bank side if side is -1, bows upstream and close against it. */
+  const layAlong = (pontoon, boats, side = 1) =>
     boats.map(([along, boat]) => {
-      const place = besideLine(pontoon, along, PONTOON_HALF + FENDER + boat.half, boat.length);
+      const out = side * (PONTOON_HALF + FENDER + boat.half);
+      const place = besideLine(pontoon, along, out, boat.length);
       return { ...boat, ...place, angle: place.angle + Math.PI };
     });
-  const row = [...layAlong(PONTOON, ROW), ...layAlong(FERRY_PONTOON, DOWNSTREAM)];
+  const row = [
+    ...layAlong(PONTOON, ROW),
+    ...layAlong(FERRY_PONTOON, DOWNSTREAM),
+    ...layAlong(FERRY_PONTOON, BANK_SIDE, -1),
+  ];
 
   /** Lay a vessel behind the ferry's pontoon, by metres along that to its bow and back from its middle to the vessel's. */
   const layBehind = ({ along, back, length, halfBeam }) => ({
@@ -114,7 +138,7 @@ WeirPool.hamHouseMoorings = (() => {
   }
 
   return {
-    /** The cruisers of the row, for src/cruisers.js to moor. */
+    /** The cruisers of the rows, for src/cruisers.js to moor. */
     boats: row.filter(({ style }) => style !== undefined),
     /** The rest of it, each with half the beam that it has to be drawn in to. */
     others: row.filter(({ style }) => style === undefined),

@@ -395,7 +395,12 @@
       WeirPool.util.disposeObject(resident.scenery);
       residentReaches.delete(id);
       if (id === "richmond") WeirPool.richmondBridgePeople?.dispose?.();
+      if (id === "richmond") WeirPool.richmondCafePeople?.dispose();
       if (id === "richmond-riverside") WeirPool.richmondStrollers?.dispose();
+      if (id === "richmond-riverside") WeirPool.whiteCrossPeople?.dispose();
+      if (id === "radnor") WeirPool.radnorGardensPeople?.dispose();
+      if (id === "eel-pie") WeirPool.eelPiePeople?.dispose();
+      if (id === "ham-house") WeirPool.hamHouseDeckchairs?.dispose();
     }
     water.removeReachSurface(id);
     water.releaseReach(id);
@@ -1097,7 +1102,12 @@
     slipway.update(time, dt, boat, launch);
     footbridgePeople.update({ time, dt, boat });
     WeirPool.richmondBridgePeople?.update({ time, dt, boat });
+    WeirPool.richmondCafePeople?.update({ time, dt, boat });
     WeirPool.richmondStrollers?.update({ time, dt, boat });
+    WeirPool.whiteCrossPeople?.update({ time, dt, boat });
+    WeirPool.radnorGardensPeople?.update({ time, dt, boat });
+    WeirPool.eelPiePeople?.update({ time, dt, boat });
+    WeirPool.hamHouseDeckchairs?.update({ time, dt, boat });
     lockPeople.update({ time, dt, boat });
     pontoonWatcher.update({ time, dt, boat });
     weirPoolPeople.update({ time, dt, boat, camera });

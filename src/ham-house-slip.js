@@ -42,6 +42,8 @@ WeirPool.hamHouseSlip = (() => {
   const SET_BACK = 4.4;
   const SLAB_TOP = TIDAL + 1.46;
   const KERB = { width: 0.78, height: 0.38, step: 0.34, stepHeight: 0.15, breakAt: 123.4 };
+  /** How far the platform's core stands back from the faces of the kerb, so that the two do not flicker through each other. */
+  const CORE_INSET = 0.06;
   const CONCRETE = 0xb4ab98;
   const TIMBER = [0x332c25, 0x3d352c, 0x2a2520];
   const COLORS = {
@@ -358,12 +360,12 @@ WeirPool.hamHouseSlip = (() => {
     return [
       {
         geometry: boxAt(
-          length,
+          length - CORE_INSET * 2,
           high - low,
-          depth,
+          depth - CORE_INSET,
           QUAY.from + length / 2,
           middle - 0.03,
-          QUAY.far + depth / 2,
+          QUAY.far + (depth + CORE_INSET) / 2,
         ),
         color: 0x57513f,
       },

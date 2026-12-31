@@ -148,6 +148,61 @@ WeirPool.defineReach({
   },
 });
 
+/** The benches along the riverside in Radnor Gardens, from upstream to downstream, as [x, z] in the map's metres. */
+WeirPool.RADNOR_GARDENS_BENCHES = [
+  [-786.1, -1094.3],
+  [-787.3, -1106.9],
+  [-790.3, -1121.7],
+  [-796.1, -1157.2],
+  [-798.2, -1169.6],
+  [-800, -1177.7],
+  [-800.8, -1185.8],
+  [-802.6, -1196.1],
+  [-804.5, -1212.2],
+  [-808.7, -1239.9],
+];
+
+/**
+ * The footbridge to Eel Pie Island: its line from Twickenham to the island in the map's metres, half its width, how high its rails are
+ * above the deck, how many straight bays it is built in, and the height of its deck by the share of the way over.
+ */
+WeirPool.EEL_PIE_BRIDGE = {
+  line: [
+    [-496.4, -1729.2],
+    [-459.3, -1697.7],
+  ],
+  half: 1.15,
+  railHeight: 1.175,
+  bays: 24,
+  profile: [
+    [0, 2.75],
+    [0.2, 3.45],
+    [0.4, 4.25],
+    [0.55, 4.85],
+    [0.7, 5.2],
+    [0.8, 5.05],
+    [0.9, 4.45],
+    [1, 3.5],
+  ],
+  /** Find the height of the deck a share of the way over from Twickenham. */
+  deckHeight(share) {
+    const { profile } = this;
+    const next = Math.max(
+      1,
+      profile.findIndex(([at]) => at >= share),
+    );
+    const [[from, low], [to, high]] = [profile[next - 1], profile[next]];
+    return low + ((high - low) * (share - from)) / (to - from);
+  },
+  /** Find the height of the deck as it is built, in straight bays. */
+  footingAt(share) {
+    const { bays } = this;
+    const bay = Math.min(bays - 1, Math.max(0, Math.floor(share * bays)));
+    const [low, high] = [bay, bay + 1].map((end) => this.deckHeight(end / bays));
+    return low + (high - low) * (share * bays - bay);
+  },
+};
+
 /**
  * The two piers of the footbridge to Eel Pie Island that stand in the water, each as the ends of a line along the middle of it, across
  * the bridge. How far along the bridge they are is judged from photographs.
@@ -404,6 +459,67 @@ WeirPool.RICHMOND_BRIDGE = {
     const { start, along, upstream } = this;
     return [start[0] + along[0] * s + upstream[0] * o, start[1] + along[1] * s + upstream[1] * o];
   },
+};
+
+/**
+ * The beer garden of the White Cross at Richmond, on its wall above the river, as tableCompany.placePatrons of src/table-company.js takes:
+ * places are metres along the row that the pub is in, from its corner by the bridge, and metres inland.
+ */
+WeirPool.WHITE_CROSS_GARDEN = {
+  corner: [873, -3161.2],
+  along: [107, 61],
+  height: 1,
+  tables: [
+    [-97.6, 11.4],
+    [-94.4, 11.4],
+    [-92, 11.4],
+    [-96, 14.6],
+    [-92.6, 14.6],
+  ],
+  seatAt: 0.7,
+  seats: [
+    { table: 0, u: -97.9, side: -1 },
+    { table: 0, u: -97.3, side: 1 },
+    { table: 1, u: -94.4, side: 1 },
+    { table: 2, u: -92.3, side: 1 },
+    { table: 2, u: -91.7, side: -1 },
+    { table: 3, u: -96.3, side: 1 },
+    { table: 3, u: -95.7, side: -1 },
+    { table: 4, u: -92.6, side: 1 },
+  ],
+};
+
+/**
+ * The cafe on the quay just upstream of Richmond Bridge: the line along its front, its long tables as [metres along that, metres back
+ * from it], which of them are shaded, and who sits where: at which table, how far along the front, and on its near side (-1) or its far
+ * one (1). Seats are seatAt metres from the middle of the table, and mugs mugAt.
+ */
+WeirPool.RICHMOND_BRIDGE_CAFE = {
+  line: [WeirPool.RICHMOND_BRIDGE.at(122, 9), WeirPool.RICHMOND_BRIDGE.at(122, 24)],
+  tables: [
+    [1.8, 8.2],
+    [5, 9],
+    [8.5, 8],
+    [12, 9],
+    [10.3, 2],
+    [13.5, 2.4],
+  ],
+  shaded: [1, 3],
+  seatAt: 0.75,
+  mugAt: 0.24,
+  seats: [
+    { table: 0, u: 2.2, side: -1 },
+    { table: 0, u: 1.4, side: 1 },
+    { table: 1, u: 4.54, side: -1 },
+    { table: 1, u: 5.46, side: 1 },
+    { table: 2, u: 8.9, side: -1 },
+    { table: 2, u: 8.1, side: 1 },
+    { table: 3, u: 11.54, side: -1 },
+    { table: 3, u: 12.46, side: 1 },
+    { table: 4, u: 10.7, side: -1 },
+    { table: 5, u: 13.04, side: -1 },
+    { table: 5, u: 13.96, side: 1 },
+  ],
 };
 
 WeirPool.defineReach({
