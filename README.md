@@ -158,7 +158,7 @@ Lie still, or nearly so, for a while and a seal may put its head up nearby. It d
 - `src/shaped-banks.js`: banks that change shape along their length
 - `src/houseboats.js`, `src/cruisers.js`, `src/sailing-dinghies.js`: models of moored boats
 - `src/boat-shapes.js`, `src/boat-fittings.js`: lofted hulls and cabins, and the windows, rails, fenders and other fittings that the moored boats share
-- `src/cruiser-models.js`, `src/narrowboats.js`, `src/barges.js`, `src/working-boats.js`: the motor boats, narrowboats, barges and smaller craft that are moored
+- `src/cruiser-models.js`, `src/narrowboats.js`, `src/barges.js`, `src/working-boats.js`, `src/passenger-boats.js`: the motor boats, narrowboats, barges and smaller craft that are moored
 - `src/moorings.js`: where a row of moored boats lies, and the outlines to keep clear of
 - `src/building-kit.js`: walls, windows, roofs, hedges and materials shared by the detailed buildings
 - `src/pontoons.js`: decks, floats and piles shared by the detailed pontoons

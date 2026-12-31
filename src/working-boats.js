@@ -1,6 +1,6 @@
 /*
  * Smaller boats about the river: a harbour launch with a console and a frame over its motors, after one at Teddington; a steel workboat
- * with a wheelhouse; a rowing dinghy; and a motor boat laid up under a lashed cover.
+ * with a wheelhouse; a low tug; an inflatable; a rowing dinghy; and a motor boat laid up under a lashed cover.
  */
 WeirPool.workingBoats = (() => {
   const { lerp } = WeirPool.util;
@@ -108,6 +108,64 @@ WeirPool.workingBoats = (() => {
     ];
   }
 
+  /**
+   * Build a steel wheelhouse with raked windows ahead, windows each side and an overhanging lid.
+   * @param {object} place Where its back is (from), the head and foot of its raked front (to, front), and the heights of its foot, of the
+   *   sill of its front (brow) and of its top.
+   * @param {number} wide Half its width at the back.
+   * @param {number} color Its colour.
+   * @returns {object[]} The parts.
+   */
+  function wheelhouse({ from, to, front, foot, brow, top }, wide, color) {
+    const slant = front - to;
+    const house = createShell(
+      [
+        [from, foot, top, wide],
+        [to, foot, top, wide * 0.97],
+        [front, foot, brow, wide * 0.92],
+      ],
+      roundSection(12, 0.08),
+    );
+    const lid = createShell(
+      [
+        [from - 0.3, top - 0.02, top + 0.11, wide * 1.04],
+        [to + 0.25, top - 0.02, top + 0.11, wide * 1.01],
+      ],
+      roundSection(4, 0),
+    );
+    return [
+      ...house.skin(color),
+      ...lid.skin(WHITE),
+      ...sideWindow(
+        house.xAt,
+        { from: from + 0.2, to: to - 0.2, low: brow + 0.07, high: top - 0.26, round: 0.06 },
+        { frame: TAR, panes: to - from > 1.8 ? 3 : 2 },
+      ),
+      ...SIDES.flatMap((side) => [
+        house.patch([front - slant * 0.13, to + slant * 0.1], [side * 0.02, side * 0.52], TAR, {
+          corner: 0.08,
+        }),
+        house.patch(
+          [front - slant * 0.18, to + slant * 0.15],
+          [side * 0.05, side * 0.49],
+          TINT.glass,
+          { corner: 0.08, out: 0.03, isGlossy: true },
+        ),
+      ]),
+    ];
+  }
+
+  /** Hang tyres along both sides of a hull, at places along it and a height. */
+  const tyres = (hull, places, y) =>
+    places.flatMap((z) =>
+      SIDES.map((side) => ({
+        geometry: new THREE.TorusGeometry(0.24, 0.085, 6, 12)
+          .rotateY(Math.PI / 2)
+          .translate(side * (hull.xAt(z, y) + 0.12), y, z),
+        color: TAR,
+      })),
+    );
+
   /** Build the steel workboat, by its length and the colours of its hull (color) and wheelhouse (roof), and half its beam. */
   function workboat({ length, color, roof }, half) {
     const at = (share) => share * length;
@@ -122,21 +180,6 @@ WeirPool.workingBoats = (() => {
     const { sheer, band, deck, transom } = hull;
     const below = (drop) => (share) => sheer(share) - drop;
     const floor = 1.02;
-    const house = createShell(
-      [
-        [at(-0.08), floor, 3.02, half * 0.68],
-        [at(0.2), floor, 3.02, half * 0.66],
-        [at(0.26), floor, 2.05, half * 0.62],
-      ],
-      roundSection(12, 0.08),
-    );
-    const lid = createShell(
-      [
-        [at(-0.12), 3, 3.13, half * 0.7],
-        [at(0.23), 3, 3.13, half * 0.68],
-      ],
-      roundSection(4, 0),
-    );
     const mastAt = at(0.02);
     return [
       box([0.3, 0.5, length * 0.7], [0, -0.85, -length * 0.08], TAR),
@@ -148,21 +191,11 @@ WeirPool.workingBoats = (() => {
       ...band([0.07, below(0.38)], [0, below(0.34)], TAR),
       ...band([-0.08, level(floor)], [-0.08, sheer], color, { isInside: true }),
       deck(level(floor), 0x6f7573, { inset: 0.05 }),
-      ...house.skin(roof),
-      ...lid.skin(WHITE),
-      ...sideWindow(
-        house.xAt,
-        { from: at(-0.055), to: at(0.17), low: 2.12, high: 2.76, round: 0.06 },
-        { frame: TAR, panes: 3 },
+      ...wheelhouse(
+        { from: at(-0.08), to: at(0.2), front: at(0.26), foot: floor, brow: 2.05, top: 3.02 },
+        half * 0.68,
+        roof,
       ),
-      ...SIDES.flatMap((side) => [
-        house.patch([at(0.252), at(0.206)], [side * 0.02, side * 0.52], TAR, { corner: 0.08 }),
-        house.patch([at(0.249), at(0.209)], [side * 0.05, side * 0.49], TINT.glass, {
-          corner: 0.08,
-          out: 0.03,
-          isGlossy: true,
-        }),
-      ]),
       box([0.62, 1.7, 0.04], [0.3, floor + 0.9, at(-0.08) - 0.01], 0x4a5054),
       { ...box([0.42, 0.55, 0.04], [0.3, 2.4, at(-0.08) - 0.025], TINT.glass), isGlossy: true },
       rod([0, 3.1, mastAt], [0, 5.3, mastAt - 0.2], 0.045, STEEL, 7),
@@ -191,14 +224,204 @@ WeirPool.workingBoats = (() => {
       ...fit.ropeCoil([0.55, floor + 0.02, at(-0.39)], 0.28),
       ...fit.lifebuoy([half * 0.7, 1.9, at(-0.02)], { isAcross: true }),
       ...fit.cleat([0, floor + 0.02, at(0.38)], TAR),
-      ...[-0.34, -0.1, 0.16].flatMap((share) =>
-        SIDES.map((side) => ({
-          geometry: new THREE.TorusGeometry(0.24, 0.085, 6, 12)
-            .rotateY(Math.PI / 2)
-            .translate(side * (hull.xAt(at(share), 0.65) + 0.12), 0.65, at(share)),
-          color: TAR,
+      ...tyres(hull, [at(-0.34), at(-0.1), at(0.16)], 0.65),
+    ];
+  }
+
+  /** Fit out the after deck of a tug: an engine casing with its skylight, a funnel, and a towing post with its hook and rope. */
+  function towingGear(at, half, floor, color) {
+    const [casing, post] = [at(-0.12), at(-0.3)];
+    return [
+      box([half * 0.95, 0.5, 2.6], [0, floor + 0.25, casing], color),
+      box([half * 1.02, 0.05, 2.7], [0, floor + 0.52, casing], TAR),
+      ...SIDES.map((side) => ({
+        ...box(
+          [half * 0.36, 0.03, 0.8],
+          [side * half * 0.22, floor + 0.56, casing - 0.5],
+          TINT.glass,
+        ),
+        isGlossy: true,
+      })),
+      fit.turned(
+        [
+          [0.27, 0],
+          [0.25, 1.35],
+          [0.28, 1.37],
+          [0.28, 1.45],
+          [0.16, 1.45],
+        ],
+        [0, floor + 0.5, casing + 0.75],
+        color,
+        14,
+      ),
+      rod([0, floor + 1.45, casing + 0.75], [0, floor + 1.72, casing + 0.75], 0.262, 0xb3261d, 14),
+      ...SIDES.map((side) =>
+        rod([side * 0.32, floor, post], [side * 0.32, floor + 0.85, post], 0.09, TAR, 9),
+      ),
+      rod([-0.5, floor + 0.62, post], [0.5, floor + 0.62, post], 0.07, TAR, 8),
+      ...fit.ropeCoil([0.1, floor + 0.02, at(-0.39)], 0.32),
+    ];
+  }
+
+  /** Fit out the after deck of a small workboat: a folded crane on its post, a crate and a coil of rope. */
+  function liftingGear(at, half, floor, color) {
+    const post = at(-0.08);
+    const steel = new THREE.Color(color).multiplyScalar(0.9).getHex();
+    return [
+      rod([half * 0.42, floor, post], [half * 0.42, floor + 1.35, post], 0.11, TAR, 10),
+      rod(
+        [half * 0.42, floor + 1.3, post],
+        [half * 0.3, floor + 1.95, post - 1.5],
+        0.075,
+        steel,
+        8,
+      ),
+      rod(
+        [half * 0.3, floor + 1.95, post - 1.5],
+        [half * 0.2, floor + 1.3, post - 2.3],
+        0.055,
+        steel,
+      ),
+      rod(
+        [half * 0.42, floor + 0.7, post - 0.1],
+        [half * 0.34, floor + 1.68, post - 0.95],
+        0.035,
+        STEEL,
+      ),
+      rod(
+        [half * 0.2, floor + 1.3, post - 2.3],
+        [half * 0.2, floor + 0.85, post - 2.3],
+        0.012,
+        TAR,
+        4,
+      ),
+      box([0.75, 0.42, 0.95], [-half * 0.4, floor + 0.21, at(-0.2)], 0x5f6769),
+      ...fit.ropeCoil([-half * 0.3, floor + 0.02, at(-0.37)], 0.25),
+    ];
+  }
+
+  /**
+   * Build a low river tug with a rounded stern; a short one is a workboat with a crane in place of the towing gear.
+   * @param {object} boat Its length and the colours of its hull (color) and house (roof), as for src/houseboats.js.
+   * @param {number} half Half its beam.
+   * @returns {object[]} The parts.
+   */
+  function tug({ length, color, roof }, half) {
+    const at = (share) => share * length;
+    const isLong = length > 10;
+    const moulded = mouldedPlan(0.96, 2.5);
+    const hull = createHull({
+      length,
+      half,
+      plan: (share, up) =>
+        moulded(share, up) * lerp(0.42, 1, Math.sqrt(1 - Math.max(0, 1 - share / 0.13) ** 2)),
+      sheer: (share) =>
+        0.92 + 0.62 * Math.max(0, share - 0.4) ** 1.6 + 0.5 * Math.max(0, 0.3 - share) ** 1.6,
+      rake: 0.55,
+      count: 34,
+    });
+    const { sheer, band, deck, transom } = hull;
+    const below = (drop) => (share) => sheer(share) - drop;
+    const floor = 0.66;
+    const [from, to] = [at(0.03), at(isLong ? 0.17 : 0.18)];
+    const base = isLong ? 1.5 : floor;
+    const cabin = createShell(
+      [
+        [at(0.01), floor, base, half * 0.68],
+        [at(0.25), floor, base, half * 0.6],
+        [at(0.29), floor, base - 0.12, half * 0.5],
+      ],
+      roundSection(9, 0.05),
+    );
+    const mast = from + 0.25;
+    const top = base + (isLong ? 1.6 : 2.2);
+    return [
+      ...paintedHull(hull, { top: color, bottom: TAR, line: WHITE, strake: TAR, waterline: 0.12 }),
+      ...band([0, below(0.46)], [0.08, below(0.42)], TAR),
+      ...band([0.08, below(0.42)], [0.08, below(0.32)], TAR),
+      ...band([0.08, below(0.32)], [0, below(0.28)], TAR),
+      ...band([-0.07, level(floor)], [-0.07, sheer], color, { isInside: true }),
+      ...band([0, (s) => sheer(s) + 0.004], [-0.08, (s) => sheer(s) + 0.004], TAR),
+      transom(floor, sheer(0) - 0.01, color),
+      deck(level(floor), 0x5d6362, { inset: 0.05 }),
+      ...(isLong
+        ? [
+            ...cabin.skin(roof),
+            ...[0.06, 0.13, 0.2].flatMap((share) =>
+              fit.porthole(cabin.xAt, [at(share), floor + 0.48], 0.12),
+            ),
+          ]
+        : []),
+      ...wheelhouse(
+        { from, to, front: to + 0.4, foot: base - 0.03, brow: top - 0.95, top },
+        half * (isLong ? 0.56 : 0.62),
+        roof,
+      ),
+      box([0.55, top - base - 0.25, 0.04], [0, (top + base) / 2 - 0.1, from - 0.01], 0x4a3a2c),
+      rod([0, top + 0.1, mast], [0, top + 1.9, mast - 0.15], 0.04, STEEL, 7),
+      box([1, 0.04, 0.04], [0, top + 1.25, mast - 0.1], STEEL),
+      box([0.14, 0.14, 0.14], [0, top + 1.6, mast], WHITE),
+      ...fit.searchlight([half * 0.3, top + 0.1, to]),
+      ...fit.lifebuoy([half * 0.66, top - 1.35 + (isLong ? 0.15 : 0), from + 0.35], {
+        isAcross: true,
+      }),
+      ...(isLong ? towingGear : liftingGear)(at, half, floor, isLong ? 0x2f3438 : roof),
+      ...SIDES.map((side) =>
+        rod([side * 0.2, floor, at(0.38)], [side * 0.2, floor + 0.55, at(0.38)], 0.075, TAR, 9),
+      ),
+      rod([-0.32, floor + 0.4, at(0.38)], [0.32, floor + 0.4, at(0.38)], 0.05, TAR, 7),
+      ...fit.ropeCoil([0, floor + 0.02, at(0.33)], 0.22),
+      ...pulpit(hull, 0.74, 0.5, WHITE),
+      ...tyres(
+        hull,
+        (isLong ? [-0.36, -0.2, -0.03, 0.14, 0.28] : [-0.32, -0.05, 0.2]).map(at),
+        0.5,
+      ),
+    ];
+  }
+
+  /** Build a small inflatable, by its length and the colours of its tubes (color) and motor (roof), and half its beam. */
+  function inflatable({ length, color, roof }, half) {
+    const at = (share) => share * length;
+    const [thick, y] = [0.21, 0.24];
+    const reach = half - thick;
+    const seat = new THREE.Color(roof).multiplyScalar(1.5).getHex();
+    return [
+      tube(
+        [
+          [-reach, y, at(-0.5)],
+          [-reach, y, at(0.1)],
+          [-reach * 0.82, y + 0.05, at(0.3)],
+          [0, y + 0.15, at(0.45)],
+          [reach * 0.82, y + 0.05, at(0.3)],
+          [reach, y, at(0.1)],
+          [reach, y, at(-0.5)],
+        ],
+        thick,
+        color,
+        12,
+      ),
+      ...SIDES.flatMap((side) =>
+        [
+          fit.turned(
+            [
+              [thick, 0],
+              [0, 0.28],
+            ],
+            [0, 0, 0],
+            roof,
+            12,
+          ),
+        ].map((part) => ({
+          ...part,
+          geometry: part.geometry.rotateX(-Math.PI / 2).translate(side * reach, y, at(-0.5)),
         })),
       ),
+      box([reach * 2, 0.05, length * 0.72], [0, 0.12, at(-0.08)], 0x8a9092),
+      box([reach * 1.7, 0.42, 0.06], [0, 0.32, at(-0.4)], roof),
+      ...[-0.18, 0.1].map((share) => box([reach * 1.8, 0.05, 0.26], [0, 0.4, at(share)], seat)),
+      ...fit.outboard([0, 0.6, at(-0.42)], roof, 0.8),
+      ...fit.ropeCoil([0, 0.15, at(0.24)], 0.13),
     ];
   }
 
@@ -333,5 +556,5 @@ WeirPool.workingBoats = (() => {
     ];
   }
 
-  return { launch, workboat, dinghy, covered };
+  return { launch, workboat, tug, inflatable, dinghy, covered };
 })();

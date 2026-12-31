@@ -21,6 +21,7 @@ window.bakeFieldsTool = (() => {
     "src/narrowboats.js",
     "src/barges.js",
     "src/working-boats.js",
+    "src/passenger-boats.js",
     "src/houseboats.js",
     "src/sailing-dinghies.js",
     "src/moorings.js",

@@ -1,6 +1,7 @@
 /*
  * Old barges after photographs of ones moored on the Thames: a working one with a rusty plated hull, boarded hatches and a varnished
- * wheelhouse, and one made into a home, with rounded white cabins, lights along its hull and a railed terrace on its roof.
+ * wheelhouse, and one made into a home, with rounded white cabins, lights along its hull and a railed terrace on its roof. Also one with a
+ * canvas tent over its hold, and a flat pontoon barge.
  */
 WeirPool.barges = (() => {
   const { createHull, createShell, roundSection, onSides, surface, SIDES } = WeirPool.boatShapes;
@@ -472,5 +473,171 @@ WeirPool.barges = (() => {
     ];
   }
 
-  return { working, home };
+  /** Stretch a canvas tent over hoops, with laced seams, a rolled-up door and its skirt held by battens. */
+  function canvasTent([from, to], half, [foot, top], color) {
+    const bays = Math.max(3, Math.round((to - from) / 1.1));
+    const stations = Array.from({ length: bays * 2 + 1 }, (_, i) => {
+      const sag = i % 2 ? 0.05 : 0;
+      return [from + ((to - from) * i) / (bays * 2), foot, top - sag, half - sag * 0.6];
+    });
+    const tent = createShell(stations, [
+      [1, 0],
+      [1, 0.36],
+      [0.94, 0.52],
+      [0.7, 0.75],
+      [0.38, 0.93],
+      [0, 1],
+    ]);
+    const seam = mix(color, TAR, 0.35);
+    const hoops = stations.filter((_, i) => i % 2 === 0);
+    return [
+      ...tent.skin(color, { crease: 0.6 }),
+      ...hoops.map(([z]) =>
+        tube(
+          Array.from({ length: 13 }, (_, k) => {
+            const [x, y] = tent.pointAt(z, k / 6 - 1);
+            return [x * 1.005, y + 0.008, z];
+          }),
+          0.016,
+          seam,
+          4,
+        ),
+      ),
+      ...onSides(tent.xAt, { from, to, low: foot + 0.04, high: foot + 0.1, out: 0.02 }, VARNISH),
+      ...hoops
+        .slice(1, -1)
+        .flatMap(([z]) =>
+          onSides(
+            tent.xAt,
+            { from: z - 0.32, to: z + 0.32, low: foot + 0.24, high: foot + 0.52, round: 0.06 },
+            mix(TINT.glass, color, 0.25),
+            true,
+          ),
+        ),
+      box(
+        [half * 0.75, (top - foot) * 0.68, 0.03],
+        [0, foot + (top - foot) * 0.34, from - 0.01],
+        seam,
+      ),
+      rod(
+        [-half * 0.4, foot + (top - foot) * 0.7, from - 0.05],
+        [half * 0.4, foot + (top - foot) * 0.7, from - 0.05],
+        0.06,
+        mix(color, WHITE, 0.15),
+        8,
+      ),
+    ];
+  }
+
+  /**
+   * Build an old barge with a canvas tent over its hold and a varnished wheelhouse ahead of it.
+   * @param {object} boat Its length and the colours of its hull (color) and tent (roof), as for src/houseboats.js.
+   * @param {number} half Half its beam.
+   * @returns {object[]} The parts.
+   */
+  function tented({ length, color, roof }, half) {
+    const hull = shapeHull(length, half);
+    const { sheer } = hull;
+    const [stern, bow] = [-length / 2, length / 2];
+    const floorAt = (z) => sheer(hull.shareAt(z, 1)) - 0.3;
+    const house = [length * 0.1, length * 0.29];
+    const hold = [-length * 0.36, length * 0.07];
+    return [
+      ...hullParts(hull, {
+        side: color,
+        strake: mix(color, TAR, 0.45),
+        bulwark: mix(color, RUST, 0.18),
+        deckColor: 0x84705a,
+      }),
+      ...canvasTent(hold, half * 0.78, [floorAt(0), 2.45], roof),
+      ...wheelhouseParts(house, half * 0.6, [floorAt(house[0]), 2.85], {
+        wall: VARNISH,
+        roof: 0xd8d2c0,
+        frame: mix(VARNISH, TAR, 0.35),
+        panes: 3,
+      }),
+      ...[hold[0] + 0.7, 0, length * 0.2].flatMap((z) => porthole(hull.xAt, [z, 0.45], 0.12)),
+      ...fit.lifebuoy([half * 0.66, 1.5, house[0] + 0.7], { isAcross: true }),
+      ...bollards(floorAt(bow - 1.4), bow - 1.4, 0.42),
+      ...bollards(floorAt(stern + 0.9), stern + 0.9, 0.6),
+      ...winch(floorAt(bow - 2.2), bow - 2.2, bow),
+      ...fit.ropeCoil([0.6, floorAt(stern + 1.4) + 0.03, stern + 1.5], 0.26),
+      rod([half * 0.35, 2.9, house[0] + 0.3], [half * 0.35, 3.5, house[0] + 0.3], 0.07, TAR, 8),
+      rod([0, 2.95, house[1] - 0.4], [0, 4.5, house[1] - 0.5], 0.04, SPAR, 7),
+      ...fit.sideRails(
+        hull,
+        [stern + 1.3, stern + 2.4].map((z) => [z, 0.6, 0.03]),
+        { drops: [0, 0.3], radius: 0.016, color: STEEL },
+      ),
+      ...fit.planter([-half * 0.35, floorAt(bow - 2.8), bow - 2.95], [0.36, 0.7], GREENS),
+      ...tyres(hull, [-length * 0.3, 0, length * 0.28]),
+    ];
+  }
+
+  /**
+   * Build a flat steel pontoon barge with raked ends, a hatch, a hand winch and gear on its deck.
+   * @param {object} boat Its length and the colours of its hull (color) and gear (roof), as for src/houseboats.js.
+   * @param {number} half Half its beam.
+   * @returns {object[]} The parts.
+   */
+  function pontoon({ length, color, roof }, half) {
+    const at = (share) => share * length;
+    const top = 0.66;
+    const [low, inner] = [-0.4, length / 2 - 0.8];
+    const profile = [
+      [-length / 2, top],
+      [-length / 2, top - 0.3],
+      [-inner, low],
+      [inner, low],
+      [length / 2, top - 0.3],
+      [length / 2, top],
+    ];
+    const outline = new THREE.Shape(profile.map(([z, y]) => new THREE.Vector2(-z, y)));
+    const shell = new THREE.ExtrudeGeometry(outline, { depth: half * 2, bevelEnabled: false })
+      .translate(0, 0, -half)
+      .rotateY(Math.PI / 2);
+    const flat = () => half;
+    const ribs = Array.from({ length: 7 }, (_, i) => at((i - 3) * 0.13));
+    return [
+      { geometry: shell, color },
+      box([half * 2 - 0.16, 0.02, length - 0.16], [0, top + 0.01, 0], 0x4c4f4e),
+      ...onSides(
+        flat,
+        { from: -length / 2, to: length / 2, low: top - 0.16, high: top - 0.04, out: 0.06 },
+        0x5a4634,
+      ),
+      ...ribs.flatMap((z) =>
+        onSides(
+          flat,
+          { from: z - 0.03, to: z + 0.03, low: 0, high: top - 0.18, out: 0.03 },
+          mix(color, RUST, 0.4),
+        ),
+      ),
+      ...hatchParts([at(-0.24), at(0.08)], half * 0.52, top - 0.3, roof, mix(roof, TAR, 0.4)),
+      ...winch(top, at(0.25), at(0.5)),
+      ...bollards(top, at(0.42), half * 0.6),
+      ...bollards(top, at(-0.42), half * 0.6),
+      ...fit.ropeCoil([half * 0.62, top + 0.03, at(0.16)], 0.3),
+      box([0.8, 0.5, 1.1], [-half * 0.55, top + 0.26, at(-0.33)], RUST),
+      ...[0, 1, 2].map((i) =>
+        rod(
+          [half * 0.72 + i * 0.12, top + 0.08, at(-0.25)],
+          [half * 0.72 + i * 0.12, top + 0.08, at(0.08)],
+          0.055,
+          STEEL,
+          7,
+        ),
+      ),
+      ...SIDES.flatMap((side) =>
+        [-0.3, 0, 0.3].map((share) => ({
+          geometry: new THREE.TorusGeometry(0.24, 0.085, 6, 12)
+            .rotateY(Math.PI / 2)
+            .translate(side * (half + 0.1), 0.3, at(share)),
+          color: TAR,
+        })),
+      ),
+    ];
+  }
+
+  return { working, home, tented, pontoon };
 })();

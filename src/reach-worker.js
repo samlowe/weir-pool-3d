@@ -25,6 +25,7 @@ const WORKER_CORE_SCRIPTS = [
   "narrowboats.js",
   "barges.js",
   "working-boats.js",
+  "passenger-boats.js",
   "houseboats.js",
   "sailing-dinghies.js",
   "moorings.js",

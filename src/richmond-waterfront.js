@@ -1,11 +1,11 @@
 /*
  * The buildings upstream of Richmond Canoe Club, as they show from across the river: the Lansdowne Boat House with its stepped white
  * gables over brick boat stores, a tall Victorian house of three gables with bay windows and a conservatory, a dark glazed block and
- * the low white building before it, and a slipway with dinghies drawn up it. Also the mud, towpath, growth and leaning trees of the Middlesex bank opposite. It is after
+ * the low white building before it, and a flight of steps with dinghies drawn up beside it. Also the mud, towpath, growth and leaning trees of the Middlesex bank opposite. It is after
  * photographs, in textured parts from src/building-kit.js.
  */
 WeirPool.richmondWaterfront = (() => {
-  const { world, util, richmondMoorings: moorings } = WeirPool;
+  const { world, util } = WeirPool;
   const { ground: GROUND, tidal: TIDAL } = world.LEVELS;
 
   const PAINT = {
@@ -35,7 +35,7 @@ WeirPool.richmondWaterfront = (() => {
   };
 
   /** The slipway: where it crosses the water's edge as [x, z], the way inland from there as a unit [x, z], and half its width. */
-  const SLIPWAY = { edge: [1173.9, -2648], inland: [0.943, -0.334], halfWidth: 1.8 };
+  const SLIPWAY = { edge: [1173.9, -2648], inland: [0.943, -0.334], halfWidth: 1.5 };
 
   /** Find the place on the bank so many metres inland of the slipway's foot and upstream of its middle, at a height. */
   function byTheSlipway(out, on, y) {
@@ -401,52 +401,121 @@ WeirPool.richmondWaterfront = (() => {
     );
   }
 
-  /**
-   * Lay concrete steps down the face of the bank, following its tidal profile, and draw up a pair of dinghies on the verge beside them.
-   */
-  function addSlipway(kit) {
+  /** The flight of steps there: how far inland it starts and at what height, and the rise, going and number of its steps. */
+  const FLIGHT = { head: 1.75, top: GROUND + 0.08, rise: 0.2, going: 0.225, count: 17 };
+  /** Which way the flight runs, as an angle that turns +X inland and +Z upstream. */
+  const flightAngle = Math.atan2(-SLIPWAY.inland[1], SLIPWAY.inland[0]);
+
+  /** Put a geometry laid out as metres inland, height and metres upstream of the middle of the steps in its place. */
+  const setBySteps = (geometry) =>
+    geometry.rotateY(flightAngle).translate(SLIPWAY.edge[0], 0, SLIPWAY.edge[1]);
+
+  /** Lay the solid stone steps, each with a worn tread that overhangs its darker riser, weedy where the water reaches. */
+  function treadParts() {
+    const { head, top, rise, going, count } = FLIGHT;
     const { halfWidth } = SLIPWAY;
-    const rows = [[3.6, GROUND + 0.05], ...world.BANK_PROFILES.tidal].map(([out, y]) => [
-      out,
-      y + 0.08,
-    ]);
-    /** Lay a band right across the slipway between two [out, height] places down it. */
-    const band = ([out0, y0], [out1, y1], color, [from, to] = [-halfWidth, halfWidth]) =>
-      addFlat(
-        kit,
-        [
-          byTheSlipway(out0, from, y0),
-          byTheSlipway(out0, to, y0),
-          byTheSlipway(out1, to, y1),
-          byTheSlipway(out1, from, y1),
-        ],
-        color,
-      );
-    rows.slice(1).forEach((end, i) => {
-      const start = rows[i];
-      const count = start[1] === end[1] ? 1 : Math.ceil((start[1] - end[1]) / 0.18);
-      for (let step = 0; step < count; step++) {
-        const from = start.map((value, k) => util.lerp(value, end[k], step / count));
-        const to = start.map((value, k) => util.lerp(value, end[k], (step + 1) / count));
-        band(from, [to[0], from[1]], PAINT.concrete);
-        band([to[0], from[1]], to, PAINT.concrete);
-      }
-      for (const side of [-halfWidth, halfWidth])
-        band([start[0], start[1] + 0.06], [end[0], end[1] + 0.06], PAINT.dark, [
-          side - 0.12,
-          side + 0.12,
-        ]);
-    });
-    for (const [out, on, color] of [
-      [2.9, 2.8, 0x2f6ea8],
-      [2.6, 6.2, 0xe8e2d0],
-    ])
-      addDinghy(
-        (corners, shade) => addFlat(kit, corners, shade),
-        (across, lift, along) => byTheSlipway(out + across, on + along, GROUND + lift),
-        color,
-      );
+    const random = util.seededRandom(2648);
+    const foot = TIDAL - 0.9;
+    return Array.from({ length: count }, (_, i) => {
+      const y = top - i * rise;
+      const [inner, outer] = [i ? head - (i - 1) * going : 3.6, head - i * going];
+      const isWet = y < TIDAL + 0.65;
+      const [tread, riser] = isWet ? [0x6b6b50, 0x43452f] : [0xb1aa99, 0x716a5b];
+      const shade = new THREE.Color(tread).multiplyScalar(0.92 + random() * 0.14).getHex();
+      const long = inner - outer;
+      const deep = Math.max(0.1, y - 0.05 - foot);
+      return [
+        {
+          geometry: new THREE.BoxGeometry(long, deep, halfWidth * 2).translate(
+            (inner + outer) / 2,
+            y - 0.05 - deep / 2,
+            0,
+          ),
+          color: riser,
+        },
+        {
+          geometry: new THREE.BoxGeometry(long + 0.03, 0.05, halfWidth * 2).translate(
+            (inner + outer) / 2 - 0.015,
+            y - 0.025,
+            0,
+          ),
+          color: shade,
+        },
+      ];
+    }).flat();
   }
+
+  /** Wall each side of the steps with a sloping coping, and run a handrail down one of them. */
+  function cheekParts() {
+    const { head, top, rise, going, count } = FLIGHT;
+    const [wide, outer] = [0.3, head - count * going];
+    const pitch = rise / going;
+    const heightAt = (out) => top + 0.16 - Math.max(0, head - out) * pitch;
+    const slab = (low, high, width, on) => {
+      const outline = new THREE.Shape([
+        new THREE.Vector2(3.6, low(3.6)),
+        new THREE.Vector2(3.6, high(3.6)),
+        new THREE.Vector2(head, high(head)),
+        new THREE.Vector2(outer, high(outer)),
+        new THREE.Vector2(outer, low(outer)),
+        new THREE.Vector2(head, low(head)),
+      ]);
+      return new THREE.ExtrudeGeometry(outline, { depth: width, bevelEnabled: false }).translate(
+        0,
+        0,
+        on - width / 2,
+      );
+    };
+    const rail = (out, up) => [out, heightAt(out) + up, SLIPWAY.halfWidth + wide / 2];
+    const posts = [3.3, head, 0.75, -0.25, -1.1];
+    const { rod } = WeirPool.boatFittings;
+    return [
+      ...[-1, 1].flatMap((side) => {
+        const on = side * (SLIPWAY.halfWidth + wide / 2);
+        return [
+          { geometry: slab(() => TIDAL - 1.4, heightAt, wide, on), color: 0x827a69 },
+          {
+            geometry: slab(heightAt, (out) => heightAt(out) + 0.07, wide + 0.08, on),
+            color: 0xb5ae9e,
+          },
+        ];
+      }),
+      ...posts.map((out) => rod(rail(out, 0), rail(out, 0.95), 0.022, PAINT.iron, 6)),
+      ...[0.5, 0.95].flatMap((up) => [
+        rod(rail(3.3, up), rail(head, up), 0.024, PAINT.iron, 6),
+        rod(rail(head, up), rail(-1.1, up), 0.024, PAINT.iron, 6),
+      ]),
+    ];
+  }
+
+  /**
+   * Build the flight of stone steps from the towpath down into the river.
+   * @returns {Array<{geometry: THREE.BufferGeometry, color: number}>} Parts ready to merge.
+   */
+  const stepParts = () =>
+    [...treadParts(), ...cheekParts()].map(({ geometry, color }) => ({
+      geometry: setBySteps(geometry),
+      color,
+    }));
+
+  /** The pair of dinghies drawn up on the verge beside the steps, as src/houseboats.js builds them. */
+  const laidUpDinghies = [
+    [2.9, 4.2, 0x2f6ea8],
+    [2.6, 7.6, 0xe6e3da],
+  ].map(([out, on, color]) => {
+    const [x, , z] = byTheSlipway(out, on, 0);
+    return {
+      x,
+      z,
+      angle: flightAngle,
+      length: 2.8,
+      beam: 1.32,
+      kind: "dinghy",
+      color,
+      roof: 0x8a6d4a,
+      lift: GROUND - TIDAL + 0.22,
+    };
+  });
 
   /** Find the height of the tidal bank's face so many metres inland of the water's edge. */
   function heightInland(inland) {
@@ -533,59 +602,6 @@ WeirPool.richmondWaterfront = (() => {
       [[bankTop[0] + 0.7, path + 0.08], [bankTop[0] + 0.95, path + 0.08], PAINT.concrete],
       [[bankTop[0] + 0.95, path], [bankTop[0] + 3.4, path], PAINT.tarmac],
     ]);
-  }
-
-  /** Build a small dinghy, laid out by at() from metres across her, above her keel's ground and towards her bow. */
-  function addDinghy(face, at, color) {
-    const sections = [
-      [0, 0.5],
-      [0.9, 0.66],
-      [2, 0.55],
-      [2.8, 0.04],
-    ];
-    sections.slice(1).forEach(([w1, half1], i) => {
-      const [w0, half0] = sections[i];
-      for (const side of [-1, 1])
-        face(
-          [
-            at(side * half0 * 0.6, 0.08, w0),
-            at(side * half1 * 0.6, 0.08, w1),
-            at(side * half1, 0.5, w1),
-            at(side * half0, 0.5, w0),
-          ],
-          color,
-        );
-      face(
-        [
-          at(-half0 * 0.6, 0.1, w0),
-          at(half0 * 0.6, 0.1, w0),
-          at(half1 * 0.6, 0.1, w1),
-          at(-half1 * 0.6, 0.1, w1),
-        ],
-        0x9a7a50,
-      );
-    });
-    face([at(-0.3, 0.08, 0), at(0.3, 0.08, 0), at(0.5, 0.5, 0), at(-0.5, 0.5, 0)], color);
-    face(
-      [at(-0.6, 0.4, 0.9), at(0.6, 0.4, 0.9), at(0.6, 0.4, 1.15), at(-0.6, 0.4, 1.15)],
-      0x8a6d4a,
-    );
-  }
-
-  /** Float the small white boats that lie along the water's edge above the slipway. */
-  function addAfloatDinghies(kit) {
-    for (const { x, z, angle, length } of moorings.dinghies) {
-      const [forwardX, forwardZ] = [Math.sin(angle), Math.cos(angle)];
-      addDinghy(
-        (corners, color) => addFlat(kit, corners, color),
-        (across, lift, along) => [
-          x + forwardX * (along - length / 2) + forwardZ * across,
-          TIDAL - 0.1 + lift,
-          z + forwardZ * (along - length / 2) - forwardX * across,
-        ],
-        PAINT.hullWhite,
-      );
-    }
   }
 
   /** Add a tapering five-sided stem from one point to another. */
@@ -723,8 +739,6 @@ WeirPool.richmondWaterfront = (() => {
     ]);
     addFarBank(kit);
     addForeshorePlants(kit);
-    addSlipway(kit);
-    addAfloatDinghies(kit);
     for (const tree of LEANERS) {
       const [x, z] = tree.foot;
       for (const top of stemTops(tree)) addStem(kit, [x, 0.2, z], top, 0.28);
@@ -734,5 +748,5 @@ WeirPool.richmondWaterfront = (() => {
     return kit.group;
   }
 
-  return { isInTheWay, listPlants, build };
+  return { isInTheWay, listPlants, laidUpDinghies, stepParts, build };
 })();

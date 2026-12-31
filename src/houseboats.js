@@ -5,7 +5,7 @@
  */
 WeirPool.houseboats = (() => {
   const { boxAt, rodBetween } = WeirPool.util;
-  const { barges, narrowboats, workingBoats, cruiserModels, boatShapes } = WeirPool;
+  const { barges, narrowboats, passengerBoats, workingBoats, cruiserModels, boatShapes } = WeirPool;
   const fittings = WeirPool.boatFittings;
   const [GLASS, WHITE, TAR, STEEL, VARNISH] = [0x32414a, 0xf0efe9, 0x24262a, 0x9aa1a3, 0x7d5532];
   /** Beam in metres of each kind. */
@@ -15,6 +15,12 @@ WeirPool.houseboats = (() => {
     barge: 4.3,
     narrowboat: 2.1,
     workboat: 3.4,
+    tug: 3.4,
+    inflatable: 1.8,
+    tented: 4.4,
+    pontoon: 4,
+    riverBus: 5.8,
+    tripBoat: 4.2,
     dinghy: 1.2,
     liveaboard: 4.3,
     launch: 2.1,
@@ -895,7 +901,7 @@ WeirPool.houseboats = (() => {
   }
 
   /** Give a builder from another file half the beam of the boat's kind. */
-  const sized = (build) => (boat) => build(boat, BEAMS[boat.kind] / 2);
+  const sized = (build) => (boat) => build(boat, (boat.beam ?? BEAMS[boat.kind]) / 2);
 
   const BUILDERS = {
     cabin: cabinParts,
@@ -903,6 +909,12 @@ WeirPool.houseboats = (() => {
     barge: sized(barges.working),
     narrowboat: sized(narrowboats.build),
     workboat: sized(workingBoats.workboat),
+    tug: sized(workingBoats.tug),
+    inflatable: sized(workingBoats.inflatable),
+    tented: sized(barges.tented),
+    pontoon: sized(barges.pontoon),
+    riverBus: sized(passengerBoats.riverBus),
+    tripBoat: sized(passengerBoats.tripBoat),
     dinghy: sized(workingBoats.dinghy),
     liveaboard: sized(barges.home),
     launch: sized(workingBoats.launch),
@@ -924,7 +936,7 @@ WeirPool.houseboats = (() => {
   /**
    * Moor houseboats at the tide's level, all in one mesh for each finish.
    * @param {object[]} boats Each with x and z, its angle, its length in metres, its kind (one that BEAMS has), the color of its walls or
-   *   hull, and that of its roof, and whatever else the builder of its kind takes.
+   *   hull, and that of its roof, its beam if not the usual one, metres that it stands above the water (lift), and whatever else the builder of its kind takes.
    * @returns {THREE.Group} The boats.
    */
   function moor(boats) {
@@ -932,7 +944,7 @@ WeirPool.houseboats = (() => {
       partsOf(boat).map(({ geometry, ...look }) => ({
         geometry: geometry
           .rotateY(boat.angle)
-          .translate(boat.x, WeirPool.world.LEVELS.tidal, boat.z),
+          .translate(boat.x, WeirPool.world.LEVELS.tidal + (boat.lift ?? 0), boat.z),
         ...look,
       })),
     );

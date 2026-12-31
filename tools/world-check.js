@@ -369,7 +369,8 @@ window.worldCheck = (() => {
   function describeStructures() {
     const meshes = listMeshes(WeirPool.createStructures().group);
     const instances = hashInstances(meshes.filter((mesh) => mesh.isInstancedMesh));
-    const boats = WeirPool.world.mooredBoats.map((boat, i) => [
+    const { mooredBoats, mooredNarrowboats } = WeirPool.world;
+    const boats = [...mooredBoats, ...mooredNarrowboats].map((boat, i) => [
       `boat ${i + 1}`,
       Object.entries(boat)
         .map(([name, value]) => `${name} ${value}`)

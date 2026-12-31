@@ -1038,9 +1038,10 @@ WeirPool.createStructures = () => {
     addStructure(parts);
   }
 
-  /** Moor cruisers along the pontoons, and narrowboats above the weir. */
+  /** Moor cruisers and narrowboats along the pontoons, and more narrowboats above the weir. */
   function addMooredBoats() {
     group.add(...WeirPool.cruisers.moor(world.mooredBoats));
+    group.add(WeirPool.houseboats.moor(world.mooredNarrowboats));
     const hullColors = [0x1f4030, 0x6b1d22, 0x223a63];
     const hamBank = [
       [-62.9, -80.6],

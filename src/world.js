@@ -1065,6 +1065,44 @@ WeirPool.world = (() => {
 
   const mooredBoats = placeMooredBoats();
 
+  /** Moor a narrowboat in the roomiest gap between the cruisers along each of the two long pontoons. */
+  function placeNarrowboats() {
+    const [length, offset] = [14.2, 2.45];
+    const liveries = [
+      { color: 0x1f4030, roof: 0x8f2f2a },
+      { color: 0x223a63, roof: 0x6b1d22 },
+    ];
+    const roomRound = (boat) =>
+      Math.min(
+        ...mooredBoats.flatMap((other) =>
+          hullPoints(other).flatMap(([ox, oz]) =>
+            hullPoints(boat).map(([x, z]) => Math.hypot(ox - x, oz - z)),
+          ),
+        ),
+      );
+    return piers
+      .filter((pier) => walkPolyline(pier, 90).length > 1)
+      .flatMap((pier, i) => {
+        const [roomiest] = [-1, 1]
+          .flatMap((side) =>
+            walkPolyline(pier, 1, length / 2 + 1).map(({ x, z, angle }) => ({
+              x: x + Math.cos(angle) * offset * side,
+              z: z - Math.sin(angle) * offset * side,
+              angle,
+              length,
+              kind: "narrowboat",
+              ...liveries[i % liveries.length],
+            })),
+          )
+          .filter((boat) => isMooringFree(boat, pier, mooredBoats))
+          .map((boat) => ({ boat, room: roomRound(boat) }))
+          .toSorted((a, b) => b.room - a.room);
+        return roomiest ? [roomiest.boat] : [];
+      });
+  }
+
+  const mooredNarrowboats = placeNarrowboats();
+
   /** Outline the tower and trestle that carry the suspension footbridge near the far bank; the near tower stands on the kerb. */
   function farBridgeSupport() {
     const [[ax, az], [bx, bz]] = toPoints(MAP_DATA.suspensionBridge);
@@ -1145,7 +1183,7 @@ WeirPool.world = (() => {
     }
     context.fillStyle = "#000";
     for (const place of [ISLAND_GANGWAY.gate, ISLAND_GANGWAY.pile]) square(place, 0.8);
-    for (const boat of mooredBoats) {
+    for (const boat of [...mooredBoats, ...mooredNarrowboats]) {
       const dx = (Math.sin(boat.angle) * boat.length) / 2;
       const dz = (Math.cos(boat.angle) * boat.length) / 2;
       trace([
@@ -1627,6 +1665,7 @@ WeirPool.world = (() => {
     piers,
     downstreamPiers,
     mooredBoats,
+    mooredNarrowboats,
     takeRaster: clearanceField.takeRaster,
     clearanceTileAt: clearanceField.tileAt,
     ensureReach,

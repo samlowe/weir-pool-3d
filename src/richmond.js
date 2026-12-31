@@ -682,7 +682,11 @@ WeirPool.reachDesigns.richmond = (() => {
       moorings &&
       (() => [
         ...WeirPool.cruisers.moor(moorings.boats),
-        WeirPool.houseboats.moor(moorings.houseboats),
+        WeirPool.houseboats.moor([
+          ...moorings.houseboats,
+          ...moorings.workingCraft,
+          ...(WeirPool.richmondWaterfront?.laidUpDinghies ?? []),
+        ]),
       ]),
     *buildLandmarks() {
       for (const module of [
@@ -701,6 +705,7 @@ WeirPool.reachDesigns.richmond = (() => {
       ...gardenWallParts(),
       ...brickWallParts(),
       ...quayWall.flightParts(),
+      ...(WeirPool.richmondWaterfront?.stepParts() ?? []),
       ...towpathRailingParts(),
       ...skylineParts(),
       ...quayParts(),
