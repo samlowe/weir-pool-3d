@@ -36,16 +36,15 @@ WeirPool.createStructures = () => {
   };
   const DECK_DEPTH = 0.16;
   const group = new THREE.Group();
-  const PAINTED = { vertexColors: true, roughness: 0.75 };
-  const painted = new THREE.MeshStandardMaterial(PAINTED);
   const weathered = new THREE.MeshStandardMaterial({
-    ...PAINTED,
+    vertexColors: true,
+    roughness: 0.75,
     ...WeirPool.surfaceEffects.settingsFor("plain"),
   });
 
-  /** Merge coloured parts into one shadowed mesh, weathered unless given another material, as people and boats must be. */
-  function addStructure(parts, material = weathered) {
-    const mesh = new THREE.Mesh(mergeParts(parts), material);
+  /** Merge coloured parts into one shadowed, weathered mesh. */
+  function addStructure(parts) {
+    const mesh = new THREE.Mesh(mergeParts(parts), weathered);
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
     return mesh;
@@ -1039,36 +1038,6 @@ WeirPool.createStructures = () => {
     addStructure(parts);
   }
 
-  /** Build a narrowboat moored at a spot, with a pointed bow, long cabin and row of windows. */
-  function narrowboatParts({ x, z, angle }, color) {
-    const plan = new THREE.Shape(
-      [
-        [-1, -7],
-        [1, -7],
-        [1, 5.2],
-        [0.55, 6.6],
-        [0, 7.2],
-        [-0.55, 6.6],
-        [-1, 5.2],
-      ].map(([across, along]) => new THREE.Vector2(across, -along)),
-    );
-    const local = [
-      {
-        geometry: new THREE.ExtrudeGeometry(plan, { depth: 1.1, bevelEnabled: false })
-          .rotateX(-Math.PI / 2)
-          .translate(0, -0.4, 0),
-        color: 0x23262a,
-      },
-      { geometry: boxAt(1.7, 0.95, 10, 0, 1.15, -0.6), color },
-      { geometry: boxAt(1.8, 0.1, 10.3, 0, 1.66, -0.6), color: 0x8f2f2a },
-      { geometry: boxAt(2.04, 0.1, 11.8, 0, 0.68, -0.9), color: 0xc9b88b },
-    ];
-    for (let along = -4.6; along < 4; along += 1.7)
-      local.push({ geometry: boxAt(1.74, 0.42, 0.8, 0, 1.24, along), color: COLORS.glass });
-    for (const { geometry } of local) geometry.rotateY(angle).translate(x, LEVELS.upper, z);
-    return local;
-  }
-
   /** Moor cruisers along the pontoons, and narrowboats above the weir. */
   function addMooredBoats() {
     group.add(...WeirPool.cruisers.moor(world.mooredBoats));
@@ -1079,10 +1048,16 @@ WeirPool.createStructures = () => {
       [37.8, -42.1],
       [80, -25.8],
     ];
-    addStructure(
-      walkPolyline(hamBank, 21, 9).flatMap((spot, i) => narrowboatParts(spot, hullColors[i % 3])),
-      painted,
-    );
+    const boats = walkPolyline(hamBank, 21, 9).map((spot, i) => ({
+      ...spot,
+      kind: "narrowboat",
+      length: 14.2,
+      color: hullColors[i % 3],
+      roof: 0x8f2f2a,
+    }));
+    const narrowboats = WeirPool.houseboats.moor(boats);
+    narrowboats.position.y = LEVELS.upper - LEVELS.tidal;
+    group.add(narrowboats);
   }
 
   addWeir();

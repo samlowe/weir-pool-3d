@@ -591,45 +591,11 @@ WeirPool.hammertonsLanding = (() => {
     ];
   }
 
-  /** Stretch a boat's cover into a tent over it: a ridge highest a little aft of the middle, sloping to both ends and to its sides. */
-  function tentOver({ length, roof, kind }) {
-    const beam = houseboats.BEAMS[kind] / 2;
-    const SECTIONS = [
-      [-0.46, 0.55, 0.95],
-      [-0.12, 0.95, 1.62],
-      [0.14, 0.9, 1.42],
-      [0.43, 0.3, 1],
-    ];
-    const foot = 0.68;
-    const corners = SECTIONS.slice(1).flatMap(([share, wide, high], i) => {
-      const [lastShare, lastWide, lastHigh] = SECTIONS[i];
-      const [aft, fore] = [lastShare * length, share * length];
-      return [-1, 1].flatMap((side) => {
-        const [a, b, c, d] = [
-          [side * lastWide * beam, foot, aft],
-          [side * wide * beam, foot, fore],
-          [0, high, fore],
-          [0, lastHigh, aft],
-        ];
-        return (side > 0 ? [a, c, b, a, d, c] : [a, b, c, a, c, d]).flat();
-      });
-    });
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.Float32BufferAttribute(corners, 3));
-    geometry.computeVertexNormals();
-    const material = new THREE.MeshStandardMaterial({ color: roof, roughness: 0.8 });
-    material.side = THREE.DoubleSide;
-    const tent = new THREE.Mesh(geometry, material);
-    tent.castShadow = tent.receiveShadow = true;
-    return tent;
-  }
-
   /** Build the boats of the rows that src/houseboats.js models, drawn in or out from the beam that it gives them. */
   function moorRow() {
     return hamHouseMoorings.others.map((boat) => {
       const { x, z, angle, kind, half } = boat;
       const mesh = houseboats.moor([{ ...boat, x: 0, z: 0, angle: 0 }]);
-      if (kind === "covered") mesh.add(tentOver(boat));
       mesh.scale.set((half * 2) / houseboats.BEAMS[kind], 1, 1);
       mesh.rotation.y = angle;
       mesh.position.set(x, 0, z);

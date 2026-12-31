@@ -4,7 +4,9 @@
  * lighter, and a motor cruiser with a flying bridge. This is loaded before the world is built, as their space is needed for that.
  */
 WeirPool.houseboats = (() => {
-  const { boxAt, rodBetween, mergeParts } = WeirPool.util;
+  const { boxAt, rodBetween } = WeirPool.util;
+  const { barges, narrowboats, workingBoats, cruiserModels, boatShapes } = WeirPool;
+  const fittings = WeirPool.boatFittings;
   const [GLASS, WHITE, TAR, STEEL, VARNISH] = [0x32414a, 0xf0efe9, 0x24262a, 0x9aa1a3, 0x7d5532];
   /** Beam in metres of each kind. */
   const BEAMS = {
@@ -24,19 +26,106 @@ WeirPool.houseboats = (() => {
     railed: 2.6,
   };
 
-  /** Build windows with white frames down both sides of a cabin. */
+  /** Build windows with white frames, glazing bars, sills and curtains down both sides of a cabin. */
   function windowParts({ from, to, half, middle, height, count }) {
     const spacing = (to - from) / count;
     return Array.from({ length: count }, (_, i) => {
       const [z, long] = [from + spacing * (i + 0.5), i % 3 === 1 ? 1.5 : 0.85];
+      const through = (out, tall, span, y, place, color, isGlossy) => ({
+        geometry: boxAt((half + out) * 2, tall, span, 0, y, place),
+        color,
+        isGlossy,
+      });
       return [
-        {
-          geometry: boxAt(half * 2 + 0.05, height + 0.14, long + 0.14, 0, middle, z),
-          color: WHITE,
-        },
-        { geometry: boxAt(half * 2 + 0.09, height, long, 0, middle, z), color: GLASS },
+        through(0.03, height + 0.14, long + 0.14, middle, z, WHITE),
+        through(0.045, height, long, middle, z, GLASS, true),
+        through(0.09, 0.05, long + 0.24, middle - height / 2 - 0.08, z, WHITE),
+        through(0.06, height, 0.05, middle, long > 1 ? z - 0.25 : z, WHITE),
+        ...(long > 1 ? [through(0.06, height, 0.05, middle, z + 0.25, WHITE)] : []),
+        through(0.06, 0.045, long, middle + height * 0.18, z, WHITE),
+        ...[-1, 1].map((end) =>
+          through(0.052, height, long * 0.14, middle, z + end * long * 0.41, 0xcfc9bb),
+        ),
       ];
     }).flat();
+  }
+
+  /** Lay the shadowed joints of the boards that a cabin is clad in round its walls. */
+  function boardingParts({ width, foot, storey, middle, span, color }) {
+    const joint = new THREE.Color(color).multiplyScalar(0.62).getHex();
+    const count = Math.floor(storey / 0.24);
+    return [
+      ...Array.from({ length: count }, (_, i) => ({
+        geometry: boxAt(width + 0.016, 0.016, span + 0.016, 0, foot + (i + 1) * 0.24, middle),
+        color: joint,
+      })),
+      ...[-1, 1].flatMap((side) =>
+        [-1, 1].map((end) => ({
+          geometry: boxAt(
+            0.1,
+            storey,
+            0.1,
+            side * (width / 2 - 0.02),
+            foot + storey / 2,
+            middle + end * (span / 2 - 0.02),
+          ),
+          color: WHITE,
+        })),
+      ),
+    ];
+  }
+
+  /** Set out what lies about a floating home: tyres and a weed line on its hull, a rail and tubs on its foredeck, and gas bottles. */
+  function moorageParts({ beam, length, deck, bow }) {
+    const [half, rail] = [beam / 2, length / 2 - 0.06];
+    const greens = [0x55753a, 0x6f8a45, 0xc2486a, 0x41602f];
+    return [
+      { geometry: boxAt(beam + 0.02, 0.12, length + 0.02, 0, 0.06, 0), color: 0x3c4030 },
+      ...[-0.32, 0, 0.32].flatMap((share) =>
+        [-1, 1].map((side) => ({
+          geometry: new THREE.TorusGeometry(0.21, 0.075, 5, 10)
+            .rotateY(Math.PI / 2)
+            .translate(side * (half + 0.07), 0.32, share * length),
+          color: TAR,
+        })),
+      ),
+      ...[-1, 1].flatMap((side) => [
+        fittings.rod(
+          [side * (half - 0.05), deck, rail],
+          [side * (half - 0.05), deck + 0.9, rail],
+          0.03,
+          STEEL,
+        ),
+        fittings.rod(
+          [side * (half - 0.05), deck, bow + 0.1],
+          [side * (half - 0.05), deck + 0.9, bow + 0.1],
+          0.03,
+          STEEL,
+        ),
+        ...[0.5, 0.9].map((y) =>
+          fittings.rod(
+            [side * (half - 0.05), deck + y, bow + 0.1],
+            [side * (half - 0.05), deck + y, rail],
+            0.022,
+            STEEL,
+          ),
+        ),
+      ]),
+      ...fittings.planter([half - 0.4, deck + 0.04, bow + 0.4], [0.4, 0.5], greens),
+      ...[0, 0.32].map((step) =>
+        fittings.turned(
+          [
+            [0.13, 0],
+            [0.13, 0.42],
+            [0.05, 0.5],
+            [0.05, 0.56],
+            [0, 0.56],
+          ],
+          [-half + 0.3 + step, deck + 0.04, bow + 0.3],
+          0xc0452c,
+        ),
+      ),
+    ];
   }
 
   /** Fence a roof with rails, white unless told otherwise, and stand tubs of plants on it. */
@@ -243,6 +332,7 @@ WeirPool.houseboats = (() => {
           geometry: boxAt(floor.width + 0.3, 0.12, span + 0.3, 0, foot + storey + 0.05, middle),
           color: roof,
         },
+        ...boardingParts({ ...floor, foot, storey, middle, span }),
         ...windowParts({
           from: floor.from + 0.3,
           to: floor.to - 0.3,
@@ -253,6 +343,7 @@ WeirPool.houseboats = (() => {
         }),
       );
     });
+    parts.push(...moorageParts({ beam, length, deck: deck + 0.04, bow: to }));
     const roofTop = deck + storey + 0.11;
     const top = deck + floors.length * (storey + 0.12);
     const pipeAt = floors[floors.length - 1].from + 0.9;
@@ -280,31 +371,6 @@ WeirPool.houseboats = (() => {
     if (tarpaulin) parts.push(...tarpaulinParts(overTop(tarpaulin, beam / 2 - 0.3)));
     if (isPlanted) parts.push(...roofGardenParts(terrace));
     return parts;
-  }
-
-  /**
-   * Find how to build level slices of a hull with a rounded bow.
-   * @param {number} half Half its beam.
-   * @param {number} length Its length.
-   * @param {number} taper Metres that its bow narrows over.
-   * @returns {(low: number, depth: number, scale: number) => THREE.BufferGeometry} Builds a slice from its height, depth and size.
-   */
-  function hullSlicer(half, length, taper) {
-    const [stern, shoulder, bow] = [-length / 2, length / 2 - taper, length / 2];
-    const outline = new THREE.Shape()
-      .moveTo(-half * 0.75, -stern)
-      .lineTo(half * 0.75, -stern)
-      .quadraticCurveTo(half, -stern - 0.4, half, -stern - 1.4)
-      .lineTo(half, -shoulder)
-      .quadraticCurveTo(half, 0.3 - bow, 0, -bow)
-      .quadraticCurveTo(-half, 0.3 - bow, -half, -shoulder)
-      .lineTo(-half, -stern - 1.4)
-      .quadraticCurveTo(-half, -stern - 0.4, -half * 0.75, -stern);
-    return (low, depth, scale) =>
-      new THREE.ExtrudeGeometry(outline, { depth, bevelEnabled: false, curveSegments: 5 })
-        .rotateX(-Math.PI / 2)
-        .scale(scale, 1, scale)
-        .translate(0, low, 0);
   }
 
   /**
@@ -379,172 +445,6 @@ WeirPool.houseboats = (() => {
     return { sheer, band, deck };
   }
 
-  /**
-   * Build an old barge: a long low iron hull with a rounded bow and stern, a sheer, a rubbing strake and low bulwarks, two holds under
-   * boarded hatches, and a small wheelhouse aft.
-   */
-  function bargeParts({ length, color, roof }) {
-    const half = BEAMS.barge / 2;
-    const { sheer, band, deck } = bargeHull(half, length);
-    const [stern, bow] = [-length / 2, length / 2];
-    const below = (drop) => (z) => sheer(z) - drop;
-    const floor = below(0.3);
-    const lighter = new THREE.Color(roof).lerp(new THREE.Color(WHITE), 0.22).getHex();
-    const darker = new THREE.Color(roof).lerp(new THREE.Color(TAR), 0.3).getHex();
-    const parts = [
-      band([0, () => -0.6], [0, () => 0.1], TAR),
-      band([0, () => 0.1], [0, sheer], color),
-      band([0, below(0.5)], [0.09, below(0.45)], TAR),
-      band([0.09, below(0.45)], [0.09, below(0.34)], 0x8d7f6a),
-      band([0.09, below(0.34)], [0, below(0.29)], TAR),
-      band([0, below(0.08)], [0.05, sheer], WHITE),
-      band([0.05, sheer], [-0.13, sheer], WHITE),
-      band([-0.13, sheer], [-0.13, floor], darker),
-      deck(floor, roof),
-    ];
-    const box = (size, place, tint) =>
-      parts.push({ geometry: boxAt(...size, ...place), color: tint });
-    const [holdFrom, holdTo] = [stern + 5, bow - 3.9];
-    const hold = (holdTo - holdFrom - 0.9) / 2;
-    for (const from of [holdFrom, holdTo - hold]) {
-      const middle = from + hold / 2;
-      box([half * 1.3, 0.62, hold], [0, 1.1, middle], darker);
-      const boards = Math.round(hold / 0.95);
-      for (let i = 0; i < boards; i++) {
-        const z = from + ((i + 0.5) * hold) / boards;
-        for (const side of [-1, 1])
-          parts.push({
-            geometry: new THREE.BoxGeometry(half * 0.7, 0.07, hold / boards - 0.05)
-              .rotateZ(-side * 0.16)
-              .translate(side * half * 0.34, 1.5, z),
-            color: i % 2 ? lighter : roof,
-          });
-      }
-    }
-    const house = stern + 3.4;
-    box([half * 1.05, 1.25, 2.1], [0, 1.45, house], VARNISH);
-    box([half * 1, 0.62, 2.02], [0, 2.32, house], GLASS);
-    for (const x of [-0.5, 0, 0.5])
-      for (const z of [-1, 1]) box([0.09, 0.66, 0.09], [x * half, 2.32, house + z], VARNISH);
-    for (const side of [-1, 1]) box([0.06, 0.66, 0.1], [side * half * 0.5, 2.32, house], VARNISH);
-    box([half * 1.25, 0.09, 2.5], [0, 2.68, house], lighter);
-    box([1, 0.3, 0.8], [0, 1.12, stern + 1.5], darker);
-    for (const [z, x] of [
-      [bow - 1.7, 0.45],
-      [stern + 1.1, 0.75],
-    ])
-      for (const side of [-1, 1]) {
-        const height = floor(z);
-        parts.push({
-          geometry: rodBetween([side * x, height, z], [side * x, height + 0.45, z], 0.08, 6),
-          color: TAR,
-        });
-      }
-    box([0.8, 0.45, 0.5], [0, floor(bow - 2.7) + 0.2, bow - 2.7], STEEL);
-    const mast = holdTo + 0.35;
-    parts.push(
-      { geometry: rodBetween([0, 0.9, mast], [0, 4.2, mast], 0.07, 6), color: VARNISH },
-      {
-        geometry: rodBetween([0.6, 1.4, house + 1.5], [0.6, 2.2, house + 1.5], 0.07, 6),
-        color: TAR,
-      },
-    );
-    return parts;
-  }
-
-  /**
-   * Build an old barge turned into a home: a dark hull with a long white cabin, a wheelhouse aft and a tall varnished mast. One with
-   * leeboards, by their colour, has its mast lowered.
-   */
-  function liveaboardParts({ length, color, roof, leeboard }) {
-    const half = BEAMS.liveaboard / 2;
-    const { sheer, band, deck } = bargeHull(half, length);
-    const [stern, bow] = [-length / 2, length / 2];
-    const below = (drop) => (z) => sheer(z) - drop;
-    const [from, to, house] = [stern + 5, bow - 4, stern + 3.4];
-    const [middle, long, mast] = [(from + to) / 2, to - from, bow - 3.5];
-    return [
-      band([0, () => -0.6], [0, () => 0.1], TAR),
-      band([0, () => 0.1], [0, sheer], color),
-      band([0, below(0.34)], [0.08, below(0.28)], WHITE),
-      band([0.08, below(0.28)], [0, below(0.2)], WHITE),
-      deck(below(0.1), 0x9aa09c),
-      { geometry: boxAt(half * 1.6, 1.4, long, 0, 1.55, middle), color: WHITE },
-      { geometry: boxAt(half * 1.66, 0.08, long + 0.2, 0, 2.28, middle), color: roof },
-      ...windowParts({ from, to, half: half * 0.8, middle: 1.78, height: 0.42, count: 5 }),
-      { geometry: boxAt(half * 1.4, 2.1, 2.6, 0, 1.95, house), color: WHITE },
-      { geometry: boxAt(half * 1.42, 0.7, 2.64, 0, 2.45, house), color: GLASS },
-      { geometry: boxAt(half * 1.55, 0.1, 3, 0, 3.03, house), color: roof },
-      ...(leeboard ? loweredMastParts({ stern, mast, half, leeboard }) : standingMastParts()),
-    ];
-
-    /** Stand the mast up in its stays. */
-    function standingMastParts() {
-      return [
-        { geometry: rodBetween([0, 1, mast], [0, 12, mast], 0.13, 7, 0.07), color: 0xb5713a },
-        { geometry: rodBetween([0, 11.4, mast], [0, 1.6, bow - 0.3], 0.02, 3), color: STEEL },
-        ...[-1, 1].map((side) => ({
-          geometry: rodBetween([0, 11, mast], [side * half * 0.9, 1.4, mast - 1.4], 0.02, 3),
-          color: STEEL,
-        })),
-      ];
-    }
-  }
-
-  /** Lay a sailing barge's mast down along its cabin on crutches, and hang a leeboard on each side. */
-  function loweredMastParts({ stern, mast, half, leeboard }) {
-    const outline = new THREE.Shape()
-      .moveTo(-0.25, 0.55)
-      .lineTo(0.35, 0.5)
-      .lineTo(1.05, -0.75)
-      .quadraticCurveTo(0.5, -1.15, -0.55, -1.05);
-    return [
-      {
-        geometry: rodBetween([0, 1.9, mast + 1], [0, 3.35, stern + 0.2], 0.14, 7, 0.07),
-        color: 0xb5713a,
-      },
-      {
-        geometry: rodBetween([0.35, 2.4, mast - 1], [0.35, 3.1, stern + 1.6], 0.17, 6, 0.1),
-        color: 0xcfc6b0,
-      },
-      { geometry: boxAt(0.12, 1.1, 0.12, 0, 1.4, mast), color: VARNISH },
-      ...[-1, 1].map((side) => ({
-        geometry: new THREE.ExtrudeGeometry(outline, { depth: 0.08, bevelEnabled: false })
-          .rotateY(-Math.PI / 2)
-          .scale(1, 0.85, 1.2)
-          .translate(side * (half + 0.1), 0.95, mast - 3.4),
-        color: leeboard,
-      })),
-    ];
-  }
-
-  /** Draw the top of a slab of hull in towards the middle, so that its sides slope up to a ridge as a cover's do. */
-  function ridged(slab) {
-    const { position } = slab.attributes;
-    slab.computeBoundingBox();
-    const { min, max } = slab.boundingBox;
-    const middle = (min.y + max.y) / 2;
-    for (let i = 0; i < position.count; i++) {
-      if (position.getY(i) < middle) continue;
-      position.setX(i, position.getX(i) * 0.16);
-      position.setZ(i, position.getZ(i) * 0.86);
-    }
-    slab.computeVertexNormals();
-    return slab;
-  }
-
-  /** Build a motor boat laid up under a pale cover, ridged along its middle. */
-  function coveredParts({ length, color, roof }) {
-    const half = BEAMS.covered / 2;
-    const slab = hullSlicer(half, length, length * 0.42);
-    return [
-      { geometry: slab(-0.35, 0.8, 0.93), color },
-      { geometry: slab(0.45, 0.2, 1), color: WHITE },
-      { geometry: ridged(slab(0.64, 0.7, 0.97)), color: roof },
-      { geometry: boxAt(0.4, 0.7, 0.4, 0, 0.55, -length / 2 - 0.12), color: TAR },
-    ];
-  }
-
   /** Build an old timber lighter: an empty hull with a high bow, a rail round it and a stout post at the bow. */
   function lighterParts({ length, color, roof }) {
     const { sheer, band, deck } = bargeHull(BEAMS.lighter / 2, length);
@@ -558,251 +458,6 @@ WeirPool.houseboats = (() => {
       deck(below(0.7), roof),
       { geometry: boxAt(BEAMS.lighter - 0.5, 0.12, 0.4, 0, 0.95, length * 0.1), color: 0x8a7a66 },
       { geometry: boxAt(0.32, 2.1, 0.32, 0, 1.9, length / 2 - 0.5), color: 0x9a958a },
-    ];
-  }
-
-  /** Build a motor cruiser: a hull with white topsides, a long cabin of dark windows, and an open flying bridge under a frame. */
-  function flybridgeParts({ length, color, roof }) {
-    const half = BEAMS.flybridge / 2;
-    const slab = hullSlicer(half, length, length * 0.42);
-    const at = (share) => share * length;
-    const box = (width, height, [from, to], foot, tint) => ({
-      geometry: boxAt(
-        half * 2 * width,
-        height,
-        at(to - from),
-        0,
-        foot + height / 2,
-        at((from + to) / 2),
-      ),
-      color: tint,
-    });
-    /** Cut a piece to a side view, by [share of the length, height] corners, and give it a share of the beam or a place of its own. */
-    const side = (width, corners, tint, x = 0) => {
-      const outline = new THREE.Shape(
-        corners.map(([share, y]) => new THREE.Vector2(-at(share), y)),
-      );
-      const across = half * 2 * width;
-      return {
-        geometry: new THREE.ExtrudeGeometry(outline, { depth: across, bevelEnabled: false })
-          .translate(0, 0, -across / 2)
-          .rotateY(Math.PI / 2)
-          .translate(x, 0, 0),
-        color: tint,
-      };
-    };
-    const rail = (points) =>
-      points
-        .slice(1)
-        .map((point, i) => ({ geometry: rodBetween(points[i], point, 0.045, 5), color: WHITE }));
-    return [
-      { geometry: slab(-0.45, 1.05, 0.95), color },
-      { geometry: slab(0.6, 0.5, 1), color: WHITE },
-      { geometry: slab(1.08, 0.08, 1.012), color: STEEL },
-      { geometry: slab(1.15, 0.03, 0.95), color: 0xcfc8b4 },
-      side(
-        0.62,
-        [
-          [0.1, 1.15],
-          [0.35, 1.15],
-          [0.29, 1.62],
-          [0.1, 1.8],
-        ],
-        WHITE,
-      ),
-      side(
-        0.64,
-        [
-          [0.13, 1.38],
-          [0.26, 1.38],
-          [0.235, 1.6],
-          [0.13, 1.67],
-        ],
-        GLASS,
-      ),
-      side(
-        0.78,
-        [
-          [-0.32, 1.15],
-          [0.17, 1.15],
-          [0.08, 2.5],
-          [-0.32, 2.5],
-        ],
-        WHITE,
-      ),
-      side(
-        0.8,
-        [
-          [-0.29, 1.72],
-          [0.12, 1.72],
-          [0.088, 2.28],
-          [-0.29, 2.28],
-        ],
-        GLASS,
-      ),
-      ...[-0.19, -0.09, 0.01].map((share) =>
-        box(0.81, 0.6, [share - 0.008, share + 0.008], 1.7, WHITE),
-      ),
-      side(
-        0.9,
-        [
-          [-0.4, 2.46],
-          [0.115, 2.46],
-          [0.1, 2.58],
-          [-0.4, 2.58],
-        ],
-        WHITE,
-      ),
-      side(
-        0.76,
-        [
-          [-0.3, 2.58],
-          [0.07, 2.58],
-          [0.035, 3.2],
-          [-0.3, 3.1],
-        ],
-        WHITE,
-      ),
-      side(
-        0.7,
-        [
-          [0.03, 3.16],
-          [0.04, 3.16],
-          [0.005, 3.62],
-          [-0.003, 3.62],
-        ],
-        GLASS,
-      ),
-      box(0.2, 0.5, [-0.02, 0.012], 3.1, 0x8f969a),
-      box(0.6, 0.62, [-0.13, -0.07], 3.02, roof),
-      ...[-1, 1].map((flank) => ({
-        ...side(
-          0.05,
-          [
-            [-0.27, 2.58],
-            [-0.19, 2.58],
-            [-0.29, 4.2],
-            [-0.33, 4.2],
-          ],
-          WHITE,
-          flank * half * 0.76,
-        ),
-      })),
-      side(
-        0.78,
-        [
-          [-0.286, 4.08],
-          [-0.27, 4.08],
-          [-0.282, 4.24],
-          [-0.335, 4.24],
-        ],
-        WHITE,
-      ),
-      box(0.14, 0.18, [-0.325, -0.29], 4.24, 0xd5d8d8),
-      box(0.84, 1.05, [-0.47, -0.33], 1.2, roof),
-      ...[-1, 1].flatMap((flank) =>
-        rail([
-          [flank * half * 0.95, 1.15, at(0.1)],
-          [flank * half * 0.95, 1.85, at(0.14)],
-          [flank * half * 0.8, 1.9, at(0.32)],
-          [0, 1.95, at(0.46)],
-        ]),
-      ),
-      { geometry: rodBetween([0, 4.2, at(-0.3)], [0, 5.3, at(-0.32)], 0.03, 4), color: STEEL },
-    ];
-  }
-
-  /** Build an open plastic workboat with a rubbing strake, a console, a steel frame aft and an outboard. */
-  function launchParts({ length, color, roof }) {
-    const half = BEAMS.launch / 2;
-    const slab = hullSlicer(half, length, length * 0.3);
-    const aft = -length / 2 + 0.45;
-    const [frameHalf, frameTop] = [half * 0.62, 1.75];
-    return [
-      { geometry: slab(-0.2, 0.55, 0.92), color },
-      { geometry: slab(0.35, 0.16, 1), color },
-      { geometry: slab(0.5, 0.2, 0.95), color },
-      { geometry: slab(0.69, 0.03, 0.84), color: 0x6b4a40 },
-      { geometry: boxAt(0.7, 0.65, 0.5, 0, 1, -length * 0.08), color: TAR },
-      ...[-1, 1].map((side) => ({
-        geometry: rodBetween(
-          [side * frameHalf, 0.6, aft],
-          [side * frameHalf, frameTop, aft],
-          0.035,
-          5,
-        ),
-        color: roof,
-      })),
-      {
-        geometry: rodBetween([-frameHalf, frameTop, aft], [frameHalf, frameTop, aft], 0.035, 5),
-        color: roof,
-      },
-      { geometry: boxAt(0.36, 0.5, 0.5, 0, 0.95, -length / 2 - 0.15), color: 0x7a2630 },
-      { geometry: boxAt(0.16, 0.8, 0.2, 0, 0.3, -length / 2 - 0.12), color: TAR },
-    ];
-  }
-
-  /** Build a narrowboat with a long low cabin, whose roof carries a few boxes, and an open stern with a tiller. */
-  function narrowboatParts({ length, color, roof }) {
-    const half = BEAMS.narrowboat / 2;
-    const slab = hullSlicer(half, length, 2.2);
-    const [from, to] = [-length / 2 + 1.7, length / 2 - 2.6];
-    const [middle, long] = [(from + to) / 2, to - from];
-    const tiller = rodBetween([0, 1, from - 1.5], [0, 1.5, from - 0.4], 0.03, 5);
-    return [
-      { geometry: slab(-0.4, 1.1, 1), color: TAR },
-      { geometry: slab(0.68, 0.07, 1.01), color: roof },
-      { geometry: boxAt(half * 1.66, 0.95, long, 0, 1.2, middle), color },
-      { geometry: boxAt(half * 1.74, 0.08, long + 0.2, 0, 1.7, middle), color: roof },
-      { geometry: boxAt(0.7, 0.24, 1.1, 0, 1.86, middle + 1.4), color: VARNISH },
-      ...windowParts({ from, to, half: half * 0.83, middle: 1.32, height: 0.36, count: 5 }),
-      { geometry: tiller, color: STEEL },
-    ];
-  }
-
-  /** Build a high-sided steel workboat with a deep keel, a wheelhouse forward and rails round an open stern. */
-  function workboatParts({ length, color, roof }) {
-    const half = BEAMS.workboat / 2;
-    const slab = hullSlicer(half, length, length * 0.38);
-    const [stern, wheelhouse] = [-length / 2, length * 0.1];
-    const parts = [
-      { geometry: boxAt(0.3, 0.5, length * 0.7, 0, -0.85, -length * 0.08), color: TAR },
-      { geometry: slab(-0.75, 0.55, 0.88), color: TAR },
-      { geometry: slab(-0.3, 0.5, 0.96), color: TAR },
-      { geometry: slab(0.2, 1, 1), color },
-      { geometry: slab(1.18, 0.12, 1.015), color: STEEL },
-      { geometry: boxAt(half * 1.4, 1.25, length * 0.34, 0, 1.85, wheelhouse), color: roof },
-      { geometry: boxAt(half * 1.34, 0.7, length * 0.32, 0, 2.75, wheelhouse), color: GLASS },
-      { geometry: boxAt(half * 1.5, 0.12, length * 0.37, 0, 3.15, wheelhouse), color: WHITE },
-      { geometry: rodBetween([0, 3, wheelhouse], [0, 5.4, wheelhouse], 0.04, 5), color: STEEL },
-      { geometry: boxAt(1.6, 0.05, 0.05, 0, 4.7, wheelhouse), color: STEEL },
-    ];
-    for (const side of [-1, 1]) {
-      const x = side * half * 0.92;
-      const ends = [stern + 0.4, -length * 0.1];
-      for (const y of [1.75, 2.15])
-        parts.push({
-          geometry: rodBetween([x, y, ends[0]], [x, y, ends[1]], 0.025, 4),
-          color: STEEL,
-        });
-      for (const z of ends)
-        parts.push({ geometry: rodBetween([x, 1.2, z], [x, 2.15, z], 0.025, 4), color: STEEL });
-    }
-    return parts;
-  }
-
-  /** Build an open dinghy or canoe with thwarts. */
-  function dinghyParts({ length, color, roof }) {
-    const half = BEAMS.dinghy / 2;
-    const slab = hullSlicer(half, length, length * 0.45);
-    return [
-      { geometry: slab(-0.12, 0.3, 0.86), color },
-      { geometry: slab(0.18, 0.16, 1), color },
-      { geometry: slab(0.3, 0.06, 0.88), color: 0x4a4038 },
-      ...[-0.2, 0.12].map((share) => ({
-        geometry: boxAt(half * 1.7, 0.05, 0.24, 0, 0.38, length * share),
-        color: roof,
-      })),
     ];
   }
 
@@ -1239,17 +894,20 @@ WeirPool.houseboats = (() => {
     ];
   }
 
+  /** Give a builder from another file half the beam of the boat's kind. */
+  const sized = (build) => (boat) => build(boat, BEAMS[boat.kind] / 2);
+
   const BUILDERS = {
     cabin: cabinParts,
     tall: cabinParts,
-    barge: bargeParts,
-    narrowboat: narrowboatParts,
-    workboat: workboatParts,
-    dinghy: dinghyParts,
-    liveaboard: liveaboardParts,
-    launch: launchParts,
-    covered: coveredParts,
-    flybridge: flybridgeParts,
+    barge: sized(barges.working),
+    narrowboat: sized(narrowboats.build),
+    workboat: sized(workingBoats.workboat),
+    dinghy: sized(workingBoats.dinghy),
+    liveaboard: sized(barges.home),
+    launch: sized(workingBoats.launch),
+    covered: sized(workingBoats.covered),
+    flybridge: sized(cruiserModels.flybridgeCruiser),
     lighter: lighterParts,
     yardboat: yardboatParts,
     clinker: clinkerParts,
@@ -1264,27 +922,28 @@ WeirPool.houseboats = (() => {
   const partsOf = (boat) => BUILDERS[boat.kind](boat);
 
   /**
-   * Moor houseboats at the tide's level, all in one mesh.
+   * Moor houseboats at the tide's level, all in one mesh for each finish.
    * @param {object[]} boats Each with x and z, its angle, its length in metres, its kind (one that BEAMS has), the color of its walls or
    *   hull, and that of its roof, and whatever else the builder of its kind takes.
-   * @returns {THREE.Mesh} The boats.
+   * @returns {THREE.Group} The boats.
    */
   function moor(boats) {
     const parts = boats.flatMap((boat) =>
-      partsOf(boat).map(({ geometry, color }) => ({
+      partsOf(boat).map(({ geometry, ...look }) => ({
         geometry: geometry
           .rotateY(boat.angle)
           .translate(boat.x, WeirPool.world.LEVELS.tidal, boat.z),
-        color,
+        ...look,
       })),
     );
-    const mesh = new THREE.Mesh(
-      mergeParts(parts),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }),
-    );
-    mesh.name = "houseboats";
-    mesh.castShadow = mesh.receiveShadow = true;
-    return mesh;
+    const group = new THREE.Group();
+    group.name = "houseboats";
+    for (const { geometry, material } of boatShapes.mergeByFinish(parts)) {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.castShadow = mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+    return group;
   }
 
   return { BEAMS, partsOf, moor };
