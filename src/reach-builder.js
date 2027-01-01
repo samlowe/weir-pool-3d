@@ -10,6 +10,14 @@
  */
 WeirPool.createReachBuilder = (game) => {
   const { reaches, riverFlow, reachLoader, bakedFields, util } = WeirPool;
+  /** Seconds that the Worker has to start once the page's own start-up is over, before the main thread does without it. */
+  const WORKER_READY_SECONDS = 8;
+  /** Seconds that the Worker has to build one reach, before the main thread does without it. */
+  const WORKER_BUILD_SECONDS = 15;
+  /** Milliseconds before scenery scripts that failed to load are tried again, for a reach that boats can already enter. */
+  const SCENERY_RETRY_MS = 20000;
+  const STATES_WITH_FIELDS = new Set(["fields-ready", "building", "staging", "resident"]);
+  const STATES_WITHOUT_ASSETS = new Set(["unloaded", "loading", "failed"]);
   const [weirReach, ...lowerReaches] = reaches.all();
   const allReaches = reaches.all();
   const entries = new Map(
@@ -24,6 +32,10 @@ WeirPool.createReachBuilder = (game) => {
         steps: null,
         sceneryFactory: null,
         useMainThread: false,
+        /** Settles once the Worker has finished with the reach, whether or not it built it. */
+        workerPromise: null,
+        /** Whether scenery scripts are "loading" for the main thread to build a reach with fields, or have "failed" to. */
+        sceneryLoad: null,
       },
     ]),
   );
@@ -36,7 +48,112 @@ WeirPool.createReachBuilder = (game) => {
   let workerRequestId = 0;
   const workerBuilt = new Set();
   const workerFallbacks = new Set();
+  /** Builds sent to the Worker, oldest first, which is the order it takes them in. */
   const inFlightWorker = new Map();
+  let workerReadyPromise = Promise.resolve(false);
+  let settleWorkerReady = () => {};
+  let stopReadyTimer = null;
+  let stopBuildTimer = () => {};
+
+  /** Tell whether a reach's fields are in place, so that boats can be simulated in it. */
+  const hasFields = (entry) => STATES_WITH_FIELDS.has(entry.state);
+
+  /** Tell whether the Worker is expected to build a reach, though it may still be starting. */
+  const canUseWorkerFor = (entry) =>
+    Boolean(worker && !entry.useMainThread && WeirPool.REACH_MANIFEST?.[entry.id]);
+
+  /**
+   * Call a function after so many seconds in which the page could have heard from the Worker. However long a frame holds the page
+   * up, as when shaders are first compiled, it counts as one second, so that a message waiting behind it is heard first.
+   * @param {number} seconds How long to wait.
+   * @param {() => void} onExpiry What to call.
+   * @returns {() => void} Stops waiting.
+   */
+  function startTimer(seconds, onExpiry) {
+    let left = seconds;
+    const interval = setInterval(() => {
+      left--;
+      if (left > 0) return;
+      clearInterval(interval);
+      onExpiry();
+    }, 1000);
+    return () => clearInterval(interval);
+  }
+
+  /** Start timing the build that the Worker is busy with, if any. Those behind it wait their turn untimed. */
+  function restartBuildTimer() {
+    stopBuildTimer();
+    if (inFlightWorker.size)
+      stopBuildTimer = startTimer(WORKER_BUILD_SECONDS, () =>
+        abandonWorker("a build took too long"),
+      );
+  }
+
+  /** Let whoever awaits a reach's Worker build carry on, however it ended. */
+  function settleBuild({ entry, promise, resolve }) {
+    if (entry.workerPromise === promise) entry.workerPromise = null;
+    resolve();
+  }
+
+  /** Leave a reach that the Worker could not build to the main thread. */
+  function returnToMainThread(entry) {
+    workerFallbacks.add(entry.id);
+    entry.useMainThread = true;
+    entry.steps = null;
+    entry.state = "fields-ready";
+  }
+
+  /** Do without the Worker from now on, leaving everything it had still to build to the main thread. */
+  function abandonWorker(reason) {
+    if (!worker) return;
+    console.warn("Reach worker failed; using main-thread fallback:", reason);
+    worker.terminate();
+    worker = null;
+    workerReady = false;
+    stopReadyTimer?.();
+    const unfinished = [...inFlightWorker.values()];
+    inFlightWorker.clear();
+    restartBuildTimer();
+    for (const build of unfinished) {
+      const { entry, gen } = build;
+      if (entry.generation === gen && entry.state === "building") returnToMainThread(entry);
+      settleBuild(build);
+    }
+    settleWorkerReady(false);
+  }
+
+  /**
+   * Wait until the Worker can build, giving up on it if it does not start in time. Call it only once the page's own start-up is
+   * over, as until then the page cannot hear that the Worker is ready.
+   * @returns {Promise<boolean>} Whether the Worker can build.
+   */
+  function waitForWorkerReady() {
+    if (worker && !workerReady)
+      stopReadyTimer ??= startTimer(WORKER_READY_SECONDS, () => abandonWorker("it did not start"));
+    return workerReadyPromise;
+  }
+
+  /** Turn what the Worker built for a reach into scenery, and stage it. */
+  function receiveBuild({ entry, gen }, data) {
+    if (entry.generation !== gen || entry.state !== "building") return;
+    if (data.type === "error") {
+      console.warn(
+        `Worker build failed for ${entry.id}, falling back to main thread:`,
+        data.message,
+      );
+      returnToMainThread(entry);
+      return;
+    }
+    try {
+      const scenery = WeirPool.reachHydrate.hydrateReach(entry.id, data.payload, workerShared);
+      workerBuilt.add(entry.id);
+      entry.state = "staging";
+      game.addScenery(scenery, { immediate: false, id: entry.id });
+    } catch (error) {
+      console.warn(`Worker hydration failed for ${entry.id}, falling back to main thread:`, error);
+      returnToMainThread(entry);
+    }
+  }
 
   /** Start the procedural reach-building Web Worker when supported (falling back to main thread on file://). */
   function initWorker(shared) {
@@ -54,56 +171,22 @@ WeirPool.createReachBuilder = (game) => {
       worker = null;
       return;
     }
+    workerReadyPromise = new Promise((resolve) => (settleWorkerReady = resolve));
     worker.onmessage = ({ data }) => {
       if (data.type === "ready") {
         workerReady = true;
+        stopReadyTimer?.();
+        settleWorkerReady(true);
         return;
       }
-      const req = inFlightWorker.get(data.requestId);
-      if (!req) return;
+      const build = inFlightWorker.get(data.requestId);
+      if (!build) return;
       inFlightWorker.delete(data.requestId);
-      const { entry, gen } = req;
-      if (entry.generation !== gen || entry.state !== "building") return;
-      if (data.type === "error") {
-        console.warn(
-          `Worker build failed for ${entry.id}, falling back to main thread:`,
-          data.message,
-        );
-        workerFallbacks.add(entry.id);
-        entry.useMainThread = true;
-        entry.steps = null;
-        entry.state = "fields-ready";
-        return;
-      }
-      try {
-        const scenery = WeirPool.reachHydrate.hydrateReach(entry.id, data.payload, workerShared);
-        workerBuilt.add(entry.id);
-        entry.state = "staging";
-        game.addScenery(scenery, { immediate: false, id: entry.id });
-      } catch (error) {
-        console.warn(
-          `Worker hydration failed for ${entry.id}, falling back to main thread:`,
-          error,
-        );
-        workerFallbacks.add(entry.id);
-        entry.useMainThread = true;
-        entry.steps = null;
-        entry.state = "fields-ready";
-      }
+      restartBuildTimer();
+      receiveBuild(build, data);
+      settleBuild(build);
     };
-    worker.onerror = (event) => {
-      console.warn("Reach worker failed; using main-thread fallback:", event.message);
-      workerReady = false;
-      worker?.terminate();
-      worker = null;
-      for (const { entry, gen } of inFlightWorker.values()) {
-        if (entry.generation === gen && entry.state === "building") {
-          entry.steps = null;
-          entry.state = "fields-ready";
-        }
-      }
-      inFlightWorker.clear();
-    };
+    worker.onerror = (event) => abandonWorker(event.message);
     const { world } = WeirPool;
     worker.postMessage({
       type: "init",
@@ -117,8 +200,10 @@ WeirPool.createReachBuilder = (game) => {
         downstreamWater: world.downstreamWater,
         upperWater: world.upperWater,
         locks: world.locks,
+        untiledWater: world.untiledWater,
       },
       speciesBuffers: WeirPool.reachHydrate.serializeSpecies(shared.species),
+      bankPictures: WeirPool.banks.copyPictures(shared.bankMaterials),
     });
   }
 
@@ -205,7 +290,11 @@ WeirPool.createReachBuilder = (game) => {
       }
     }
     entry.state = "building";
-    inFlightWorker.set(requestId, { entry, gen });
+    entry.steps = null;
+    let resolve;
+    entry.workerPromise = new Promise((settle) => (resolve = settle));
+    inFlightWorker.set(requestId, { entry, gen, promise: entry.workerPromise, resolve });
+    if (inFlightWorker.size === 1) restartBuildTimer();
     worker.postMessage({ type: "build", id: entry.id, requestId, clearancePart, asLastPart });
   }
 
@@ -213,12 +302,23 @@ WeirPool.createReachBuilder = (game) => {
   const distanceTo = ({ minX, maxX, minZ, maxZ }, { x, z }) =>
     Math.hypot(x - util.clamp(x, minX, maxX), z - util.clamp(z, minZ, maxZ));
 
+  /**
+   * Stop waiting for the Worker to build a reach, whose scenery will be ignored when it comes. The build stays in the queue, as the
+   * Worker is still busy with it.
+   */
+  function disownWorkerBuild(entry) {
+    for (const build of inFlightWorker.values())
+      if (build.promise === entry.workerPromise) settleBuild(build);
+  }
+
   /** Evict a single lower reach across every state (loading, ready-to-build, fields-ready, building, staging, resident). */
   function evict(id) {
     const entry = entries.get(id);
     if (!entry || entry.state === "unloaded") return;
     entry.generation++;
     entry.steps = null;
+    entry.sceneryLoad = null;
+    disownWorkerBuild(entry);
     WeirPool.world.setReachSimulated(id, false);
     game.removeReach(id);
     entry.state = "unloaded";
@@ -281,16 +381,26 @@ WeirPool.createReachBuilder = (game) => {
     }
   }
 
+  /** List everything that loadAssetsFor is about to load for a reach, for the browser to fetch at once. */
+  const listAssets = (entry, { includeScenery }) => [
+    ...reachLoader.listReachScripts(entry.id, { includeScenery }),
+    ...[WeirPool.REACH_MANIFEST?.[entry.id]?.bakedField].filter(Boolean),
+  ];
+
   /**
-   * Load required scenery scripts and optional baked field data (including any predecessor bake needed for runtime
+   * Load required scripts and optional baked field data (including any predecessor bake needed for runtime
    * fallback) for a single lower reach during Prepare, without mutating scene or pool residency.
    * @param {object} entry Reach entry.
-   * @param {{includeScenery?: boolean}} [options]
+   * @param {{includeScenery?: boolean}} [options] Whether to load the scripts that build its scenery, which the main thread has
+   *   no need of if the Worker is to build it.
    */
-  async function loadAssetsFor(entry, { includeScenery = true } = {}) {
+  async function loadAssetsFor(entry, { includeScenery = !canUseWorkerFor(entry) } = {}) {
     if (!reachLoader) return;
-    await reachLoader.loadReachCode(entry.id, { includeScenery, includeMainActors: true });
-    await reachLoader.loadReachBake(entry.id);
+    reachLoader.preloadScripts(listAssets(entry, { includeScenery }));
+    await Promise.all([
+      reachLoader.loadReachCode(entry.id, { includeScenery, includeMainActors: true }),
+      reachLoader.loadReachBake(entry.id),
+    ]);
     const reachIdx = entry.index + 1;
     const prevId = allReaches[reachIdx - 1]?.id ?? null;
     if (bakedFields && !bakedFields.isCurrentValid(entry.id, reachIdx, prevId)) {
@@ -302,6 +412,34 @@ WeirPool.createReachBuilder = (game) => {
         if (bakedFields.isCurrentValid(predId, i, predPrev)) break;
       }
     }
+  }
+
+  /** Load the scripts with which the main thread builds the scenery of reaches, for want of the Worker. */
+  async function loadSceneryScripts(wanted) {
+    if (!reachLoader) return;
+    await Promise.all(
+      wanted.map(({ id }) =>
+        reachLoader.loadReachCode(id, { includeScenery: true, includeMainActors: false }),
+      ),
+    );
+  }
+
+  /** Kick off loading scenery scripts for a reach that turned out to need the main thread while cruising. */
+  function startSceneryLoad(entry) {
+    const gen = entry.generation;
+    /** Note how the load ended, unless the reach has been evicted since. */
+    const finishLoad = (outcome) => {
+      if (entry.generation !== gen) return;
+      entry.sceneryLoad = outcome;
+      if (outcome === "failed") setTimeout(() => finishLoad(null), SCENERY_RETRY_MS);
+    };
+    entry.sceneryLoad = "loading";
+    loadSceneryScripts([entry])
+      .then(() => finishLoad(WeirPool.reachDesigns[entry.id] ? null : "failed"))
+      .catch((error) => {
+        console.warn(`Could not load scenery for ${entry.id}:`, error.message);
+        finishLoad("failed");
+      });
   }
 
   /** Kick off non-blocking async asset loading for an unloaded reach during cruising. */
@@ -321,13 +459,7 @@ WeirPool.createReachBuilder = (game) => {
 
   /** Advance a lower reach's simulation state (clearance, current, GPU fieldTiles, tidal surface, traffic). */
   function* prepareFields(entry, gen) {
-    if (
-      entry.state === "fields-ready" ||
-      entry.state === "building" ||
-      entry.state === "staging" ||
-      entry.state === "resident"
-    )
-      return;
+    if (hasFields(entry)) return;
     WeirPool.world.ensureReach(entry.id);
     if (entry.generation !== gen) return;
     yield* riverFlow.ensureReach(entry.id);
@@ -347,22 +479,27 @@ WeirPool.createReachBuilder = (game) => {
     const gen = entry.generation;
     yield* prepareFields(entry, gen);
     if (entry.generation !== gen) return;
-    if (entry.sceneryFactory && WeirPool.reachDesigns[entry.id]) {
-      if (!isImmediate && !entry.useMainThread && worker && workerReady && workerShared) {
-        dispatchWorkerBuild(entry);
-        return;
-      }
-      entry.state = "building";
-      const scenery = yield* entry.sceneryFactory();
-      if (entry.generation !== gen) {
-        util.disposeObject(scenery);
-        return;
-      }
-      entry.state = isImmediate ? "resident" : "staging";
-      game.addScenery(scenery, { immediate: isImmediate, id: entry.id });
-    } else {
+    if (!entry.sceneryFactory) {
       entry.state = "resident";
+      return;
     }
+    if (!isImmediate && canUseWorkerFor(entry)) {
+      if (workerReady && workerShared) dispatchWorkerBuild(entry);
+      return;
+    }
+    if (!WeirPool.reachDesigns[entry.id]) {
+      if (isImmediate) throw new Error(`The scenery scripts of ${entry.id} are not loaded`);
+      startSceneryLoad(entry);
+      return;
+    }
+    entry.state = "building";
+    const scenery = yield* entry.sceneryFactory();
+    if (entry.generation !== gen) {
+      util.disposeObject(scenery);
+      return;
+    }
+    entry.state = isImmediate ? "resident" : "staging";
+    game.addScenery(scenery, { immediate: isImmediate, id: entry.id });
   }
 
   /** List lower reaches within metres of place that have not yet reached resident state. */
@@ -370,6 +507,36 @@ WeirPool.createReachBuilder = (game) => {
     [...entries.values()].filter(
       (entry) => entry.state !== "resident" && distanceTo(entry.bounds, place) < metres,
     );
+
+  /** Synchronously bring a reach's fields into place, carrying on from where work() had got to. */
+  function finishFields(entry) {
+    entry.steps ??= prepare(entry);
+    while (!hasFields(entry) && !entry.steps.next().done);
+    if (entry.state === "fields-ready") entry.steps = null;
+  }
+
+  /**
+   * Evict far reaches, then synchronously bring the fields of every reach within metres of place into place.
+   * @param {{x: number, z: number}} place Target position.
+   * @param {number} metres Radius in metres.
+   * @param {{simulateRadius: number, evictRadius: number}} radii Radii of the protected window and of eviction, in metres.
+   */
+  function finishFieldsNear(place, metres, { simulateRadius, evictRadius }) {
+    evictFar(place, evictRadius);
+    activePlace = place;
+    activeSimulateRadius = simulateRadius;
+    ensureWeirClaimed(place, simulateRadius);
+    for (const entry of entries.values())
+      if (distanceTo(entry.bounds, place) < metres && !hasFields(entry)) finishFields(entry);
+  }
+
+  /** Have the Worker build what it can of a list of reaches with fields, and wait until it has finished with them. */
+  async function buildInWorker(wanted) {
+    if (!(await waitForWorkerReady())) return;
+    for (const entry of wanted)
+      if (entry.state === "fields-ready" && canUseWorkerFor(entry)) dispatchWorkerBuild(entry);
+    await Promise.all(wanted.map(({ workerPromise }) => workerPromise));
+  }
 
   /** Synchronously finish a list of lower-reach entries (assumes assets were prepared). */
   function finish(wanted, place, simulateRadius) {
@@ -380,10 +547,14 @@ WeirPool.createReachBuilder = (game) => {
       ensureWeirClaimed(place, simulateRadius);
       for (const entry of wanted) {
         if (entry.state === "resident" || entry.state === "staging") continue;
-        if (entry.state === "building" && entry.steps === null) entry.generation++;
-        entry.steps ??= prepare(entry);
-        util.finishSteps(entry.steps);
+        if (entry.state === "building" && entry.steps === null) {
+          entry.generation++;
+          disownWorkerBuild(entry);
+          entry.state = "fields-ready";
+        }
+        const steps = entry.steps ?? prepare(entry);
         entry.steps = null;
+        util.finishSteps(steps);
       }
     } finally {
       isImmediate = false;
@@ -393,6 +564,9 @@ WeirPool.createReachBuilder = (game) => {
   return {
     /** Initialize the optional Web Worker reach builder with weir-seeded shared assets. */
     initWorker,
+
+    /** Wait until the Worker can build, or has failed to start. Call it once the page's own start-up is over. */
+    waitForWorkerReady,
 
     /** Register a factory (or generator) that builds a lower reach's scenery. */
     postpone(id, factoryOrSteps) {
@@ -419,31 +593,35 @@ WeirPool.createReachBuilder = (game) => {
      * or mutating existing scene/pool residency.
      * @param {{x: number, z: number}} place Target position.
      * @param {number} metres Radius in metres.
+     * @param {{includeScenery?: boolean}} [options] Whether to load the scripts that build scenery. Without it, only those of
+     *   reaches that the Worker cannot build are loaded.
      */
-    async prepareAssetsNear(place, metres) {
+    async prepareAssetsNear(place, metres, { includeScenery } = {}) {
       const wanted = [...entries.values()].filter(
-        (entry) => entry.state !== "resident" && distanceTo(entry.bounds, place) < metres,
+        (entry) =>
+          STATES_WITHOUT_ASSETS.has(entry.state) && distanceTo(entry.bounds, place) < metres,
       );
-      for (const entry of wanted) {
-        if (entry.state === "unloaded" || entry.state === "failed" || entry.state === "loading") {
+      await Promise.all(
+        wanted.map(async (entry) => {
           const gen = entry.generation;
           entry.state = "loading";
           try {
-            await loadAssetsFor(entry);
+            await loadAssetsFor(entry, { includeScenery });
           } catch (error) {
             if (entry.generation === gen) entry.state = "failed";
             throw error;
           }
           if (entry.generation === gen && entry.state === "loading") entry.state = "ready-to-build";
-        }
-      }
+        }),
+      );
     },
 
     /** Reset any failed reaches within preloadRadius so they retry after connectivity returns. */
     retryFailed(place, preloadRadius) {
       for (const entry of entries.values()) {
-        if (entry.state === "failed" && distanceTo(entry.bounds, place) < preloadRadius)
-          entry.state = "unloaded";
+        if (distanceTo(entry.bounds, place) >= preloadRadius) continue;
+        if (entry.state === "failed") entry.state = "unloaded";
+        if (entry.sceneryLoad === "failed") entry.sceneryLoad = null;
       }
     },
 
@@ -454,34 +632,47 @@ WeirPool.createReachBuilder = (game) => {
       if (listPendingNear(place, metres).length) return false;
       for (const entry of entries.values()) {
         if (distanceTo(entry.bounds, place) >= simulateRadius) continue;
-        if (
-          entry.state !== "fields-ready" &&
-          entry.state !== "building" &&
-          entry.state !== "staging" &&
-          entry.state !== "resident"
-        )
-          return false;
+        if (!hasFields(entry)) return false;
       }
       return true;
     },
 
-    /** Synchronously finish reaches within metres to resident and reaches within simulateRadius to fields-ready. */
+    /**
+     * Synchronously finish reaches within metres to resident and reaches within simulateRadius to fields-ready. Everything is
+     * built on the main thread, so scenery scripts must be loaded for any reach within metres that is not built yet.
+     */
     finishNear(place, metres, { simulateRadius = metres + 200, evictRadius = Infinity } = {}) {
-      evictFar(place, evictRadius);
+      finishFieldsNear(place, Math.max(metres, simulateRadius), { simulateRadius, evictRadius });
       finish(listPendingNear(place, metres), place, simulateRadius);
-      activePlace = place;
-      activeSimulateRadius = simulateRadius;
-      for (const entry of entries.values()) {
-        if (distanceTo(entry.bounds, place) >= simulateRadius) continue;
-        if (
-          entry.state === "fields-ready" ||
-          entry.state === "building" ||
-          entry.state === "staging" ||
-          entry.state === "resident"
-        )
-          continue;
-        util.finishSteps(prepareFields(entry, entry.generation));
-      }
+    },
+
+    /**
+     * Finish reaches as finishNear does, but have the Worker build their scenery. Only what it cannot build is left to the main
+     * thread. Reaches may end up staged, for the caller to flush. Their assets must have been prepared.
+     * @param {{x: number, z: number}} place Target position.
+     * @param {number} metres Radius within which scenery must be built.
+     * @param {object} [options]
+     * @param {number} [options.simulateRadius] Radius within which fields must be ready.
+     * @param {number} [options.evictRadius] Radius beyond which reaches are evicted first.
+     * @param {() => boolean} [options.isCancelled] Asked after each wait, to stop if the result is no longer wanted.
+     */
+    async finishNearAsync(
+      place,
+      metres,
+      { simulateRadius = metres + 200, evictRadius = Infinity, isCancelled = () => false } = {},
+    ) {
+      finishFieldsNear(place, Math.max(metres, simulateRadius), { simulateRadius, evictRadius });
+      /** List reaches that are yet to be built, as staged ones only wait for the caller. */
+      const listUnbuilt = () =>
+        listPendingNear(place, metres).filter(({ state }) => state !== "staging");
+      const wanted = listUnbuilt();
+      if (!wanted.length || isCancelled()) return;
+      await buildInWorker(wanted);
+      if (isCancelled()) return;
+      const unbuilt = listUnbuilt();
+      if (!unbuilt.length) return;
+      await loadSceneryScripts(unbuilt);
+      if (!isCancelled()) finish(unbuilt, place, simulateRadius);
     },
 
     /** Synchronously build all lower reaches (used only for ?allReaches benchmarks). */
@@ -525,9 +716,14 @@ WeirPool.createReachBuilder = (game) => {
       }
       const end = performance.now() + milliseconds;
       let didWork = false;
+      /** Tell whether a reach with fields can only wait, for the Worker to start or for scripts to load. */
+      const isWaiting = (entry) =>
+        entry.state === "fields-ready" &&
+        (entry.sceneryLoad !== null || (canUseWorkerFor(entry) && !workerReady));
       while (performance.now() < end) {
         const candidates = [...entries.values()].filter(
           (entry) =>
+            !isWaiting(entry) &&
             (entry.state === "ready-to-build" ||
               entry.state === "fields-ready" ||
               (entry.state === "building" && entry.steps !== null)) &&

@@ -88,8 +88,17 @@
   const PRELOAD_MARGIN = 550;
   /** Metres past the haze beyond which reaches are evicted (450 m hysteresis past PRELOAD_MARGIN). */
   const EVICT_MARGIN = 1000;
+  /**
+   * Metres within which reaches must be built before the boat is shown at the usual start or the launch. Radnor Gardens, about
+   * 926 m off, is out of sight there behind the locks and the wooded bend, and is built in the background.
+   */
+  const BOOT_REVEAL_RADIUS = 820;
+  /** Metres within which reaches must be ready to simulate before the boat is shown at the usual start or the launch. */
+  const BOOT_SIMULATE_RADIUS = 860;
   /** Metres around the boat within which shadow casters behind the camera stay visible so their shadows do not pop. */
   const SHADOW_KEEP_RADIUS = 140;
+  /** Metres that the tractor and trailer may move from where they are parked, in launching the lifeboat. */
+  const SLIPWAY_TRAVEL = 30;
   /** Share of the haze distance beyond which scenery is omitted from rippled water reflections. */
   const REFLECTION_HAZE_SHARE = 1.0;
   /** Effective-distance thresholds (metres at 50 deg FOV) for foliage LOD with hysteresis (both main view and reflections avoid visible mid-range swaps). */
@@ -268,6 +277,21 @@
   unreflected.push(weirPoolPeople.group);
   addToScene([weirPoolPeople.group], { isReflected: false });
   const hazyScenery = findHazyScenery([...fixedScenery, weirPoolPeople.group]);
+  /**
+   * What is shown or hidden as a whole because its parts move or are shown by scripts of their own. Each extent is padded
+   * to cover that movement. The water already leaves out those that are not reflected.
+   */
+  const cullableGroups = [
+    { object: footbridgePeople.group, pad: 4, isReflected: false },
+    { object: lockPeople.group, pad: 4, isReflected: false },
+    { object: pontoonWatcher.mesh, pad: 2, isReflected: false },
+    {
+      object: slipway.group,
+      pad: SLIPWAY_TRAVEL,
+      isReflected: true,
+      isAlwaysVisible: () => launch.isRunning(),
+    },
+  ].map((group) => ({ ...group, extent: measureGroupExtent(group.object, group.pad) }));
   scene.traverse((object) => object.geometry && WeirPool.util.releaseGeometry(object));
 
   const held = new Set();
@@ -489,10 +513,35 @@
     return didWork;
   }
 
+  /** Find a sphere round a piece of scenery in the world, by the sphere given to it if it has one, or null if it is empty. */
+  function measurePiece(piece) {
+    if (piece.boundingSphere && !piece.boundingSphere.isEmpty())
+      return piece.boundingSphere.clone().applyMatrix4(piece.matrixWorld);
+    const box = new THREE.Box3().setFromObject(piece);
+    return box.isEmpty() ? null : box.getBoundingSphere(new THREE.Sphere());
+  }
+
+  /**
+   * Find a sphere round everything drawn in a group, which must already be in its place in the world.
+   * @param {THREE.Object3D} object The group or single mesh.
+   * @param {number} [pad] Metres to add to the sphere's radius, for parts that move.
+   * @returns {THREE.Sphere} The sphere.
+   */
+  function measureGroupExtent(object, pad = 0) {
+    const extent = new THREE.Sphere().makeEmpty();
+    object.traverse((piece) => {
+      const pieceExtent = piece.isMesh && measurePiece(piece);
+      if (pieceExtent) extent.union(pieceExtent);
+    });
+    extent.radius += pad;
+    return extent;
+  }
+
   /**
    * Find everything in the scenery that fades into the haze, grouped by top-level container with a coarse union sphere.
    * @param {THREE.Object3D[]} scenery Scenery that never moves, and whose pieces nothing else shows or hides.
-   * @returns {Array<{extent: THREE.Sphere, pieces: Array<{piece: THREE.Object3D, extent: THREE.Sphere, castsShadow: boolean, plantLod: object|null}>, wasHidden: boolean}>}
+   * @returns {Array<{extent: THREE.Sphere, pieces: Array<{piece: THREE.Object3D, extent: THREE.Sphere, castsShadow: boolean, plantLod: object|null,
+   *   isGrassTufts: boolean}>, wasHidden: boolean}>}
    *   The groups, each with a union sphere around its fogged pieces.
    */
   function findHazyScenery(scenery) {
@@ -503,20 +552,15 @@
       const groupExtent = new THREE.Sphere().makeEmpty();
       group.traverse((piece) => {
         if (!piece.material || ![piece.material].flat().every((material) => material.fog)) return;
-        let extent;
-        if (piece.boundingSphere && !piece.boundingSphere.isEmpty()) {
-          extent = piece.boundingSphere.clone().applyMatrix4(piece.matrixWorld);
-        } else {
-          const box = new THREE.Box3().setFromObject(piece);
-          if (box.isEmpty()) return;
-          extent = box.getBoundingSphere(new THREE.Sphere());
-        }
+        const extent = measurePiece(piece);
+        if (!extent) return;
         groupExtent.union(extent);
         pieces.push({
           piece,
           extent,
           castsShadow: Boolean(piece.castShadow),
           plantLod: piece.userData.plantLod ?? null,
+          isGrassTufts: Boolean(piece.userData.grassTufts),
         });
       });
       if (pieces.length) groups.push({ extent: groupExtent, pieces, wasHidden: false });
@@ -571,6 +615,15 @@
     const limit = maxDistance + viewCamera.position.dot(cameraAhead);
     const fovScale = Math.tan(THREE.MathUtils.degToRad(viewCamera.fov * 0.5)) / TAN_HALF_BASE_FOV;
     const { lodScale } = QUALITY_TIERS[tierIndex];
+    const hasTufts = !isReflection && WeirPool.effects.isActive("grassTufts");
+    for (const { object, extent, isReflected, isAlwaysVisible } of cullableGroups) {
+      if (isReflection && !isReflected) continue;
+      const inFog = extent.center.dot(cameraAhead) - extent.radius < limit;
+      object.visible =
+        Boolean(isAlwaysVisible?.()) ||
+        (inFog && viewFrustum.intersectsSphere(extent)) ||
+        (shadowFocus !== null && isWithinShadowRange(extent, shadowFocus));
+    }
     for (const group of hazyScenery) {
       const groupInFog = group.extent.center.dot(cameraAhead) - group.extent.radius < limit;
       const groupInView = groupInFog && viewFrustum.intersectsSphere(group.extent);
@@ -583,7 +636,11 @@
         continue;
       }
       group.wasHidden = false;
-      for (const { piece, extent, castsShadow, plantLod } of group.pieces) {
+      for (const { piece, extent, castsShadow, plantLod, isGrassTufts } of group.pieces) {
+        if (isGrassTufts && !(hasTufts && WeirPool.grass.isTuftCellInRange(viewCamera, extent))) {
+          piece.visible = false;
+          continue;
+        }
         const inFog = extent.center.dot(cameraAhead) - extent.radius < limit;
         const inView = inFog && viewFrustum.intersectsSphere(extent);
         const inShadow =
@@ -685,6 +742,30 @@
     return true;
   }
 
+  /** Tell whether the browser has dropped the scene's graphics, so that nothing more can be drawn on this page. */
+  const isContextLost = () => renderer.getContext().isContextLost();
+
+  /** Say on the loading screen why a place could not be reached, offering to try again or to stay. */
+  function explainFailedTravel(place, error) {
+    const isStaleDeploy = Boolean(error?.isNotFound);
+    showInterruption(
+      isStaleDeploy
+        ? `A newer version of the site is available. Reload to go to ${place.name}.`
+        : `Couldn't load ${place.name}. Check your connection and try again.`,
+      {
+        isWaiting: false,
+        canRetry: true,
+        retryLabel: isStaleDeploy ? "Reload" : "Try again",
+        onRetry: isStaleDeploy ? () => reloadAtPlace(place) : () => travelTo(place),
+        onCancel: () => {
+          travelId++;
+          isTravelPaused = false;
+          loading.remove();
+        },
+      },
+    );
+  }
+
   /** Go to a place chosen from the menu using Prepare -> Commit -> Rollback with a non-supersedable Commit lock. */
   async function travelTo(place) {
     if (isCommitting) return;
@@ -692,8 +773,8 @@
       travelId++;
       isTravelPaused = false;
       loading.remove();
-      reachBuilder.finishNear(dynamics.start, buildingReach(), {
-        simulateRadius: simulateReach(),
+      reachBuilder.finishNear(dynamics.start, BOOT_REVEAL_RADIUS, {
+        simulateRadius: BOOT_SIMULATE_RADIUS,
         evictRadius: evictReach(),
       });
       flushPendingUploads();
@@ -723,27 +804,11 @@
       await reachBuilder.prepareAssetsNear(place, simulateReach());
     } catch (error) {
       console.warn(`Could not prepare ${place.name}:`, error.message);
-      if (myId !== travelId || renderer.getContext().isContextLost()) return;
-      const isStaleDeploy = Boolean(error?.isNotFound);
-      showInterruption(
-        isStaleDeploy
-          ? `A newer version of the site is available. Reload to go to ${place.name}.`
-          : `Couldn't load ${place.name}. Check your connection and try again.`,
-        {
-          isWaiting: false,
-          canRetry: true,
-          retryLabel: isStaleDeploy ? "Reload" : "Try again",
-          onRetry: isStaleDeploy ? () => reloadAtPlace(place) : () => travelTo(place),
-          onCancel: () => {
-            travelId++;
-            isTravelPaused = false;
-            loading.remove();
-          },
-        },
-      );
+      if (myId !== travelId || isContextLost()) return;
+      explainFailedTravel(place, error);
       return;
     }
-    if (myId !== travelId || renderer.getContext().isContextLost()) return;
+    if (myId !== travelId || isContextLost()) return;
     const placeMenu = element("place");
     isCommitting = true;
     placeMenu.disabled = true;
@@ -751,17 +816,20 @@
     /** Restore the origin window on Commit failure or failed placement. */
     const restoreOrigin = async () => {
       await reachBuilder.prepareAssetsNear(originPose, simulateReach());
-      reachBuilder.finishNear(originPose, buildingReach(), {
+      await reachBuilder.finishNearAsync(originPose, buildingReach(), {
         simulateRadius: simulateReach(),
         evictRadius: evictReach(),
+        isCancelled: isContextLost,
       });
       flushPendingUploads();
     };
     try {
-      reachBuilder.finishNear(place, buildingReach(), {
+      await reachBuilder.finishNearAsync(place, buildingReach(), {
         simulateRadius: simulateReach(),
         evictRadius: evictReach(),
+        isCancelled: isContextLost,
       });
+      if (isContextLost()) return;
       flushPendingUploads();
       if (goTo(place)) {
         canResume = true;
@@ -777,10 +845,10 @@
       }
     } catch (error) {
       console.error(`Failed to travel to ${place.name}:`, error);
-      if (!renderer.getContext().isContextLost()) {
+      if (!isContextLost()) {
         try {
           await restoreOrigin();
-          canResume = true;
+          if (!isContextLost()) explainFailedTravel(place, error);
         } catch (rollbackError) {
           console.error("Failed to restore origin after travel error:", rollbackError);
           showInterruption("Couldn't move to that part of the river. Try reloading the page.", {
@@ -793,7 +861,7 @@
       isCommitting = false;
       placeMenu.disabled = false;
     }
-    if (canResume && !renderer.getContext().isContextLost()) {
+    if (canResume && !isContextLost()) {
       isTravelPaused = false;
       loading.remove();
     }
@@ -1086,13 +1154,17 @@
     }
   }
 
-  /** Advance and draw one frame, changing the resolution first if need be, never after drawing. */
+  /**
+   * Advance and draw one frame, changing the resolution first if need be, never after drawing. Nothing is drawn while travelling, as
+   * the loading screen hides it and reaches may be half gone.
+   */
   function frame(now) {
     const workStart = frameStats ? performance.now() : 0;
     const elapsed = Math.max(0, now - lastFrame);
     lastFrame = now;
+    if (isTravelPaused) return;
     if (!options.has("fixed") && !didBuildLastFrame) adaptQuality(elapsed, elapsed / 1000);
-    const dt = isPaused || isTravelPaused ? 0 : Math.min(elapsed / 1000, MAX_FRAME);
+    const dt = isPaused ? 0 : Math.min(elapsed / 1000, MAX_FRAME);
     simulate(dt);
     water.advanceWake(boat, dt, traffic.craft);
     lifeboat.root.position.set(boat.x, boat.y, boat.z);
@@ -1144,7 +1216,7 @@
     refreshView();
     refreshStatus(dt);
     refreshSpeed();
-    didBuildLastFrame = !isTravelPaused && buildReachesAhead(elapsed);
+    didBuildLastFrame = buildReachesAhead(elapsed);
     frameStats?.update(now, workStart);
   }
 
@@ -1244,6 +1316,16 @@
     renderer.setAnimationLoop(frame);
   }
 
+  /**
+   * Tell whether the page opens at the usual start or the launch and begins at once, so that what lies round the bend can wait.
+   * @param {object} [addressedPlace] The place asked for in the page address.
+   * @param {number} skip Seconds of the trip to skip, which may take the boat anywhere.
+   */
+  const isUsualStart = (addressedPlace, skip) =>
+    (!addressedPlace || addressedPlace.id === "start" || addressedPlace.isLaunch) &&
+    !options.has("fixed") &&
+    skip <= 0;
+
   /** Load initial reaches near the starting or deep-linked place, then reveal the first frame. */
   async function start() {
     bindControls();
@@ -1254,16 +1336,22 @@
     const addressedPlace = places.fromAddress(options);
     const target = addressedPlace && !addressedPlace.isLaunch ? addressedPlace : boat;
     const skip = places.readNumber(options, "skip") ?? 0;
+    reachBuilder.waitForWorkerReady();
     if (options.has("allReaches")) {
-      await reachBuilder.prepareAssetsNear(target, Infinity);
+      await reachBuilder.prepareAssetsNear(target, Infinity, { includeScenery: true });
       reachBuilder.finishAll();
     } else {
-      await reachBuilder.prepareAssetsNear(target, simulateReach());
-      reachBuilder.finishNear(target, buildingReach(), {
-        simulateRadius: simulateReach(),
+      const [revealRadius, simulateRadius] = isUsualStart(addressedPlace, skip)
+        ? [BOOT_REVEAL_RADIUS, BOOT_SIMULATE_RADIUS]
+        : [buildingReach(), simulateReach()];
+      await reachBuilder.prepareAssetsNear(target, simulateRadius);
+      await reachBuilder.finishNearAsync(target, revealRadius, {
+        simulateRadius,
         evictRadius: evictReach(),
+        isCancelled: isContextLost,
       });
     }
+    if (isContextLost()) return;
     flushPendingUploads();
     const isPlaced = addressedPlace !== undefined && goTo(addressedPlace);
     if (isPlaced && options.get("autopilot") === "on") setAutopilot(true);

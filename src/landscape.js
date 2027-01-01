@@ -586,7 +586,7 @@ WeirPool.createLandscape = ({ isBatched = true, postpone } = {}) => {
   stubGroup.name = "past-last-reach";
   stubGroup.userData.bounds = WeirPool.tiles.around(stub.water);
   const groundLayers = describeWeirGround();
-  const bankMaterials = riverBanks.createMaterials(random);
+  const bankMaterials = riverBanks.createMaterials(riverBanks.paintTextures(random));
   group.add(
     ...riverBanks.createMeshes(
       banks.map((bank) => ({ ...bank, steps: bank.steps.filter((step) => !isStoneStep(step)) })),

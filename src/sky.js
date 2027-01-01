@@ -22,6 +22,8 @@ WeirPool.createSky = (renderer, scene, firstCondition) => {
     plain: { width: 512, height: 256, interval: 0.25 },
     sharp: { width: 2048, height: 512, interval: 8 },
   };
+  /** Number of frames that each bake of the drifting sharp clouds is spread over, in strips across the texture. */
+  const CLOUD_SLICES = 4;
   const CLOUD_DETAIL_PIXELS = 256;
   /** Height added to a direction when laying clouds out on a plane, which keeps those at the horizon from shrinking away. */
   const CLOUD_CURVE = 0.16;
@@ -40,6 +42,10 @@ WeirPool.createSky = (renderer, scene, firstCondition) => {
     sunGlint: { value: new THREE.Color() },
     waterLight: { value: new THREE.Color() },
     sunShare: { value: 0 },
+    /** Colour of the clear sky straight up. */
+    zenithSky: { value: new THREE.Color() },
+    /** Brightness of the clear sky just above the sun. */
+    sunOpenSkyLuma: { value: 1 },
   };
   const cloudUniforms = {
     cloudEdges: { value: new THREE.Vector2() },
@@ -121,20 +127,27 @@ WeirPool.createSky = (renderer, scene, firstCondition) => {
     return target.texture;
   }
 
-  /**
-   * Create the cloud texture and the fullscreen pass that bakes procedural clouds into it. The plain bake holds light (R) and
-   * cover (G). The sharp one holds how thick the noise is (G) in place of cover, for the dome to cut a crisp edge from.
-   */
-  function createCloudBaker() {
-    const target = new THREE.WebGLRenderTarget(CLOUD_BAKES.plain.width, CLOUD_BAKES.plain.height, {
+  /** Create a texture to bake clouds into, with only the two channels that they use wherever those can be drawn to. */
+  function createCloudTarget({ width, height }) {
+    const canDrawTwoChannels = renderer.extensions.has("EXT_color_buffer_float");
+    return new THREE.WebGLRenderTarget(width, height, {
+      format: canDrawTwoChannels ? THREE.RGFormat : THREE.RGBAFormat,
       type: THREE.HalfFloatType,
       depthBuffer: false,
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       generateMipmaps: false,
+      wrapS: THREE.RepeatWrapping,
+      wrapT: THREE.ClampToEdgeWrapping,
     });
-    target.texture.wrapS = THREE.RepeatWrapping;
-    target.texture.wrapT = THREE.ClampToEdgeWrapping;
+  }
+
+  /**
+   * Create the cloud texture and the fullscreen pass that bakes procedural clouds into it. The plain bake holds light (R) and
+   * cover (G). The sharp one holds how thick the noise is (G) in place of cover, for the dome to cut a crisp edge from. As the
+   * sharp clouds drift they are baked a strip a frame into a second texture, which takes over once it is whole.
+   */
+  function createCloudBaker() {
     const material = new THREE.ShaderMaterial({
       depthTest: false,
       depthWrite: false,
@@ -192,37 +205,81 @@ WeirPool.createSky = (renderer, scene, firstCondition) => {
     const run = createFullScreenPass(material);
     /** Seconds of drift since the last bake, for the dome to add. */
     const sinceBake = { value: 0 };
-    let settings = CLOUD_BAKES.plain;
+    /** Choose the size and interval that suit the clouds drawn at the present quality tier. */
+    const chooseSettings = () =>
+      effects.isActive("sharpClouds") ? CLOUD_BAKES.sharp : CLOUD_BAKES.plain;
+    let settings = chooseSettings();
+    let front = createCloudTarget(settings);
+    let back = null;
+    /** The texture that is whole, for the domes to draw. */
+    const cloudMap = { value: front.texture };
     let lastBakeTime = -Infinity;
+    /** The next strip to bake into the second texture, or -1 between bakes, and the time that its clouds are for. */
+    let sliceIndex = -1;
+    let sliceTime = 0;
 
-    /** Render the procedural cloud layer into the texture for the given time. */
+    /** Render the whole procedural cloud layer at once for the given time. */
     function bake(time) {
+      sliceIndex = -1;
+      front.scissorTest = false;
       material.uniforms.time.value = time;
-      run(target);
+      run(front);
       lastBakeTime = time;
       sinceBake.value = 0;
     }
 
-    /** Re-bake clouds if enough time has elapsed since the last bake. */
+    /** Render the next strip of a bake begun at the given time or earlier, and show the new clouds after the last strip. */
+    function bakeSlice(time) {
+      if (sliceIndex < 0) {
+        back ??= createCloudTarget(settings);
+        back.scissorTest = true;
+        sliceIndex = 0;
+        sliceTime = time;
+      }
+      const stripHeight = settings.height / CLOUD_SLICES;
+      back.scissor.set(0, sliceIndex * stripHeight, settings.width, stripHeight);
+      material.uniforms.time.value = sliceTime;
+      run(back);
+      sliceIndex++;
+      if (sliceIndex < CLOUD_SLICES) return;
+      [front, back] = [back, front];
+      cloudMap.value = front.texture;
+      lastBakeTime = sliceTime;
+      sliceIndex = -1;
+    }
+
+    /**
+     * Re-bake clouds if enough time has elapsed since the last bake: all at once if the clouds are plain, or have drifted too
+     * far to go on being shown while new ones are baked, as after skipping ahead.
+     */
     function update(time) {
-      if (Math.abs(time - lastBakeTime) >= settings.interval) bake(time);
+      const { interval } = settings;
+      const age = Math.abs(time - lastBakeTime);
+      const canSlice = settings === CLOUD_BAKES.sharp && age < interval * 2;
+      if (!canSlice && age >= interval) bake(time);
+      else if (canSlice && (sliceIndex >= 0 || age >= interval)) bakeSlice(time);
       sinceBake.value = time - lastBakeTime;
     }
 
     /** Mark the cloud texture stale so the next update re-bakes at live time. */
-    const invalidate = () => (lastBakeTime = -Infinity);
+    function invalidate() {
+      lastBakeTime = -Infinity;
+      sliceIndex = -1;
+    }
 
     /** Size the texture for sharp or plain clouds, to be baked again before it is next seen. */
     function adaptToEffects() {
-      const wanted = effects.isActive("sharpClouds") ? CLOUD_BAKES.sharp : CLOUD_BAKES.plain;
+      const wanted = chooseSettings();
       if (wanted === settings) return;
       settings = wanted;
-      target.setSize(settings.width, settings.height);
+      front.setSize(settings.width, settings.height);
+      back?.dispose();
+      back = null;
       invalidate();
     }
     effects.onChange(adaptToEffects);
 
-    return { texture: target.texture, sinceBake, bake, update, invalidate };
+    return { cloudMap, sinceBake, bake, update, invalidate };
   }
 
   const cloudBaker = createCloudBaker();
@@ -243,7 +300,7 @@ WeirPool.createSky = (renderer, scene, firstCondition) => {
         ...cloudUniforms,
         groundLight,
         sharpClouds: effects.uniforms.sharpClouds,
-        cloudMap: { value: cloudBaker.texture },
+        cloudMap: cloudBaker.cloudMap,
         cloudDetail: { value: cloudDetail },
         sinceBake: cloudBaker.sinceBake,
       },
@@ -310,7 +367,10 @@ WeirPool.createSky = (renderer, scene, firstCondition) => {
   environmentScene.add(createDome({ GROUND: 1 }));
   let environment = null;
 
-  /** Use the sky itself to light reflective surfaces, replacing what an earlier sky gave. */
+  /**
+   * Use the sky itself to light reflective surfaces, replacing what an earlier sky gave. The clouds baked for it are those of
+   * the start, so the first time they are kept for the opening frame.
+   */
   function refreshEnvironment() {
     const generator = new THREE.PMREMGenerator(renderer);
     cloudBaker.bake(0);
@@ -319,7 +379,7 @@ WeirPool.createSky = (renderer, scene, firstCondition) => {
     scene.environment = environment.texture;
     previous?.dispose();
     generator.dispose();
-    cloudBaker.invalidate();
+    if (previous) cloudBaker.invalidate();
   }
 
   const sun = new THREE.DirectionalLight();
@@ -347,6 +407,35 @@ WeirPool.createSky = (renderer, scene, firstCondition) => {
     return direct / (direct + skylightIntensity + SKY_AND_CLOUDS);
   }
 
+  const sunlight = new THREE.Color();
+
+  /**
+   * Find the colour of the clear sky as skyColor does in the shaders.
+   * @param {THREE.Vector3} direction Unit vector towards the part of the sky.
+   * @param {THREE.Color} target Where to put the colour.
+   * @returns {THREE.Color} The target.
+   */
+  function evaluateSkyColor(direction, target) {
+    const { skyHorizon, skyZenith, sunGlow, sunGlowFocus, sunDisc } = uniforms;
+    const up = Math.max(direction.y, 0);
+    const sunCloseness = Math.max(direction.dot(sunDirection), 0);
+    return target
+      .lerpColors(skyHorizon.value, skyZenith.value, up ** 0.45)
+      .add(sunlight.copy(sunGlow.value).multiplyScalar(sunCloseness ** sunGlowFocus.value))
+      .add(sunlight.copy(sunDisc.value).multiplyScalar(sunCloseness ** 900));
+  }
+
+  const aboveSun = new THREE.Vector3();
+  const aboveSunColor = new THREE.Color();
+
+  /** Work out the colours of the sky that are the same all over the water, so that its shader need not for every pixel. */
+  function refreshWaterSky() {
+    evaluateSkyColor(UP, uniforms.zenithSky.value);
+    aboveSun.copy(sunDirection).addScaledVector(UP, 0.2).normalize();
+    const { r, g, b } = evaluateSkyColor(aboveSun, aboveSunColor);
+    uniforms.sunOpenSkyLuma.value = (r + g + b) * 0.333;
+  }
+
   /**
    * Change the light, sky, haze and look of the water at once.
    * @param {object} condition One of the conditions described in conditions.js.
@@ -370,6 +459,7 @@ WeirPool.createSky = (renderer, scene, firstCondition) => {
     uniforms.sunGlint.value.setRGB(...water.glint);
     uniforms.waterLight.value.setRGB(...water.light);
     uniforms.sunShare.value = findSunShare(condition);
+    refreshWaterSky();
     groundLight.value.setRGB(...sky.ground);
     cloudUniforms.cloudEdges.value.set(...clouds.edges);
     cloudUniforms.cloudColor.value.setRGB(...clouds.color);

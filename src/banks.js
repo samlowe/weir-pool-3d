@@ -289,17 +289,48 @@ WeirPool.banks = (() => {
     );
   }
 
+  /** Paint the pictures that banks are covered with. */
+  const paintTextures = (chance) => ({
+    wall: createWallTexture(chance),
+    earth: createMudTexture(chance),
+  });
+
+  /**
+   * Copy the pictures that banks are covered with, so that they can be posted to the Worker.
+   * @param {{wall: THREE.Material, earth: THREE.Material}} materials From createMaterials.
+   * @returns {{wall: ImageData, earth: ImageData}} The pictures, for restoreTextures.
+   */
+  function copyPictures({ wall, earth }) {
+    const [wallPicture, earthPicture] = [wall, earth].map(({ map: { image } }) =>
+      image.getContext("2d").getImageData(0, 0, image.width, image.height),
+    );
+    return { wall: wallPicture, earth: earthPicture };
+  }
+
+  /** Make textures again from pictures that copyPictures took. */
+  function restoreTextures(pictures) {
+    const [wall, earth] = [pictures.wall, pictures.earth].map((picture) =>
+      canvasTexture(
+        picture.width,
+        picture.height,
+        (context) => context.putImageData(picture, 0, 0),
+        { repeat: true },
+      ),
+    );
+    return { wall, earth };
+  }
+
   /**
    * Create the materials that banks are built of, which any number of reaches can share.
-   * @param {() => number} chance Random numbers from 0 to 1.
+   * @param {{wall: THREE.Texture, earth: THREE.Texture}} textures From paintTextures or restoreTextures.
    * @returns {{wall: THREE.Material, earth: THREE.Material, coping: THREE.Material}} The materials.
    */
-  function createMaterials(chance) {
+  function createMaterials(textures) {
     const [wall, earth] = [
-      [createWallTexture, "brick"],
-      [createMudTexture, "earth"],
-    ].map(([createTexture, kind]) => {
-      const map = WeirPool.util.keepImage(createTexture(chance));
+      [textures.wall, "brick"],
+      [textures.earth, "earth"],
+    ].map(([texture, kind]) => {
+      const map = WeirPool.util.keepImage(texture);
       map.userData.shared = true;
       const material = new THREE.MeshStandardMaterial({
         map,
@@ -410,5 +441,15 @@ WeirPool.banks = (() => {
     return meshes;
   }
 
-  return { traceBank, joinReaches, joinAtCut, slopeOutlines, createMaterials, createMeshes };
+  return {
+    traceBank,
+    joinReaches,
+    joinAtCut,
+    slopeOutlines,
+    paintTextures,
+    copyPictures,
+    restoreTextures,
+    createMaterials,
+    createMeshes,
+  };
 })();

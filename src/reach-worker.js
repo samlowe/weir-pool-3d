@@ -72,12 +72,16 @@ let workerShared = null;
 let clearanceField = null;
 let asLastField = null;
 
-/** Load a script path (relative to repo root, e.g. "src/radnor.js") once inside the Worker. */
-function importOnce(url) {
-  if (loadedScripts.has(url)) return;
-  loadedScripts.add(url);
-  const rel = url.startsWith("src/") ? url.slice(4) : `../${url}`;
-  importScripts(rel);
+/**
+ * Load whichever of some scripts the Worker does not yet have with a single importScripts call, so that they download in
+ * parallel and execute in order. None is marked as loaded unless the whole call succeeds, so a later build can retry.
+ * @param {string[]} urls Script paths relative to the repo root, e.g. "src/radnor.js"; repeats are ignored.
+ * @throws {DOMException} If a script cannot be fetched, besides whatever a script throws as it runs.
+ */
+function importBatch(urls) {
+  const missing = [...new Set(urls)].filter((url) => !loadedScripts.has(url));
+  importScripts(...missing.map((url) => (url.startsWith("src/") ? url.slice(4) : `../${url}`)));
+  for (const url of missing) loadedScripts.add(url);
 }
 
 /** Reconstruct a BufferGeometry from a packed descriptor sent during init. */
@@ -217,6 +221,7 @@ function serializeReachGroup(group, bounds) {
         alphaTest: mat.alphaTest ?? 0,
         transparent: Boolean(mat.transparent),
         opacity: mat.opacity ?? 1,
+        depthWrite: mat.depthWrite,
         polygonOffset: Boolean(mat.polygonOffset),
         polygonOffsetFactor: mat.polygonOffsetFactor ?? 0,
         polygonOffsetUnits: mat.polygonOffsetUnits ?? 0,
@@ -257,10 +262,13 @@ function serializeReachGroup(group, bounds) {
 }
 
 /** Initialize the lightweight WeirPool.world shim and shared scenery libraries inside the Worker. */
-function handleInit({ worldSnapshot, speciesBuffers, effects }) {
+function handleInit({ worldSnapshot, speciesBuffers, bankPictures, effects }) {
   WeirPool.effects.allowOnly(effects);
   clearanceField = WeirPool.createTiledField(1);
   asLastField = WeirPool.createTiledField(1);
+  const clearanceElsewhere = WeirPool.clearanceField.readUntiled(worldSnapshot.untiledWater);
+  /** Metres of open tidal water around a point, as on the page. */
+  const clearance = (x, z) => clearanceField.read(x, z) ?? clearanceElsewhere(x, z);
   WeirPool.TRACKSIDE_SPOTS = worldSnapshot.TRACKSIDE_SPOTS;
   WeirPool.world = {
     LEVELS: worldSnapshot.LEVELS,
@@ -270,12 +278,13 @@ function handleInit({ worldSnapshot, speciesBuffers, effects }) {
     downstreamWater: worldSnapshot.downstreamWater,
     upperWater: worldSnapshot.upperWater,
     locks: worldSnapshot.locks,
-    clearance: (x, z) => clearanceField.read(x, z, 0) ?? -50,
-    clearanceAsLast: () => (x, z) =>
-      asLastField.read(x, z, 0) ?? clearanceField.read(x, z, 0) ?? -50,
+    clearance,
+    clearanceAsLast: () => (x, z) => asLastField.read(x, z) ?? clearance(x, z),
   };
-  for (const script of WORKER_SCENERY_SCRIPTS) importOnce(`src/${script}`);
-  for (const script of WeirPool.SHARED_SCENERY_SCRIPTS ?? []) importOnce(script);
+  importBatch([
+    ...WORKER_SCENERY_SCRIPTS.map((script) => `src/${script}`),
+    ...(WeirPool.SHARED_SCENERY_SCRIPTS ?? []),
+  ]);
 
   const species = {};
   for (const [name, spec] of Object.entries(speciesBuffers)) {
@@ -283,7 +292,9 @@ function handleInit({ worldSnapshot, speciesBuffers, effects }) {
     model.userData.lods = spec.lods.map(unpackGeometry);
     species[name] = { ...spec, model };
   }
-  const bankMaterials = WeirPool.banks.createMaterials(WeirPool.util.seededRandom(5));
+  const bankMaterials = WeirPool.banks.createMaterials(
+    WeirPool.banks.restoreTextures(bankPictures),
+  );
   const foliage = new THREE.MeshStandardMaterial({
     vertexColors: true,
     alphaTest: 0.38,
@@ -311,7 +322,7 @@ function handleBuild({ id, requestId, clearancePart, asLastPart }) {
       asLastField.remove(id);
     }
     const manifest = WeirPool.REACH_MANIFEST[id];
-    for (const url of [...(manifest?.deps ?? []), ...(manifest?.scripts ?? [])]) importOnce(url);
+    importBatch([...(manifest?.deps ?? []), ...(manifest?.scripts ?? [])]);
     const group = WeirPool.util.finishSteps(WeirPool.createReachScenery(reach).build(workerShared));
     const { payload, transferables } = serializeReachGroup(group, reach.bounds);
     self.postMessage({ type: "built", id, requestId, payload }, transferables);

@@ -198,6 +198,66 @@ WeirPool.clearanceField = (() => {
     };
   }
 
+  /** Width in metres of the squares that the banks past the last reach are sorted into. */
+  const BANK_SQUARE = 40;
+
+  /** Square of the distance from a point to a stretch of bank, in metres. */
+  function squareToBank(x, z, [[ax, az], [bx, bz]]) {
+    const [dx, dz] = [bx - ax, bz - az];
+    const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+    return (x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2;
+  }
+
+  /** Build a reader of the metres of water around a point past the downstream edge of the modelled area; negative on land. */
+  function readBeyond({ water, islands, banks }) {
+    const banksBySquare = new Map();
+
+    /**
+     * List the stretches of bank past the last reach that may be the nearest to a point, out of all of them, which are too many to
+     * search each time. They are found once for each square of the map that is asked about.
+     */
+    function banksNear(x, z) {
+      const [column, row] = [Math.floor(x / BANK_SQUARE), Math.floor(z / BANK_SQUARE)];
+      const square = `${column},${row}`;
+      if (!banksBySquare.has(square)) {
+        const middle = [(column + 0.5) * BANK_SQUARE, (row + 0.5) * BANK_SQUARE];
+        const distances = banks.map((bank) => Math.sqrt(squareToBank(...middle, bank)));
+        const furthest = Math.min(...distances) + BANK_SQUARE * Math.SQRT2 + 1;
+        banksBySquare.set(
+          square,
+          banks.filter((_, i) => distances[i] <= furthest),
+        );
+      }
+      return banksBySquare.get(square);
+    }
+
+    return (x, z) => {
+      let nearest = Infinity;
+      for (const bank of banksNear(x, z)) nearest = Math.min(nearest, squareToBank(x, z, bank));
+      const isAfloat =
+        util.pointInPolygon(x, z, water) &&
+        !islands.some((island) => util.pointInPolygon(x, z, island));
+      return Math.sqrt(nearest) * (isAfloat ? 1 : -1);
+    };
+  }
+
+  /**
+   * Build a reader of the clearance in places that no reach has a tile for. The page and the Worker both use it, so that a reach is
+   * planted alike by either.
+   * @param {object} untiled Plain data that can be posted to a Worker:
+   * @param {object|null} untiled.inland The whole river measured roughly, from measureCoarsely, or null with only the weir's reach.
+   * @param {object} untiled.beyond The river past the last reach: the area about it, and its water, islands and stretches of bank.
+   * @returns {(x: number, z: number) => number} A function that gives the clearance at a map position.
+   */
+  function readUntiled({ inland, beyond }) {
+    const readPastLastReach = readBeyond(beyond);
+    if (!inland) return readPastLastReach;
+    const readInland = readCoarsely(inland);
+    const { minX, maxX, minZ, maxZ } = beyond.area;
+    return (x, z) =>
+      x > minX && x < maxX && z > minZ && z < maxZ ? readPastLastReach(x, z) : readInland(x, z);
+  }
+
   /** Build a bilinear reader over a coarse 10 m clearance grid. */
   function readCoarsely({ values, columns, rows, minX, minZ }) {
     return (x, z) => {
@@ -215,18 +275,18 @@ WeirPool.clearanceField = (() => {
    * @param {Array<{minX: number, maxX: number, minZ: number, maxZ: number}>} areas The rectangles to take in.
    * @param {(sheet: object) => void} drawWater As for measure.
    * @param {Float32Array} [bakedValues] Optional pre-baked coarse grid values to reuse instead of rasterising.
-   * @returns {(x: number, z: number) => number} A function that gives the clearance at a map position.
+   * @returns {{values: Float32Array, columns: number, rows: number, minX: number, minZ: number}} The grid, for readUntiled.
    */
   function measureCoarsely(areas, drawWater, bakedValues = null) {
     const area = coarseAreaOf(areas);
     const values = bakedValues ?? measure(area, drawWater, undefined, { cell: COARSE_CELL }).values;
-    return readCoarsely({
+    return {
       values,
       columns: area.columns,
       rows: area.rows,
       minX: area.minX,
       minZ: area.minZ,
-    });
+    };
   }
 
   /**
@@ -349,7 +409,7 @@ WeirPool.clearanceField = (() => {
     measure,
     measureReach,
     coarseAreaOf,
-    readCoarsely,
+    readUntiled,
     measureCoarsely,
     create,
   };

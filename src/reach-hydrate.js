@@ -184,9 +184,12 @@ WeirPool.reachHydrate = (() => {
     }
 
     if (id === "richmond") {
-      for (const actor of WeirPool.richmondBridge?.buildAnimatedActors?.() ?? []) group.add(actor);
-      for (const actor of WeirPool.richmondBoathouses?.buildAnimatedActors?.() ?? [])
-        group.add(actor);
+      const bridge = WeirPool.RICHMOND_BRIDGE;
+      group.add(
+        WeirPool.richmondBridgePeople.build(bridge, bridge.pavementAt),
+        WeirPool.richmondBus.build(bridge.placement(), bridge.roadAt),
+        WeirPool.richmondCanoeClub.build(),
+      );
     }
     if (id === "richmond" && WeirPool.richmondCafePeople)
       group.add(WeirPool.richmondCafePeople.build());

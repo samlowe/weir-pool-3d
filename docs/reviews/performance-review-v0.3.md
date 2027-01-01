@@ -1,0 +1,203 @@
+# Performance Review (v0.3 — Post-Realism & Bundling)
+
+> Batch 1 of these recommendations has been implemented: see the [plan](../plans/done/performance-batch-1.md) and [release notes](../release-notes/performance-batch-1.md).
+
+A follow-up performance review of **Teddington Weir Pool** (`weir-pool-3d`) on `main` (`0e450c4`, v0.3.1), following completion of [Phases 1–3](../plans/done/phase-3-performance.md), production bundling ([`tools/build-dist.mjs`](../../tools/build-dist.mjs)), and the realism pass (`surfaceEffects`, `ambientOcclusion`, `waterShadows`, `sharpClouds`, `grassDetail`, `grassTufts`, detailed moored boats, and skinned crowds).
+
+Focused on two goals **without reducing visible visual quality**:
+1. **Lowering hardware requirements to run smoothly** (GPU fill-rate, vertex/triangle throughput, draw calls, and VRAM on integrated-GPU laptops and mobile devices)
+2. **Faster start-up time** (time from navigation to first interactive frame, at both Teddington Weir and deep-linked downstream places)
+
+Recommendations are ordered by **impact descending**.
+
+---
+
+## Measured Baseline (Production `dist/`, 1280×720)
+
+Measured in headless Chromium (`1280×720`, SwiftShader WebGL 2) against the built `dist/` bundle (`#fixed` at Teddington Weir, and `?place=richmond-bridge#fixed` at Richmond Bridge). Draw calls, triangle counts, shader program counts, request waterfalls, CPU timings, and buffer/texture sizes are exact.
+
+### 1. Per-Frame Rendering Load
+
+| Metric | `weir-start` (`#fixed`) | `?place=richmond-bridge#fixed` | Notes |
+| --- | ---: | ---: | --- |
+| **Shadow pass** (`2048²` PCFSoft) | **69 calls / 667k tris** | **26 calls / 611k tris** | Full LOD 0 foliage + skinned crowds + moored boats every frame |
+| **Reflection pass** (`640×289`, **`4× MSAA` HalfFloat**) | **191 calls / 1.08M tris** | **38 calls / 603k tris** | Scales up to `768 px` edge at Tier 0; runs `surfaceEffects` + `grassDetail` per pixel |
+| **Main pass** (`1280×577`) | **209 calls / 1.74M tris** | **45 calls / 765k tris** | Includes `172k` grass-tuft tris & `532k` LOD 0 plant tris at `weir-start` |
+| **Combined per frame** | **469 calls / 3.49M tris** | **109 calls / 1.98M tris** | Up from **1.12M** combined (excl. shadows) after Phase 2 |
+| **Compiled WebGL shader programs** | **105** | **108** | ~60 come from unbatched `weir` materials compiled twice (reflection + screen) |
+
+### 2. Main-Pass Triangle & Draw-Call Breakdown (`weir-start`)
+
+| Category | Visible Draws | Triangles | Notes |
+| --- | ---: | ---: | --- |
+| Unbatched `weir` static meshes | **140** | **597,924** | Bypasses `layeredScenery`; 693 non-indexed geometries (**83.2 MB** VRAM) |
+| `plantBatches` (all at **LOD 0**) | **68** | **531,988** | `LOD_THRESHOLDS` at `700 m` keeps 100% of visible trees at LOD 0 |
+| Other instanced meshes (moored boats) | **32** | **327,687** | 5,000–6,561 tris/boat; all `castShadow = true` |
+| Skinned people (`SkinnedMesh`) | **16** | **282,652** | `weir-terrace-people` alone = **138,074 tris / 1,755 bones / 8.0 MB** |
+| `grass-tufts` | **31** | **172,200** | Culled at `fog.far` (`1,050 m`) instead of `TUFTS_END.last` (`125 m`) |
+| `layeredScenery` (`radnor`) | **4** | **166,391** | `radnor-scenery-unshadowed-double` alone is **17.3 MB** (un-instanced boats) |
+| Tidal water | **3** | **85,784** | `weir-water`, `radnor-water`, `ham-house-water` |
+
+### 3. Resident Memory & Start-Up Footprint
+
+| Metric | `weir-start` (`#fixed`) | `?place=richmond-bridge#fixed` | Notes |
+| --- | ---: | ---: | --- |
+| **Initial download before Frame 1** | **4.85 MB** (25 reqs) | **6.34 MB** (31 reqs) | `core.js` alone is **1.98 MB** minified (`three.min.js` +652 KB) |
+| **Reaches loaded before Frame 1** | `weir` + `radnor` + `ham-house` | `weir` (fixed!) + **5 lower reaches** | `simulateReach` (`1,450 m`) & `buildingReach` (`1,300 m`) pull across S-bend |
+| **Geometry GPU memory** | **137.2 MB** | — | **83.2 MB** is non-indexed (`mergeParts`); `radnor-reach` = 32.3 MB |
+| **Texture GPU memory (est., excl. FBOs)** | **192.4 MB** | — | `fieldTiles` (`160` layers = 33.6 MB; only `58` used), `weir-ground` (21.1 MB), 6× `1024²` opening atlases (33.5 MB), 2× `2048×1024` sign sheets (22.4 MB) |
+| **Top boot CPU hotspots (JS)** | `createLandscape` **602 ms**, `createLifeboat` **360 ms**, `ground.createBatchedGround` **321 ms**, `occlusion.shade` **285 ms**, `createWater` **253 ms** (`createWaterField` **174 ms**), `grass.createTufts` **206 ms**, `createStructures` **179 ms**, `createWeirPoolPeople` **121 ms**, synchronous `finishNear(radnor)` **1,129 ms** | Same `weir` boot wasted (~2+ s) + 5 lower reaches built synchronously |
+
+---
+
+## Prioritized Summary Matrix
+
+Ordered by **impact descending**. **Quality Risk** indicates whether a change is strictly pixel-identical (`None`) or needs an A/B visual check before landing (`Verify A/B`).
+
+| # | Recommendation | Impact | Effort | Hardware / FPS | Start-up | VRAM | Quality Risk |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| 1 | Strip invisible work from the planar reflection pass | **Very High** | S | **+++** | — | **++** | None (shaders/tufts) / Verify A/B (MSAA & LOD) |
+| 2 | Batch `weir` scenery through `layeredScenery`, index `mergeParts`, make `weir` evictable | **Very High** | M–L | **+++** | **+++** | **+++** | **None** |
+| 3 | Fix startup waterfalls, async Worker handoff, duplicate downloads & boot CPU hotspots | **Very High** | S–M | — | **+++** | **+** | **None** |
+| 4 | Cut main & shadow triangle load (tuft culling, instanced boats, shadow foliage LOD, split crowds) | **High** | S–M | **+++** | + | **++** | **None** (culling/instancing/crowds) / Verify A/B (shadow LOD) |
+| 5 | Replace per-pixel 3D/2D ALU noise in `surfaceEffects` & `grassDetail` with pre-baked noise textures | **High** | S–M | **+++** | — | — | Verify A/B (visually matched) |
+| 6 | Right-size oversized `CanvasTexture`s, cache `ordinary-buildings` textures, trim `fieldTiles` pool | **Med–High** | S | + | + | **+++** | **None** (cache/pool) / Verify A/B (resizes) |
+| 7 | Improve `QUALITY_TIERS` non-blurring levers & cap wake catch-up | **Med–High** | S | **++** | — | — | **None** at Tier 0 |
+| 8 | Tree-shake `three.min.js` in `dist/` & distance-gate distant actor updates | **Medium** | S–M | + | **++** | + | **None** |
+
+---
+
+## Detailed Recommendations (Impact Descending)
+
+### 1. Strip Invisible Work from the Planar Reflection Pass
+- **Impact:** Very High (GPU fill-rate, memory bandwidth, FBO VRAM) · **Effort:** Small (S)
+- **Where:** `src/water.js` (`createReflection`, `update`), `src/main.js` (`LOD_THRESHOLDS`, `QUALITY_TIERS`, `hideHazyScenery`), `src/surface-effects.js`, `src/grass.js` (`limitTufts`)
+- **Finding:** Every frame, `reflection.update()` renders **191 draw calls / 1.08M triangles** (at `weir-start`) into a `HalfFloatType` render target with **`samples: 4` (4× hardware MSAA)** up to `768 px` longest edge (`QUALITY_TIERS[0]`). Every reflected pixel also executes full `surfaceRelief` (2 extra `textureGrad` taps + 16 3D hashes), `weathering` (up to 40 3D hashes), and `grassDetail` (24 2D hashes), plus `grass-tufts` submits 31 wasted draw setups (`instanceCount = 0` inside `onBeforeRender`) and reflected trees stay at LOD 1 out to `700 m`.
+- **Recommendations:**
+  1. **Strictly lossless:** Temporarily set `surfaceRelief`, `weathering` (or micro-grain/streaks), and `grassDetail` uniforms to `0` during `reflection.update()` and restore them before the main pass (zero new shaders — they already branch on shared uniforms). Hide `grass-tufts` meshes before the reflection render instead of setting `instanceCount = 0` inside `onBeforeRender`.
+  2. **A/B verify on calm water:** Test lowering reflection render-target `samples` from `4` → `2` or `0` (`src/water.js:526`) — wave-normal distortion and the 3-tap vertical smear mask sub-pixel aliasing, and dropping 4× MSAA on RGBA16F cuts reflection bandwidth and FBO VRAM by up to 4×. Also test tightening `LOD_THRESHOLDS.reflection2` from `700` m → `200–300` m on calm vs rippled water.
+
+---
+
+### 2. Batch `weir` Static Scenery Through `layeredScenery`, Index `mergeParts`, and Make `weir` Evictable
+- **Impact:** Very High (Draw calls, VRAM, shader compile time, deep-link startup) · **Effort:** Medium–Large (M–L)
+- **Where:** `src/main.js` (`fixedScenery`, `hazyScenery`), `src/util.js` (`mergeParts`), `src/layered-scenery.js`, `src/reach-builder.js`
+- **Finding:**
+  - `weir`'s 16 fixed scenery groups emit **140 unbatched static draw calls / 598k triangles** and **693 non-indexed geometries (83.2 MB VRAM)** because `util.mergeParts()` always un-indexes every geometry and allocates 44-byte Float32 `position`/`normal`/`uv`/`color` buffers.
+  - Those unbatched materials account for **~60 of the 105 compiled WebGL shader programs** (each compiled twice for reflection + screen).
+  - `weir` is built synchronously even when deep-linking 2.2 km away (`?place=richmond-bridge`), wasting >2 s of CPU and ~70+ MB of VRAM, and never evicts.
+  - `footbridgePeople` (15k tris), `lockPeople` (20k tris), `pontoonWatcher`, and `slipway` are missing from `hazyScenery` (`src/main.js:230`), so they stay `visible = true` even from Richmond Bridge.
+- **Recommendations (strictly lossless):**
+  - **Immediate quick fix:** Add `footbridgePeople.group`, `lockPeople.group`, `pontoonWatcher.mesh`, and `slipway.group` to `hazyScenery` (or reach-level distance culling).
+  - **Index `util.mergeParts()`:** Preserve indices when merging indexed parts (emitting `Uint16Array`/`Uint32Array` index buffers and omitting unused `uv`/`color` or quantizing `normal` to `Int8` / `color` to `Uint8`). Cuts non-layered geometry VRAM by ~45–60% with identical triangles.
+  - **Batch `weir` static scenery via `layeredScenery.gather()`** and place `weir` under `reachBuilder` lifecycle ownership so deep links skip building `weir` and cruising downstream evicts it. Cuts `weir` main draw calls from `209` → `~70–85` and shader programs from `105` → `~45–55`.
+
+---
+
+### 3. Eliminate Startup Waterfalls, Duplicate Worker Downloads, Synchronous Reach Builds & Boot CPU Hotspots
+- **Impact:** Very High (Start-up time) · **Effort:** Small–Medium (S–M)
+- **Where:** `src/main.js` (`start`), `src/reach-builder.js` (`loadAssetsFor`, `prepareAssetsNear`, `finishNear`, `initWorker`), `src/reach-loader.js` (`loadScripts`), `src/people.js` (`meshShape`, `Frame.in`), `src/water-field.js` (`writeLayer`), `src/ground.js` (`createColorReader`), `src/grass.js` (`createTufts`, `packTufts`), `tools/build-dist.mjs`
+- **Finding:**
+  - **Serial script waterfalls:** `prepareAssetsNear()` awaits each reach sequentially, and `loadScripts()` awaits each chunk URL one by one (`for (const url of urls) await loadScript(url)`).
+  - **Duplicate scenery loading:** `loadAssetsFor()` passes `includeScenery: true` on the main thread even when the Web Worker is active, so both the main thread and Worker download, parse, and retain every reach's scenery chunks.
+  - **Synchronous main-thread reach builds before Frame 1:** `finishNear()` sets `isImmediate = true`, bypassing the Web Worker and building `radnor` synchronously on the main thread (**1,129 ms**) at `weir-start`, and building **5 reaches synchronously** at `?place=richmond-bridge` (`6.34 MB` downloaded).
+  - **Oversized `core.js` (`1.98 MB` minified):** Inlines `src/baked-fields/weir.js` (576 KB raw / 228 KB gz), all 7 reaches' `map-data/*.js` (~300 KB), and all moored-boat model modules.
+  - **Boot CPU hotspots:**
+    - `createLifeboat` (**360 ms**): runs a 3D SDF Surface Nets mesher (`meshShape`) at startup for 3 crew members with millions of temporary array allocations in `Frame.in` and `gradient`.
+    - `grass.createTufts` (**206 ms**): allocates `Array.from(pixels.subarray(...))` per candidate tuft (`src/ground.js:455`) and `new THREE.Vector3` per tuft in `packTufts()`.
+    - `createWaterField` (**174 ms**): runs **6.1M** `THREE.DataUtils.toHalfFloat()` calls for `weir`.
+- **Recommendations (100% strictly lossless):**
+  - Fetch chunk lists in parallel with `script.async = false` (maintaining strict execution order) and `Promise.all` across reaches + bakes + actors.
+  - Skip `includeScenery` on the main thread when the Web Worker is enabled (load lazily only on Worker fallback).
+  - Reveal Frame 1 once the starting reach (and any reach within a tight immediate-sight threshold, e.g. `< 450 m`) is ready, dispatching `radnor` (926 m away) and neighbouring reaches to the Web Worker immediately in parallel.
+  - Replace `THREE.DataUtils.toHalfFloat()` with a fast shared-`ArrayBuffer` `Float32Array`/`Uint32Array` bit-packing helper (skipping zero/inland cells), eliminate per-tuft array/`Vector3` allocations in `createColorReader`/`packTufts`, and remove temporary array allocations in `people.js` `Frame.in`/`gradient` (or pre-bake the 3 static rest-pose crew meshes).
+  - Move `baked-fields/weir.js` and lower-reach boat/map data out of `core.js` so cold start downloads far less JS.
+
+---
+
+### 4. Cut Main-Pass & Shadow-Pass Triangle Load Without Visual Loss
+- **Impact:** High (Runtime GPU vertex & raster cost) · **Effort:** Small–Medium (S–M)
+- **Where:** `src/grass.js` (`TUFT_CELL`, `limitTufts`), `src/main.js` (`hideHazyScenery`), `src/cruisers.js`, `src/layered-scenery.js` (`placedGeometries`), `src/table-company.js`, `src/plant-batches.js` (`limitShadows`)
+- **Finding:**
+  - **`grass-tufts` (31 visible meshes, 172k tris at `weir-start`):** Kept visible out to `fog.far` (`1,050 m`) even though tufts shrink to zero at `125 m`. Large `80 m` cells also force ~1,500 degenerate zero-height tufts through the vertex shader whenever any corner of the cell is close.
+  - **Moored boats un-instanced in lower reaches:** `cruisers.moor()` does not set `userData.staysApart = true`, so `layeredScenery` clones every 5,000–6,561-tri boat into world-space triangles (`radnor-scenery-unshadowed-double` = **17.3 MB / 236k vertices**).
+  - **Monolithic skinned crowds (`283k` skinned tris):** `weir-terrace-people` packs all pubs into one `SkinnedMesh` (**138,074 tris, 1,755 bones, 8.0 MB, `castShadow: true`**), skinning every bone and vertex every frame whenever any pub is in the frustum—even beyond `AWAKE = 160 m` where animation stops.
+  - **Shadow pass renders LOD 0 trees (`667k` shadow tris at `weir-start`):** Full 88–190-card LOD 0 crowns render into the soft `2048²` `PCFSoftShadowMap`.
+- **Recommendations:**
+  - **Strictly lossless:**
+    - Distance-cull `grass-tufts` in `hideHazyScenery` at `TUFTS_END.last / fovScale` (~125 m) and shrink `TUFT_CELL` from `80 m` → `40 m`.
+    - Keep `cruisers.moor()` instanced (`userData.staysApart = true`) so lower reaches stop cloning moored boats into multi-MB meshes (and index the shared cruiser geometries).
+    - Split `weir-terrace-people` into one `SkinnedMesh` per terrace so off-screen pubs frustum-cull cleanly, and disable bone matrix updates / swap to a static unskinned mesh beyond `AWAKE = 160 m`.
+  - **A/B verify:**
+    - Swap `plantBatches` to **LOD 1 inside `onBeforeShadow`** (restoring in `onAfterShadow`): soft PCF shadows mask fine card density while cutting shadow foliage triangles ~75%.
+    - Split sub-centimetre moored-boat fittings (rails, fenders, ropes) into a detail mesh culled beyond ~200 m (and excluded from shadows/reflections).
+
+---
+
+### 5. Replace Per-Pixel Procedural Noise in Fragment Shaders with Pre-Baked Noise Textures
+- **Impact:** High (Integrated & mobile GPU fragment ALU load) · **Effort:** Small–Medium (S–M)
+- **Where:** `src/surface-effects.js`, `src/grass.js` (`addDetail`), `src/water.js` (`createWaterMaterial`), `src/sky.js` (`createCloudBaker`)
+- **Finding:**
+  - `surfaceEffects` executes up to **40 3D hashes** (`weatherSurface`) + **16 3D hashes** (`roughenSurface`) per fragment on every weathered building, wall, roof, and bank.
+  - `grassDetail` executes up to **24 2D integer hashes** (6 octaves) per ground pixel out to 450 m.
+  - `water.js` recomputes frame-constant `skyColor(vec3(0.0, 1.0, 0.0))` and `skyColor(normalize(sunDirection + vec3(0.0, 0.2, 0.0)))` with `pow()` on every water pixel.
+  - `sharpClouds` bakes a `2048×512` `HalfFloatType` target (**8.4 MB**) with 18 octaves of `billows()` noise in a single pass every 8 s, causing periodic GPU hitches on weak GPUs.
+- **Recommendations:**
+  - **Strictly lossless:** Hoist the two frame-constant `skyColor(...)` evaluations in `src/water.js` (`L872`, `L885`) to uniforms. Slice `sharpClouds` periodic rebakes into 4 scissor strips across 4 frames (eliminating the 8-second hitch) and test `UnsignedByteType` (`RGBA8`) since both output channels are normalized to `[0, 1]` (halves VRAM to 4.2 MB).
+  - **A/B verify:** Pre-bake 3D value noise into a tiny `32×32×32` `Data3DTexture` (128 KB, hardware trilinear filtering in WebGL 2) for `surfaceEffects`, and a `256×256` multi-octave tiling 2D texture for `grassDetail`. Replaces 40–56 ALU hashes with 2–4 texture lookups while matching the visual grain and weathering.
+
+---
+
+### 6. Right-Size Oversized Textures, Cache `ordinary-buildings` Textures & Trim `fieldTiles` Pool
+- **Impact:** Medium–High (GPU VRAM & memory bandwidth) · **Effort:** Small (S)
+- **Where:** `src/ordinary-buildings.js`, `src/water-field.js`, `src/lock-islands.js`, `src/wharf.js`, `src/ferry-road.js`, `src/people.js`, `src/util.js`, `src/layered-scenery.js`
+- **Recommendations:**
+  - **Strictly lossless:**
+    - Cache `ordinary-buildings` facade & roof textures once and reuse them across all reaches instead of regenerating and duplicating them in every reach's `DataArrayTexture`.
+    - Trim `POOL_LAYERS` in `src/water-field.js` from `160` → `112` (saving **~10 MB** of always-resident RGBA16F VRAM; `weir-start` uses 58 slots and peak S-bend stays well under 112).
+  - **A/B verify:**
+    - Audit & right-size oversized procedural `CanvasTexture`s: `lock-islands` ground (`4096×768`, 16.8 MB), `wharf-lettering` (`2048×1024`, 11.2 MB), `ferry-road` signs (`2048×1024`, 11.2 MB), 3× `1024²` lifeboat crew sheets (16.8 MB), and 6× `1024²` window-opening atlases (33.5 MB). Right-sizing to match actual on-screen texel density saves **~70–80 MB** of GPU VRAM.
+    - Test `anisotropy = 4` (down from `8`) on vertical building/boat textures while keeping `8` on flat ground.
+
+---
+
+### 7. Improve Non-Blurring `QUALITY_TIERS` Levers & Cap Wake Catch-Up
+- **Impact:** Medium–High (Smoothness at native sharpness on mid/low hardware) · **Effort:** Small (S)
+- **Where:** `src/main.js` (`QUALITY_TIERS`, `adaptQuality`), `src/water.js` (`createWakeSimulation`)
+- **Finding:** `reflectionInterval` is `1` on all 6 tiers (even Tier 5), and `wake.update()` runs up to `maxSteps = 2` (`640×640` HalfFloat × 2) whenever FPS dips below 60, doubling wake GPU work right when the GPU is struggling.
+- **Recommendations:**
+  - Keep Tier 0 untouched; in Tiers 1–3 add wake resolution scaling (`640 → 512`) and `maxSteps = 1` (or 30 Hz wake) and alternate shadow/reflection updates before dropping viewport `scale` below `1.0`.
+
+---
+
+### 8. Tree-Shake `three.min.js` in `dist/` & Distance-Gate Distant Actor Updates
+- **Impact:** Medium (Cold-start download & parse time on mobile) · **Effort:** Small–Medium (S–M)
+- **Where:** `tools/build-dist.mjs`, `src/wildlife.js`, `src/herons.js`, `src/river-traffic.js`
+- **Recommendations (strictly lossless):**
+  - Bundle only the used Three.js ESM exports with `esbuild` in `tools/build-dist.mjs` (keeping zero-build `vendor/three.min.js` for local dev), shrinking Three.js by ~45–55% (~300 KB raw saved on both main thread and Worker).
+  - Skip per-frame simulation work for wildlife flocks, heron roosts, and traffic routes in unloaded reaches >1.5 km away.
+
+---
+
+## Proposed Batch 1 (Zero Visible Quality Reduction)
+
+To deliver the largest immediate win for **both runtime smoothness and start-up speed** with **100% strictly lossless visual output** (no A/B visual trade-offs):
+
+1. **Zero-loss reflection & culling pass (`src/water.js`, `src/main.js`, `src/grass.js`):**
+   - Zero `surfaceRelief`, `weathering`, and `grassDetail` uniforms during the reflection pass and restore before the main pass.
+   - Distance-cull `grass-tufts` at `TUFTS_END.last / fovScale` (~125 m) in `hideHazyScenery`, hide `grass-tufts` before the reflection render (eliminating 31 wasted reflection draw setups), and tighten `TUFT_CELL` from `80 m` → `40 m`.
+   - Add `footbridgePeople`, `lockPeople`, `pontoonWatcher`, and `slipway` to `hazyScenery` so they cull properly out of view and downstream.
+   - Hoist the two frame-constant `skyColor(...)` calls in `src/water.js` to uniforms, and slice `sharpClouds` periodic 8 s rebakes across 4 frames.
+2. **Parallel startup & Worker deduplication (`src/reach-loader.js`, `src/reach-builder.js`, `src/main.js`):**
+   - Load reach chunk `<script>` tags in parallel with `script.async = false` and fetch reaches/bakes/actors concurrently (`Promise.all`).
+   - Stop loading scenery chunks (`includeScenery: false`) on the main thread when the Web Worker is enabled (load lazily only on fallback).
+   - Stop blocking Frame 1 on synchronous main-thread `radnor` / far-reach building (`finishNear` only for reaches truly in immediate foreground, e.g. `< 450 m`; dispatch horizon reaches to the Web Worker immediately).
+3. **Zero-loss boot CPU & memory fixes (`src/water-field.js`, `src/ground.js`, `src/grass.js`, `src/people.js`, `src/cruisers.js`, `src/ordinary-buildings.js`):**
+   - Fast Float32-to-HalfFloat bit-packer in `createWaterField` (skipping zero/inland cells) + trim `POOL_LAYERS` from `160` → `112` (-10 MB VRAM).
+   - Eliminate per-tuft `Array.from` / `Vector3` allocations in `createColorReader` & `packTufts`.
+   - Eliminate per-sample array allocations in `people.js` `Frame.in` / `gradient` (cutting `createLifeboat` startup CPU).
+   - Tag `cruisers.moor()` with `userData.staysApart = true` (eliminating un-instanced 17 MB boat duplication in lower reaches) and cache `ordinary-buildings` textures once across reaches.
+
+### Follow-Up Batches
+- **Batch 2 (Big structural win, strictly lossless):** Preserve indices in `util.mergeParts()`, batch `weir` static scenery through `layeredScenery.gather()`, split `weir-terrace-people` per pub (with static pose past 160 m), and make `weir` streamable/evictable.
+- **Batch 3 (Shader & A/B-verified GPU wins):** Pre-baked 3D/2D noise textures for `surfaceEffects` / `grassDetail`, LOD 1 in `plantBatches` shadow pass, reflection MSAA/LOD A/B tests, and right-sizing oversized `CanvasTexture`s.

@@ -629,19 +629,37 @@ WeirPool.createWater = (renderer, sky) => {
       matrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
       matrix.multiply(camera.projectionMatrix).multiply(camera.matrixWorldInverse);
       clipBelowSurface();
+      drawReflection(scene, hidden);
+    }
+
+    /**
+     * Draw the scene into the reflection, without shadows being drawn again, the given objects, or the fine detail of surfaces that
+     * ripples and the smaller picture would hide. Weathering stays, as its tideline meets its own reflection.
+     */
+    function drawReflection(scene, hidden) {
+      const { surfaceRelief, grassDetail } = WeirPool.effects.uniforms;
+      const savedRelief = surfaceRelief.value;
+      const savedGrass = grassDetail.value;
       const visibility = hidden.map((object) => object.visible);
-      hidden.forEach((object) => (object.visible = false));
       const shadowsAuto = renderer.shadowMap.autoUpdate;
       const shadowsNeeded = renderer.shadowMap.needsUpdate;
-      renderer.shadowMap.autoUpdate = false;
-      renderer.shadowMap.needsUpdate = false;
-      renderer.setRenderTarget(target);
-      renderer.clear();
-      renderer.render(scene, camera);
-      renderer.setRenderTarget(null);
-      renderer.shadowMap.autoUpdate = shadowsAuto;
-      renderer.shadowMap.needsUpdate = shadowsNeeded;
-      hidden.forEach((object, i) => (object.visible = visibility[i]));
+      try {
+        surfaceRelief.value = 0;
+        grassDetail.value = 0;
+        hidden.forEach((object) => (object.visible = false));
+        renderer.shadowMap.autoUpdate = false;
+        renderer.shadowMap.needsUpdate = false;
+        renderer.setRenderTarget(target);
+        renderer.clear();
+        renderer.render(scene, camera);
+      } finally {
+        renderer.setRenderTarget(null);
+        renderer.shadowMap.autoUpdate = shadowsAuto;
+        renderer.shadowMap.needsUpdate = shadowsNeeded;
+        hidden.forEach((object, i) => (object.visible = visibility[i]));
+        surfaceRelief.value = savedRelief;
+        grassDetail.value = savedGrass;
+      }
     }
 
     return { update, target, matrix, resize: applySize, setQuality, invalidate };
@@ -707,8 +725,8 @@ WeirPool.createWater = (renderer, sky) => {
         }`,
       fragmentShader: /* glsl */ `
         uniform float time;
-        uniform float streamScale, weirVigour, sunShare;
-        uniform vec3 sunGlint, waterLight;
+        uniform float streamScale, weirVigour, sunShare, sunOpenSkyLuma;
+        uniform vec3 sunGlint, waterLight, zenithSky;
         uniform sampler2D ripples, froth, turbulenceMap, wakeMap, reflectionMap;
         uniform vec4 weirArea, wakeArea, boat;
         uniform vec2 richmondLockCentre;
@@ -876,7 +894,7 @@ WeirPool.createWater = (renderer, sky) => {
           vec3 body = mix(deep, silt, clamp(0.34 + 0.3 * gusts + clamp(sunward * 3.0, -0.3, 0.4) + 0.25 * shoreline, 0.0, 1.0)) * light * 1.3 * waterLight;
           body = mix(body, vec3(0.135, 0.105, 0.06) * light * 1.3 * waterLight, shallows * shallows * 0.8); // wet shingle showing through
           body = mix(body, vec3(0.17, 0.125, 0.062) * light * 1.3 * waterLight, smoothstep(0.4, 3.0, streamScale) * 0.7); // mud carried down by a spate
-          body += skyColor(vec3(0.0, 1.0, 0.0)) * mix(0.018, 0.075, wind);
+          body += zenithSky * mix(0.018, 0.075, wind);
           float aeration = clamp(whiteWater * 1.5 + wakeFoam * 0.9, 0.0, 1.0);
           body = mix(body, vec3(0.2, 0.255, 0.2) * waterLight, aeration * 0.62);
           #ifdef TIDAL
@@ -890,8 +908,7 @@ WeirPool.createWater = (renderer, sky) => {
           float sparkle = sunSparkle(slope, toEye, drifted, dpdx, dpdy) * sunlit.x;
           if (sparkle > 0.0 && sunShadowReady > 0.5) {
             // Past the shadow map, a glint can only be where the mirrored picture is as bright as the sky round the sun.
-            float openSky = dot(skyColor(normalize(sunDirection + vec3(0.0, 0.2, 0.0))), vec3(0.333));
-            float unblocked = smoothstep(0.45, 0.85, dot(mirrored, vec3(0.333)) / openSky);
+            float unblocked = smoothstep(0.45, 0.85, dot(mirrored, vec3(0.333)) / sunOpenSkyLuma);
             sparkle *= mix(unblocked, 1.0, sunlit.y);
           }
           color += sunGlint * sparkle;

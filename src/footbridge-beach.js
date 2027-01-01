@@ -132,7 +132,18 @@ WeirPool.footbridgeBeach = (() => {
     return isBehind ? closestOnPolyline(x, z, CREST).distance < spread : inland > -margin;
   }
 
-  return { shore, shoreline, outline, CREST, locate, heightAt, shallowsAt, isEdge, isClearedOf };
+  return {
+    shore,
+    shoreline,
+    outline,
+    CREST,
+    locate,
+    heightAt,
+    shallowsAt,
+    isEdge,
+    isClearedOf,
+    region: REGION,
+  };
 })();
 
 /** Where the path down from the island's track meets the top of the beach's bank, and the unit direction down it. */

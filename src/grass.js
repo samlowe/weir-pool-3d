@@ -194,11 +194,23 @@ WeirPool.grass = (() => {
     );
   }
 
+  /** Metres, as the usual view would show them, from the camera to the nearest that a tuft in a sphere could be. */
+  const nearestTuft = (camera, { center, radius }) =>
+    ((camera.position.distanceTo(center) - radius) * USUAL_FOCUS) /
+    camera.projectionMatrix.elements[5];
+
+  /**
+   * Tell whether a square of tufts is near enough for any of them to be drawn, allowing for the camera's field of view.
+   * @param {THREE.Camera} camera The camera that looks.
+   * @param {THREE.Sphere} sphere What the square's tufts all lie in.
+   * @returns {boolean} Whether any has yet to shrink away.
+   */
+  const isTuftCellInRange = (camera, sphere) => nearestTuft(camera, sphere) < TUFTS_END.last;
+
   /** Draw only the tufts of a mesh that have not shrunk away at the camera's distance, and none in the water's reflection. */
   function limitTufts(renderer, scene, camera) {
     const { geometry, boundingSphere, userData } = this;
-    const distance = camera.position.distanceTo(boundingSphere.center) - boundingSphere.radius;
-    const nearest = (distance * USUAL_FOCUS) / camera.projectionMatrix.elements[5];
+    const nearest = nearestTuft(camera, boundingSphere);
     const share = (TUFTS_END.last - nearest) / (TUFTS_END.last - TUFTS_END.first);
     const isReflection = renderer.getRenderTarget() !== null;
     geometry.instanceCount = isReflection
@@ -266,14 +278,23 @@ WeirPool.grass = (() => {
     ];
   }
 
-  /** Choose the colour of a tuft in bytes, near that of the ground about it, or olive to straw on a slope. */
-  function chooseColor(painted, isRough, random) {
+  /**
+   * Choose the colour of a tuft in bytes, near that of the ground about it, or olive to straw on a slope.
+   * @param {number[]} painted The bytes of the ground's colour.
+   * @param {boolean} isRough Whether the tuft is of the rough grass on a slope.
+   * @param {() => number} random Gives the random numbers.
+   * @param {number[]} out Where to write the red, green and blue bytes.
+   * @returns {number[]} out.
+   */
+  function chooseColor(painted, isRough, random, out) {
     const [dryness, shade] = [random() ** 2, 0.88 + random() * 0.3];
-    const ground = painted.slice(0, 3);
-    const base = isRough
-      ? ROUGH.green.map((value, i) => lerp(lerp(value, ground[i], 0.35), ROUGH.dry[i], dryness))
-      : ground.map((value, i) => lerp(value, ROUGH.dry[i], dryness * 0.45));
-    return base.map((value) => clamp(Math.round(value * shade), 0, 255));
+    for (let i = 0; i < 3; i++) {
+      const base = isRough
+        ? lerp(lerp(ROUGH.green[i], painted[i], 0.35), ROUGH.dry[i], dryness)
+        : lerp(painted[i], ROUGH.dry[i], dryness * 0.45);
+      out[i] = clamp(Math.round(base * shade), 0, 255);
+    }
+    return out;
   }
 
   /** List the tufts along one step of a bank. */
@@ -301,9 +322,11 @@ WeirPool.grass = (() => {
         if (isVerge && isLawn(painted)) continue;
         const height = lerp(...heights, random() * (0.45 + lushness * 0.55));
         const y = isSlope && out < crest ? heightOnSlope(bank.profile, out) : LEVELS.ground;
+        const look = chooseColor(painted, isRough, random, [0, 0, 0, 0]);
+        look[3] = Math.floor(random() * 256);
         tufts.push({
           place: [x, y - 0.03, z, height * (isLawn(painted) && !isRough ? 0.55 : 1)],
-          look: [...chooseColor(painted, isRough, random), Math.floor(random() * 256)],
+          look,
         });
       }
       return tufts;
@@ -314,11 +337,18 @@ WeirPool.grass = (() => {
   function packTufts(tufts) {
     tufts.sort((a, b) => b.look[3] - a.look[3]);
     const box = new THREE.Box3();
-    for (const { place } of tufts) box.expandByPoint(new THREE.Vector3(...place));
+    const foot = new THREE.Vector3();
+    const places = new Float32Array(tufts.length * 4);
+    const looks = new Uint8Array(tufts.length * 4);
+    tufts.forEach(({ place, look }, i) => {
+      box.expandByPoint(foot.fromArray(place));
+      places.set(place, i * 4);
+      looks.set(look, i * 4);
+    });
     const { center, radius } = box.getBoundingSphere(new THREE.Sphere());
     return {
-      places: Float32Array.from(tufts.flatMap(({ place }) => place)),
-      looks: Uint8Array.from(tufts.flatMap(({ look }) => look)),
+      places,
+      looks,
       sphere: { center: center.toArray(), radius: radius + 1 },
     };
   }
@@ -361,5 +391,5 @@ WeirPool.grass = (() => {
     return [...cells.values()].map((tufts) => createTuftMesh(packTufts(tufts)));
   }
 
-  return { addDetail, createTufts, createTuftMesh, describeTuftMesh };
+  return { addDetail, createTufts, createTuftMesh, describeTuftMesh, isTuftCellInRange };
 })();

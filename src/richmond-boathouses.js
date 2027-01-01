@@ -11,8 +11,7 @@ WeirPool.richmondBoathouses = (() => {
   const { canvasTexture, pointInPolygon, rodBetween, seededRandom, toPoints } = util;
   const { ground: GROUND, tidal: TIDAL } = world.LEVELS;
   const DECK = pontoons.DECK_HEIGHT;
-  /** Height of the canoe club's low pontoons above the river. */
-  const CLUB_DECK = 0.34;
+  const { CLUB_DECK } = moorings;
 
   const builtIds = new Set([
     "91030817",
@@ -1517,16 +1516,8 @@ WeirPool.richmondBoathouses = (() => {
     ...WeirPool.richmondDrawDock.buildCars(),
     ...(globalThis.IS_REACH_WORKER
       ? []
-      : [
-          WeirPool.richmondCanoeClub.build({ deck: TIDAL + CLUB_DECK, frontBetween }),
-          WeirPool.richmondCafePeople.build(),
-        ]),
+      : [WeirPool.richmondCanoeClub.build(), WeirPool.richmondCafePeople.build()]),
     WeirPool.richmondWaterfront.build(ROW_LINE),
-  ];
-
-  /** Build the animated canoe club paddlers on the main thread after Worker hydration. */
-  const buildAnimatedActors = () => [
-    WeirPool.richmondCanoeClub.build({ deck: TIDAL + CLUB_DECK, frontBetween }),
   ];
 
   /** Stand a skiff on a pair of timber trestles on the quay. */
@@ -1568,6 +1559,5 @@ WeirPool.richmondBoathouses = (() => {
     listParts,
     riversideParts,
     build,
-    buildAnimatedActors,
   };
 })();

@@ -20,6 +20,8 @@ WeirPool.createWaterField = (renderer) => {
   const BEYOND_REACH = 150;
   /** Marks a square of the grid that has no tile. */
   const NO_LAYER = 255;
+  /** The greatest number that a half float holds. */
+  const HALF_LIMIT = 65504;
 
   const lockArea = tiles.grow(tiles.around(world.lockPools.flatMap(({ outline }) => outline)), 4);
   const allReaches = reaches.all();
@@ -54,10 +56,13 @@ WeirPool.createWaterField = (renderer) => {
     tilesByReach.set(reach.id, owned);
   }
 
+  /** Stand in for the beach's shallows where a tile is nowhere near the beach. */
+  const noShallows = () => 0;
+
   /** Write what is stored for a place: clearance or the like, shallows, and the pattern's current east and south in m/s. */
-  function writePlace(place, x, z) {
+  function writePlace(place, x, z, shallowsAt) {
     place[0] = isInside(lockArea, x, z) ? world.surfaceRoom(x, z) : world.clearance(x, z);
-    place[1] = footbridgeBeach.shallowsAt(x, z);
+    place[1] = shallowsAt(x, z);
     const isPastEnd = isBeyond(x, z);
     place[2] = isPastEnd ? outflow.x : (riverFlow.pattern.read(x, z, 0) ?? 0);
     place[3] = isPastEnd ? outflow.z : (riverFlow.pattern.read(x, z, 1) ?? 0);
@@ -74,32 +79,77 @@ WeirPool.createWaterField = (renderer) => {
     const currents = riverFlow.pattern.tileAt(tile);
     const isByLocks =
       minX < lockArea.maxX && maxX > lockArea.minX && minZ < lockArea.maxZ && maxZ > lockArea.minZ;
-    const isPlain = clearances && currents && !isByLocks && !isBeyond(minX, minZ);
+    const isPlain = clearances && currents !== undefined && !isBeyond(minX, minZ);
+    const beach = footbridgeBeach.region;
+    const isByBeach =
+      minX - 1 < beach.maxX &&
+      maxX + 1 > beach.minX &&
+      minZ - 1 < beach.maxZ &&
+      maxZ + 1 > beach.minZ;
+    const shallowsAt = isByBeach ? footbridgeBeach.shallowsAt : noShallows;
     const last = SPAN - 1;
     return (place, column, row) => {
       const [x, z] = [minX + column - 0.5, minZ + row - 0.5];
       if (!isPlain || !column || !row || column === last || row === last) {
-        writePlace(place, x, z);
+        writePlace(place, x, z, shallowsAt);
         return;
       }
       const cell = row * SPAN + column;
-      place[0] = clearances[cell];
-      place[1] = footbridgeBeach.shallowsAt(x, z);
-      place[2] = currents[cell * 2];
-      place[3] = currents[cell * 2 + 1];
+      place[0] = isByLocks && isInside(lockArea, x, z) ? world.surfaceRoom(x, z) : clearances[cell];
+      place[1] = shallowsAt(x, z);
+      place[2] = currents ? currents[cell * 2] : 0;
+      place[3] = currents ? currents[cell * 2 + 1] : 0;
     };
+  }
+
+  /**
+   * Build the tables that turn the sign and exponent of a 32-bit float into a half float, as THREE.DataUtils.toHalfFloat does.
+   * @returns {{base: Uint16Array, shift: Uint8Array}} For each of the 512 values of the top nine bits, the half float to start
+   *   from and how far to shift the mantissa before adding it.
+   */
+  function createHalfTables() {
+    const base = new Uint16Array(512);
+    const shift = new Uint8Array(512);
+    for (let i = 0; i < 256; i++) {
+      const exponent = i - 127;
+      let [start, drop] = [0x7c00, 13];
+      if (exponent < -27) [start, drop] = [0, 24];
+      else if (exponent < -14) [start, drop] = [0x0400 >> (-exponent - 14), -exponent - 1];
+      else if (exponent <= 15) start = (exponent + 15) << 10;
+      else if (exponent < 128) drop = 24;
+      base[i] = start;
+      base[i | 0x100] = start | 0x8000;
+      shift[i] = shift[i | 0x100] = drop;
+    }
+    return { base, shift };
+  }
+
+  const halfTables = createHalfTables();
+  const cellPlace = new Float64Array(CHANNELS);
+  const layerFloats = new Float32Array(LAYER_LENGTH);
+  const layerBits = new Uint32Array(layerFloats.buffer);
+
+  /** Turn the floats of a whole layer into half floats, dropping the bits that do not fit. */
+  function packHalfFloats(values) {
+    const { base, shift } = halfTables;
+    for (let i = 0; i < LAYER_LENGTH; i++) {
+      const bits = layerBits[i];
+      const top = bits >>> 23;
+      values[i] = base[top] + ((bits & 0x007fffff) >>> shift[top]);
+    }
   }
 
   /** Write a tile's layer of the texture into an array that holds nothing else. */
   function writeLayer(tile, values) {
-    const place = new Float64Array(CHANNELS);
     const writeCell = createCellWriter(tile);
     let at = 0;
     for (let r = 0; r < SPAN; r++)
       for (let c = 0; c < SPAN; c++) {
-        writeCell(place, c, r);
-        for (let k = 0; k < CHANNELS; k++) values[at++] = THREE.DataUtils.toHalfFloat(place[k]);
+        writeCell(cellPlace, c, r);
+        for (let k = 0; k < CHANNELS; k++)
+          layerFloats[at++] = util.clamp(cellPlace[k], -HALF_LIMIT, HALF_LIMIT);
       }
+    packHalfFloats(values);
   }
 
   /** Create the fixed-size rolling array texture and allocate it on the GPU immediately. */
@@ -147,17 +197,13 @@ WeirPool.createWaterField = (renderer) => {
     THREE.RGBAFormat,
     THREE.HalfFloatType,
   );
+  const patchOrigin = new THREE.Vector3();
   const patchCorner = new THREE.Box3(new THREE.Vector3(), new THREE.Vector3(SPAN - 1, SPAN - 1, 0));
 
   /** Upload one tile's HalfFloat data into a specific layer of the rolling pool texture. */
   function uploadLayer(tile, slot) {
     writeLayer(tile, patchValues);
-    renderer.copyTextureToTexture3D(
-      patchCorner,
-      new THREE.Vector3(0, 0, slot),
-      patchTexture,
-      fieldTiles,
-    );
+    renderer.copyTextureToTexture3D(patchCorner, patchOrigin.setZ(slot), patchTexture, fieldTiles);
   }
 
   /**

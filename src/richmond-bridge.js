@@ -6,31 +6,14 @@ WeirPool.richmondBridge = (() => {
   const { clamp, lerp, smoothstep, mergeParts, boxAt, rodBetween, seededRandom, canvasTexture } =
     WeirPool.util;
 
+  const { roadAt, pavementAt, pavementRise: PAVEMENT_RISE } = WeirPool.RICHMOND_BRIDGE;
+
   const HALF_WIDTH = 5.3;
-  /** How far the pavements stand above the road's profile. */
-  const PAVEMENT_RISE = 0.14;
   const FOOT = -3.5;
   const APPROACH = { from: -52, to: 202 };
   /** Where the arches' wall ends at each abutment, and how far the upstream balusters run on over the banks. */
   const BALUSTRADE = { from: 31.3, to: 122.7 };
   const BALUSTERS = { from: 18, to: 133.5 };
-  /** Road height as [s, y] points, which are rounded off into the hump. */
-  const ROAD_PROFILE = [
-    [-48, 2.7],
-    [-10, 5.2],
-    [10, 6.5],
-    [31, 7.5],
-    [45, 8.15],
-    [60, 8.7],
-    [77, 9],
-    [94, 8.7],
-    [108, 8.2],
-    [123, 7.7],
-    [140, 7.2],
-    [170, 6.8],
-    [202, 6.7],
-  ];
-  const ROUNDING = 6;
   /** River arches from Middlesex to Surrey, with the height of the underside of each crown. */
   const RIVER_ARCHES = [
     { span: 13.7, crown: 5.5, springing: 1.9 },
@@ -78,35 +61,6 @@ WeirPool.richmondBridge = (() => {
     tyre: 0x151515,
     cars: [0x2d4f7c, 0xc9c9c4],
   };
-
-  /** Straight-line height of the road before it is rounded off. */
-  function profileAt(s) {
-    const next = ROAD_PROFILE.findIndex(([at]) => at >= s);
-    if (next === 0) return ROAD_PROFILE[0][1];
-    if (next < 0) return ROAD_PROFILE[ROAD_PROFILE.length - 1][1];
-    const [s0, y0] = ROAD_PROFILE[next - 1];
-    const [s1, y1] = ROAD_PROFILE[next];
-    return lerp(y0, y1, (s - s0) / (s1 - s0));
-  }
-
-  const roadHeights = new Map();
-
-  /** Height of the road surface at a point along the bridge, worked out once for each. */
-  function roadAt(s) {
-    let height = roadHeights.get(s);
-    if (height !== undefined) return height;
-    let sum = 0;
-    for (let k = -ROUNDING; k <= ROUNDING; k++) sum += profileAt(s + k);
-    height = sum / (ROUNDING * 2 + 1);
-    roadHeights.set(s, height);
-    return height;
-  }
-
-  /** Height of the pavements at any distance along the bridge, between those worked out for whole metres. */
-  function pavementAt(s) {
-    const whole = Math.floor(s);
-    return lerp(roadAt(whole), roadAt(whole + 1), s - whole) + PAVEMENT_RISE;
-  }
 
   /** Describe an arch as part of a circle, with points along its underside from one springing to the other. */
   function archCurve({ centre, half, springing, floor = FOOT }) {
@@ -819,17 +773,6 @@ WeirPool.richmondBridge = (() => {
     return fence;
   }
 
-  /** Move something built along the bridge's own axes to where the bridge stands. */
-  function placementOf({ start, along, upstream }) {
-    return new THREE.Matrix4()
-      .makeBasis(
-        new THREE.Vector3(along[0], 0, along[1]),
-        new THREE.Vector3(0, 1, 0),
-        new THREE.Vector3(upstream[0], 0, upstream[1]),
-      )
-      .setPosition(start[0], 0, start[1]);
-  }
-
   /**
    * Build the bridge.
    * @returns {THREE.Object3D[]} The stonework, the road with its lamps and cars, balusters, walkway mesh, people and moving bus;
@@ -881,7 +824,7 @@ WeirPool.richmondBridge = (() => {
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }),
     );
     const balusters = createBalusters(stoneMaterial);
-    const placement = placementOf(site);
+    const placement = site.placement();
     masonry.name = "richmond-bridge-stone";
     fittings.name = "richmond-bridge-fittings";
     balusters.name = "richmond-bridge-balusters";
@@ -895,15 +838,5 @@ WeirPool.richmondBridge = (() => {
     return [...still, people, WeirPool.richmondBus.build(placement, roadAt)];
   }
 
-  /** Build the animated bridge actors (people and bus) on the main thread after Worker hydration. */
-  function buildAnimatedActors() {
-    const site = WeirPool.RICHMOND_BRIDGE;
-    const placement = placementOf(site);
-    return [
-      WeirPool.richmondBridgePeople.build(site, pavementAt),
-      WeirPool.richmondBus.build(placement, roadAt),
-    ];
-  }
-
-  return { build, buildAnimatedActors };
+  return { build };
 })();

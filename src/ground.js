@@ -482,16 +482,25 @@ WeirPool.ground = (() => {
     }
   }
 
-  /** Make a function that gives the bytes of a painted sheet's colour, with alpha, at a point within the rectangle it covers. */
-  const createColorReader =
-    (pixels, width, height, { minX, minZ }) =>
-    (x, z) => {
+  /**
+   * Make a function that reads a painted sheet's colour at a point.
+   * @param {Uint8ClampedArray} pixels The sheet's bytes, four to a pixel.
+   * @param {number} width The sheet's width in pixels.
+   * @param {number} height The sheet's height in pixels.
+   * @param {{minX: number, minZ: number}} covered The rectangle that the sheet covers.
+   * @returns {(x: number, z: number) => number[]} Gives the red, green, blue and alpha bytes at a point. Every call returns the
+   *   same array, so copy anything that has to outlast the next one.
+   */
+  function createColorReader(pixels, width, height, { minX, minZ }) {
+    const color = [0, 0, 0, 0];
+    return (x, z) => {
       const column = util.clamp(Math.floor((x - minX) * PIXELS_PER_METRE), 0, width - 1);
       const row = util.clamp(Math.floor((z - minZ) * PIXELS_PER_METRE), 0, height - 1);
-      return Array.from(
-        pixels.subarray((row * width + column) * 4, (row * width + column + 1) * 4),
-      );
+      const offset = (row * width + column) * 4;
+      for (let channel = 0; channel < 4; channel++) color[channel] = pixels[offset + channel];
+      return color;
     };
+  }
 
   /**
    * Lay a reach's ground directly as one batched layered-scenery mesh (plus plain land if any), slicing CPU sheet pixels

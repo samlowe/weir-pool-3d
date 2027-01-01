@@ -10,6 +10,8 @@ WeirPool.reachLoader = (() => {
   const inFlightData = new Map();
   /** Prior DOM <script> elements for reloadable data URLs so revisits replace them cleanly. */
   const dataElements = new Map();
+  /** URLs that already have a <link rel="preload"> element. */
+  const preloadedUrls = new Set();
 
   /** Wait ms milliseconds. */
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -79,8 +81,37 @@ WeirPool.reachLoader = (() => {
     return promise;
   }
 
-  /** Load an ordered list of JS code modules sequentially so parse-time dependencies resolve in order. */
+  /**
+   * Ask the browser to download scripts in parallel ahead of their <script> tags, without executing them. Skips file: pages and
+   * anything already loaded, loading or preloaded. A failure is ignored, as the script's own tag retries and reports it. The links have no crossorigin attribute, to match how the tags fetch.
+   * @param {string[]} urls Script paths relative to index.html.
+   */
+  function preloadScripts(urls) {
+    if (location.protocol === "file:") return;
+    for (const url of urls) {
+      if (preloadedUrls.has(url) || loadedCode.has(url)) continue;
+      if (inFlightData.has(url) || dataElements.has(url)) continue;
+      const link = document.createElement("link");
+      link.rel = "preload";
+      link.as = "script";
+      link.href = url;
+      link.dataset.lazyReach = "1";
+      link.onerror = () => {
+        link.remove();
+        preloadedUrls.delete(url);
+      };
+      preloadedUrls.add(url);
+      document.head.append(link);
+    }
+  }
+
+  /**
+   * Load JS code modules, downloading them in parallel but executing them in order so parse-time dependencies resolve.
+   * @param {string[]} urls Script paths relative to index.html.
+   * @returns {Promise<void>}
+   */
   async function loadScripts(urls) {
+    preloadScripts(urls);
     for (const url of urls) await loadScript(url);
   }
 
@@ -108,14 +139,14 @@ WeirPool.reachLoader = (() => {
   }
 
   /**
-   * Load all required scenery code scripts for a reach (shared helpers + deps + reach scripts + mainThreadActors).
+   * List the code scripts of a reach in execution order (shared helpers, deps, reach scripts, then mainThreadActors).
    * @param {string} id Reach id in WeirPool.REACH_MANIFEST.
    * @param {{includeMainActors?: boolean, includeScenery?: boolean}} [options]
-   * @returns {Promise<void>}
+   * @returns {string[]} Script paths, empty for a reach that is not in the manifest.
    */
-  async function loadReachCode(id, { includeMainActors = true, includeScenery = true } = {}) {
+  function listReachScripts(id, { includeMainActors = true, includeScenery = true } = {}) {
     const manifest = WeirPool.REACH_MANIFEST?.[id];
-    if (!manifest) return;
+    if (!manifest) return [];
     const urls = [];
     if (includeScenery) {
       urls.push(...(WeirPool.SHARED_SCENERY_SCRIPTS ?? []), ...manifest.deps, ...manifest.scripts);
@@ -123,7 +154,17 @@ WeirPool.reachLoader = (() => {
     if (includeMainActors) {
       urls.push(...(manifest.mainThreadActors ?? []));
     }
-    await loadScripts(urls);
+    return urls;
+  }
+
+  /**
+   * Load the code scripts of a reach.
+   * @param {string} id Reach id in WeirPool.REACH_MANIFEST.
+   * @param {{includeMainActors?: boolean, includeScenery?: boolean}} [options] As for listReachScripts.
+   * @returns {Promise<void>}
+   */
+  async function loadReachCode(id, options) {
+    await loadScripts(listReachScripts(id, options));
   }
 
   /**
@@ -140,6 +181,8 @@ WeirPool.reachLoader = (() => {
   return {
     loadScript,
     loadScripts,
+    preloadScripts,
+    listReachScripts,
     loadDataScript,
     loadReachCode,
     loadReachBake,

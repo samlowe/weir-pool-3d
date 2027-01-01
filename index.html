@@ -53,7 +53,7 @@
     <script>
       /** Swap the loading spinner for an explanation and a retry button if start-up fails. */
       function showLoadingFailure(event) {
-        if (event.target instanceof HTMLScriptElement && event.target.dataset.lazyReach) return;
+        if (event.target.dataset?.lazyReach) return;
         const loading = document.getElementById("loading");
         if (!loading) return;
         const isDownloadFailure = event.target instanceof HTMLScriptElement;

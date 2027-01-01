@@ -461,6 +461,84 @@ WeirPool.RICHMOND_BRIDGE = {
   },
 };
 
+Object.assign(
+  WeirPool.RICHMOND_BRIDGE,
+  (() => {
+    /** How far the pavements stand above the road's profile. */
+    const PAVEMENT_RISE = 0.14;
+    /** Road height as [s, y] points, which are rounded off into the hump. */
+    const ROAD_PROFILE = [
+      [-48, 2.7],
+      [-10, 5.2],
+      [10, 6.5],
+      [31, 7.5],
+      [45, 8.15],
+      [60, 8.7],
+      [77, 9],
+      [94, 8.7],
+      [108, 8.2],
+      [123, 7.7],
+      [140, 7.2],
+      [170, 6.8],
+      [202, 6.7],
+    ];
+    const ROUNDING = 6;
+    const roadHeights = new Map();
+
+    /** Straight-line height of the road before it is rounded off. */
+    function profileAt(s) {
+      const next = ROAD_PROFILE.findIndex(([at]) => at >= s);
+      if (next === 0) return ROAD_PROFILE[0][1];
+      if (next < 0) return ROAD_PROFILE[ROAD_PROFILE.length - 1][1];
+      const [s0, y0] = ROAD_PROFILE[next - 1];
+      const [s1, y1] = ROAD_PROFILE[next];
+      return WeirPool.util.lerp(y0, y1, (s - s0) / (s1 - s0));
+    }
+
+    /**
+     * Find the height of the road surface at a point along the bridge, worked out once for each.
+     * @param {number} s Metres along it from its Middlesex end.
+     * @returns {number} Height in metres.
+     */
+    function roadAt(s) {
+      let height = roadHeights.get(s);
+      if (height !== undefined) return height;
+      let sum = 0;
+      for (let k = -ROUNDING; k <= ROUNDING; k++) sum += profileAt(s + k);
+      height = sum / (ROUNDING * 2 + 1);
+      roadHeights.set(s, height);
+      return height;
+    }
+
+    /**
+     * Find the height of the pavements at any distance along the bridge, between those worked out for whole metres.
+     * @param {number} s Metres along it from its Middlesex end.
+     * @returns {number} Height in metres.
+     */
+    function pavementAt(s) {
+      const whole = Math.floor(s);
+      return WeirPool.util.lerp(roadAt(whole), roadAt(whole + 1), s - whole) + PAVEMENT_RISE;
+    }
+
+    /**
+     * Make the transform that moves something built along the bridge's own axes to where the bridge stands.
+     * @returns {THREE.Matrix4} A new matrix.
+     */
+    function placement() {
+      const { start, along, upstream } = WeirPool.RICHMOND_BRIDGE;
+      return new THREE.Matrix4()
+        .makeBasis(
+          new THREE.Vector3(along[0], 0, along[1]),
+          new THREE.Vector3(0, 1, 0),
+          new THREE.Vector3(upstream[0], 0, upstream[1]),
+        )
+        .setPosition(start[0], 0, start[1]);
+    }
+
+    return { pavementRise: PAVEMENT_RISE, roadAt, pavementAt, placement };
+  })(),
+);
+
 /**
  * The beer garden of the White Cross at Richmond, on its wall above the river, as tableCompany.placePatrons of src/table-company.js takes:
  * places are metres along the row that the pub is in, from its corner by the bridge, and metres inland.

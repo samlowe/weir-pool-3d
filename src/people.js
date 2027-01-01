@@ -435,35 +435,54 @@ WeirPool.people = (() => {
 
     /** Convert a point in the figure's space to local [x, y, z]. */
     in(x, y, z) {
+      return this.inInto(x, y, z, [0, 0, 0]);
+    }
+
+    /** Convert as in does, writing into an array that the caller reuses, so that distance functions need not make one. */
+    inInto(x, y, z, out) {
       const px = x - this.position.x;
       const py = y - this.position.y;
       const pz = z - this.position.z;
       const m = this.axes;
-      return [
-        px * m[0] + py * m[1] + pz * m[2],
-        px * m[4] + py * m[5] + pz * m[6],
-        px * m[8] + py * m[9] + pz * m[10],
-      ];
+      out[0] = px * m[0] + py * m[1] + pz * m[2];
+      out[1] = px * m[4] + py * m[5] + pz * m[6];
+      out[2] = px * m[8] + py * m[9] + pz * m[10];
+      return out;
     }
 
     /** Place a locally described shape. */
     place(shape) {
-      return (x, y, z) => shape(...this.in(x, y, z));
+      const local = [0, 0, 0];
+      return (x, y, z) => {
+        this.inInto(x, y, z, local);
+        return shape(local[0], local[1], local[2]);
+      };
     }
   }
 
-  /** Find the direction away from a shape's surface, from its distances at the corners of a small tetrahedron. */
-  function gradient(shape, x, y, z) {
+  /**
+   * Find the direction away from a shape's surface, from its distances at the corners of a small tetrahedron.
+   * @param {Function} shape Distance function.
+   * @param {number} x Where to look from.
+   * @param {number} y Where to look from.
+   * @param {number} z Where to look from.
+   * @param {number[]} [out] Where to write the direction; a new array if left out.
+   * @returns {number[]} The unit direction, or zero where the shape is level.
+   */
+  function gradient(shape, x, y, z, out = [0, 0, 0]) {
     const e = 0.002;
-    const [a, b, c, d] = [
-      shape(x + e, y - e, z - e),
-      shape(x - e, y - e, z + e),
-      shape(x - e, y + e, z - e),
-      shape(x + e, y + e, z + e),
-    ];
-    const slope = [a - b - c + d, c + d - a - b, b + d - a - c];
-    const length = Math.hypot(...slope) || 1;
-    return slope.map((value) => value / length);
+    const a = shape(x + e, y - e, z - e);
+    const b = shape(x - e, y - e, z + e);
+    const c = shape(x - e, y + e, z - e);
+    const d = shape(x + e, y + e, z + e);
+    const slopeX = a - b - c + d;
+    const slopeY = c + d - a - b;
+    const slopeZ = b + d - a - c;
+    const length = Math.hypot(slopeX, slopeY, slopeZ) || 1;
+    out[0] = slopeX / length;
+    out[1] = slopeY / length;
+    out[2] = slopeZ / length;
+    return out;
   }
 
   /** Sample a shape over a grid, leaping across samples known to be far from its surface. */
@@ -491,6 +510,25 @@ WeirPool.people = (() => {
   }
 
   /**
+   * Join with two triangles the vertices of the four grid cells around an edge that the surface crosses, if all four have one.
+   * @param {number[][]} triangles Where to add them.
+   * @param {Int32Array} lookup The vertex of each cell, or -1.
+   * @param {number} base The last of the four cells.
+   * @param {number} s1 Index step back to the cells beside it one way.
+   * @param {number} s2 Index step back to the cells beside it the other way.
+   * @param {boolean} isInside Whether the edge starts inside the shape, which decides which way the triangles face.
+   */
+  function joinCells(triangles, lookup, base, s1, s2, isInside) {
+    const v0 = lookup[base];
+    const v1 = base >= s1 ? lookup[base - s1] : -1;
+    const v2 = base >= s1 + s2 ? lookup[base - s1 - s2] : -1;
+    const v3 = base >= s2 ? lookup[base - s2] : -1;
+    if ((v0 | v1 | v2 | v3) < 0) return;
+    if (isInside) triangles.push([v0, v1, v2], [v0, v2, v3]);
+    else triangles.push([v3, v2, v1], [v3, v1, v0]);
+  }
+
+  /**
    * Turn a shape into a mesh by surface nets, settling each vertex on to the true surface.
    * @param {Function} shape Distance function.
    * @param {THREE.Box3} box Region to search.
@@ -511,6 +549,7 @@ WeirPool.people = (() => {
     );
     const offsets = corners.map(([x, y, z]) => x + y * strides[1] + z * strides[2]);
     const lookup = new Int32Array(values.length).fill(-1);
+    const at = new Float32Array(8);
     const vertices = [];
     const triangles = [];
     for (let k = 0; k < nz - 1; k++) {
@@ -518,29 +557,29 @@ WeirPool.people = (() => {
         for (let i = 0; i < nx - 1; i++) {
           const base = i + j * strides[1] + k * strides[2];
           if (!isCrossed(values, base, offsets)) continue;
-          const at = offsets.map((offset) => values[base + offset]);
-          const sum = [0, 0, 0];
+          for (let corner = 0; corner < 8; corner++) at[corner] = values[base + offsets[corner]];
+          let sumX = 0;
+          let sumY = 0;
+          let sumZ = 0;
           let crossings = 0;
           for (const [a, b] of edges) {
             if (at[a] < 0 === at[b] < 0) continue;
             const t = at[a] / (at[a] - at[b]);
-            for (let axis = 0; axis < 3; axis++)
-              sum[axis] += lerp(corners[a][axis], corners[b][axis], t);
+            sumX += lerp(corners[a][0], corners[b][0], t);
+            sumY += lerp(corners[a][1], corners[b][1], t);
+            sumZ += lerp(corners[a][2], corners[b][2], t);
             crossings++;
           }
           lookup[base] = vertices.length;
           vertices.push([
-            origin.x + (i + sum[0] / crossings) * cell,
-            origin.y + (j + sum[1] / crossings) * cell,
-            origin.z + (k + sum[2] / crossings) * cell,
+            origin.x + (i + sumX / crossings) * cell,
+            origin.y + (j + sumY / crossings) * cell,
+            origin.z + (k + sumZ / crossings) * cell,
           ]);
           for (let axis = 0; axis < 3; axis++) {
             if (at[0] < 0 === at[1 << axis] < 0) continue;
             const [s1, s2] = [strides[(axis + 1) % 3], strides[(axis + 2) % 3]];
-            const quad = [base, base - s1, base - s1 - s2, base - s2].map((index) => lookup[index]);
-            if (quad.some((index) => index === undefined || index < 0)) continue;
-            const [a, b, c, d] = at[0] < 0 ? quad : quad.reverse();
-            triangles.push([a, b, c], [a, c, d]);
+            joinCells(triangles, lookup, base, s1, s2, at[0] < 0);
           }
         }
       }
@@ -549,12 +588,14 @@ WeirPool.people = (() => {
     return { vertices, normals, triangles };
   }
 
+  const stepDirection = [0, 0, 0];
+
   /** Move a vertex on to a shape's surface and return the surface normal there. */
   function settle(shape, vertex, cell) {
-    const direction = gradient(shape, ...vertex);
-    const distance = clamp(shape(...vertex), -cell, cell);
+    const direction = gradient(shape, vertex[0], vertex[1], vertex[2], stepDirection);
+    const distance = clamp(shape(vertex[0], vertex[1], vertex[2]), -cell, cell);
     for (let axis = 0; axis < 3; axis++) vertex[axis] -= direction[axis] * distance;
-    return gradient(shape, ...vertex);
+    return gradient(shape, vertex[0], vertex[1], vertex[2]);
   }
 
   /* ---------- Posing ---------- */
@@ -792,8 +833,9 @@ WeirPool.people = (() => {
       collarPoints.slice(1).map((point, i) => limb(collarPoints[i], point, 0.034)),
       0.02,
     );
+    const local = [0, 0, 0];
     return (x, y, z) => {
-      const [cx, cy, cz] = chest.in(x, y, z);
+      const [cx, cy, cz] = chest.inInto(x, y, z, local);
       const front = smoothstep(-0.02, 0.07, cz);
       const pouch =
         front * Math.exp(-(((Math.abs(cx) - 0.105) / 0.075) ** 2) - ((cy - 0.05) / 0.12) ** 2);
@@ -870,12 +912,13 @@ WeirPool.people = (() => {
       0.03,
     );
     const leg = limb(knee.clone().lerp(ankle, 0.52), ankle, 0.083, 0.056);
+    const local = [0, 0, 0];
     const shape = (x, y, z) => {
-      const local = frame.in(x, y, z);
-      const cut = -0.04 - Math.hypot(...local) + 1;
+      frame.inInto(x, y, z, local);
+      const cut = -0.04 - Math.hypot(local[0], local[1], local[2]) + 1;
       return blend(
         leg(x, y, z),
-        overlapOf(foot(...local), Math.min(-local[1] - 0.09, cut), 0.012),
+        overlapOf(foot(local[0], local[1], local[2]), Math.min(-local[1] - 0.09, cut), 0.012),
         0.035,
       );
     };

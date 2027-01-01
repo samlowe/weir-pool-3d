@@ -141,9 +141,6 @@ WeirPool.world = (() => {
   const lowerBanks = lastReach
     ? [lastReach.map, lastReach.map.stub].flatMap(listMappedBanks)
     : [downstreamWater, beyondWater].flatMap(listBanks);
-  /** Width in metres of the squares that those banks are sorted into. */
-  const BANK_SQUARE = 40;
-  const banksBySquare = new Map();
   const MALLARD_PLACE = createMallardMoorings();
   /** The gates between the tidal river and the launch and barge locks, which stand open. */
   const tidalGates = lockGates.filter(
@@ -1272,7 +1269,10 @@ WeirPool.world = (() => {
   const measuredReaches = listMeasuredReaches();
   const coarseAreas = [bounds, ...lowerReaches.map((reach) => reach.bounds), beyondArea];
 
-  /** Check whether a pre-baked coarse grid matches the live coarse drawing fingerprint. */
+  /**
+   * Measure the whole river roughly, or take it from the pre-baked grid if that matches the live drawing.
+   * @returns {object|null} The grid, as from measureCoarsely, or null with only the weir's reach.
+   */
   function createCoarseClearance() {
     if (!lowerReaches.length) return null;
     const coarseArea = WeirPool.clearanceField.coarseAreaOf(coarseAreas);
@@ -1304,9 +1304,9 @@ WeirPool.world = (() => {
         return WeirPool.clearanceField.measureCoarsely(coarseAreas, drawAllWater, values);
       }
     }
-    const reader = measureCoarsely(coarseAreas, drawAllWater);
+    const grid = measureCoarsely(coarseAreas, drawAllWater);
     bakedFields?.recordSource("coarse", "clearance", baked ? "worked out (stale)" : "worked out");
-    return reader;
+    return grid;
   }
 
   /** Pre-validate weir's clearance fingerprint before clearanceField.create runs so boot uses baked weir immediately. */
@@ -1315,8 +1315,12 @@ WeirPool.world = (() => {
     WeirPool.bakedFields.scanManifest([weirDesc], () => ({}));
   }
   const clearanceField = WeirPool.clearanceField.create(measuredReaches, { eagerIds: ["weir"] });
-  /** Rough clearance for places without a tile. With only the weir's reach there are none short of its downstream edge. */
-  const clearanceInland = createCoarseClearance();
+  /** What clearance goes by in places without a tile, as plain data that can be sent to the Worker for it to do the same. */
+  const untiledWater = {
+    inland: createCoarseClearance(),
+    beyond: { area: beyondArea, water: beyondWater, islands: lowerIslands, banks: lowerBanks },
+  };
+  const clearanceElsewhere = WeirPool.clearanceField.readUntiled(untiledWater);
   const asLastCache = new Map();
   /** Reaches whose clearance, current, GPU fieldTiles, and tidal water surface are all ready for simulation. */
   const simulatedReaches = new Set(["weir"]);
@@ -1435,53 +1439,9 @@ WeirPool.world = (() => {
   /** Test whether a point lies in one of the reaches, and short of the line that the lifeboat may not pass. */
   const isOnMap = (x, z) => reaches.at(x, z) !== undefined && limitRoom(x, z) > 0;
 
-  /** Tell whether a point is in the river past the last reach, or near it. */
-  const isByBeyondWater = (x, z) =>
-    x > beyondArea.minX && x < beyondArea.maxX && z > beyondArea.minZ && z < beyondArea.maxZ;
-
-  /** Square of the distance from a point to a stretch of bank, in metres. */
-  function squareToBank(x, z, [[ax, az], [bx, bz]]) {
-    const [dx, dz] = [bx - ax, bz - az];
-    const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
-    return (x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2;
-  }
-
-  /**
-   * List the stretches of bank past the last reach that may be the nearest to a point, out of all of them, which are too many to
-   * search each time. They are found once for each square of the map that is asked about.
-   */
-  function banksNear(x, z) {
-    const [column, row] = [Math.floor(x / BANK_SQUARE), Math.floor(z / BANK_SQUARE)];
-    const square = `${column},${row}`;
-    if (!banksBySquare.has(square)) {
-      const middle = [(column + 0.5) * BANK_SQUARE, (row + 0.5) * BANK_SQUARE];
-      const distances = lowerBanks.map((bank) => Math.sqrt(squareToBank(...middle, bank)));
-      const furthest = Math.min(...distances) + BANK_SQUARE * Math.SQRT2 + 1;
-      banksBySquare.set(
-        square,
-        lowerBanks.filter((_, i) => distances[i] <= furthest),
-      );
-    }
-    return banksBySquare.get(square);
-  }
-
-  /** Metres of water around a point past the downstream edge of the modelled area; negative on land. */
-  function clearanceBeyond(x, z) {
-    let nearest = Infinity;
-    for (const bank of banksNear(x, z)) nearest = Math.min(nearest, squareToBank(x, z, bank));
-    const isAfloat =
-      pointInPolygon(x, z, beyondWater) &&
-      !lowerIslands.some((island) => pointInPolygon(x, z, island));
-    return Math.sqrt(nearest) * (isAfloat ? 1 : -1);
-  }
-
   /** Metres of open tidal water around a point; negative on land or inside an obstacle. */
   function clearance(x, z) {
-    const room = clearanceField.at(x, z);
-    if (room !== undefined) return room;
-    return clearanceInland && !isByBeyondWater(x, z)
-      ? clearanceInland(x, z)
-      : clearanceBeyond(x, z);
+    return clearanceField.at(x, z) ?? clearanceElsewhere(x, z);
   }
 
   /** Describe the as-if-last clearance area and callbacks for a reach (null for the last reach). */
@@ -1666,6 +1626,7 @@ WeirPool.world = (() => {
     downstreamPiers,
     mooredBoats,
     mooredNarrowboats,
+    untiledWater,
     takeRaster: clearanceField.takeRaster,
     clearanceTileAt: clearanceField.tileAt,
     ensureReach,

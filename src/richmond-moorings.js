@@ -8,6 +8,9 @@
 WeirPool.richmondMoorings = (() => {
   const { walk, besideLine, outlineOf, outlinesOf } = WeirPool.moorings;
 
+  /** Height of the canoe club's low pontoons above the river. */
+  const CLUB_DECK = 0.34;
+
   /**
    * Floating pontoons, each by the line along its middle and half its width. The landing stage is drawn 4.2 m out from where
    * OpenStreetMap has it, as the mapped water stops at its river side.
@@ -304,6 +307,7 @@ WeirPool.richmondMoorings = (() => {
   }
 
   return {
+    CLUB_DECK,
     boats,
     houseboats,
     /** The other boats that src/houseboats.js builds. */

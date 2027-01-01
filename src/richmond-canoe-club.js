@@ -56,6 +56,20 @@ WeirPool.richmondCanoeClub = (() => {
     ],
   };
 
+  /**
+   * Describe the axes of a front running from one map point to another at a height.
+   * @returns {{angle: number, at: function(number, number, number): number[]}} at() turns metres along the front, up from the
+   *   base and back from the front into a world position.
+   */
+  function frontBetween([ax, az], [bx, bz], base) {
+    const length = Math.hypot(bx - ax, bz - az);
+    const [dx, dz] = [(bx - ax) / length, (bz - az) / length];
+    return {
+      angle: Math.atan2(dx, dz),
+      at: (u, y, v = 0) => [ax + dx * u + dz * v, base + y, az + dz * u - dx * v],
+    };
+  }
+
   /** Find how far along the round's walk and turn people are, and whether their feet are moving. */
   function roundAt(time) {
     const t = time % ROUND.at(-1)[0];
@@ -141,14 +155,11 @@ WeirPool.richmondCanoeClub = (() => {
 
   /**
    * Build the club's people and the kayak that two of them carry.
-   * @param {object} options
-   * @param {number} options.deck Height of the pontoons' decks.
-   * @param {Function} options.frontBetween Lay out a front from one map point to another at a height, as
-   *   src/richmond-boathouses.js does.
    * @returns {THREE.SkinnedMesh} One mesh, which moves itself each time it is drawn.
    */
-  function build({ deck, frontBetween }) {
+  function build() {
     const { createRig, addFigure, hangHand, settle } = WeirPool.figures;
+    const deck = WeirPool.world.LEVELS.tidal + moorings.CLUB_DECK;
     const rig = createRig();
     const [centreX, centreZ] = moorings.stages.canoeClub.line[1];
     const frontOf = (stage) => {
