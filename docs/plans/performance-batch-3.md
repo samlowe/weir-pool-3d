@@ -2,7 +2,7 @@
 
 **Status:** Outline. Needs a detailed design before it is implemented.
 
-Follows [Batch 1](done/performance-batch-1.md), and does not depend on [Batch 2](performance-batch-2.md). Covers items 5 to 7 and the rest of items 1 and 4 of the [v0.3 performance review](../reviews/performance-review-v0.3.md), whose figures are quoted here. They were measured before Batch 1, so measure again first.
+Follows [Batch 1](done/performance-batch-1.md), and does not depend on Batch 2, which was [cancelled](../reviews/performance-review-v0.3.md#batch-2-results-cancelled). Covers items 5 to 7 and the rest of items 1 and 4 of the [v0.3 performance review](../reviews/performance-review-v0.3.md), whose figures are quoted here. They were measured before Batch 1, so measure again first.
 
 ## Goal
 

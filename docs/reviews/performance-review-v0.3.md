@@ -1,6 +1,6 @@
 # Performance Review (v0.3 — Post-Realism & Bundling)
 
-> Batch 1 of these recommendations has been implemented: see the [plan](../plans/done/performance-batch-1.md) and [release notes](../release-notes/performance-batch-1.md).
+> Batch 1 of these recommendations has been implemented: see the [plan](../plans/done/performance-batch-1.md) and [release notes](../release-notes/performance-batch-1.md). Batch 2 was [prototyped and cancelled](#batch-2-results-cancelled).
 
 A follow-up performance review of **Teddington Weir Pool** (`weir-pool-3d`) on `main` (`0e450c4`, v0.3.1), following completion of [Phases 1–3](../plans/done/phase-3-performance.md), production bundling ([`tools/build-dist.mjs`](../../tools/build-dist.mjs)), and the realism pass (`surfaceEffects`, `ambientOcclusion`, `waterShadows`, `sharpClouds`, `grassDetail`, `grassTufts`, detailed moored boats, and skinned crowds).
 
@@ -199,5 +199,39 @@ To deliver the largest immediate win for **both runtime smoothness and start-up 
    - Tag `cruisers.moor()` with `userData.staysApart = true` (eliminating un-instanced 17 MB boat duplication in lower reaches) and cache `ordinary-buildings` textures once across reaches.
 
 ### Follow-Up Batches
-- **Batch 2 (Big structural win, strictly lossless):** Preserve indices in `util.mergeParts()`, batch `weir` static scenery through `layeredScenery.gather()`, split `weir-terrace-people` per pub (with static pose past 160 m), and make `weir` streamable/evictable.
+- **Batch 2 ([cancelled](#batch-2-results-cancelled)):** Preserve indices in `util.mergeParts()`, batch `weir` static scenery through `layeredScenery.gather()`, split `weir-terrace-people` per pub (with static pose past 160 m), and make `weir` streamable/evictable.
 - **Batch 3 (Shader & A/B-verified GPU wins):** Pre-baked 3D/2D noise textures for `surfaceEffects` / `grassDetail`, LOD 1 in `plantBatches` shadow pass, reflection MSAA/LOD A/B tests, and right-sizing oversized `CanvasTexture`s.
+
+---
+
+## Batch 2 Results (Cancelled)
+
+Batch 2 was prototyped after Batch 1 and **cancelled, as it made no frames faster**. The prototype gathered the weir's plain scenery by group, joined the two finishes of each fleet of moored cruisers into one mesh, and split the Ferry Road customers into three clusters.
+
+It did cut the draw calls, though by less than item 2 predicts (one frame at the usual start, `?sky=afternoon`):
+
+| Draw calls (triangles) | After Batch 1 | Prototype |
+| --- | ---: | ---: |
+| Main view | 181 (1,326k) | 140 (1,394k) |
+| Reflection | 170 (828k) | 127 (894k) |
+| Shadows | 66 (740k) | 44 (735k) |
+| **Total** | **417 (2,894k)** | **311 (3,023k)** |
+
+But that did not help on an integrated AMD Radeon 880M, at 1280×720 and Tier 0. Each figure is the median of 240 frames:
+
+| Round | Whole frame, after Batch 1 | Whole frame, prototype | Scene appears, after Batch 1 | Scene appears, prototype |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 8.4 ms | 9.4 ms | 5.8 s | 6.4 s |
+| 2 | 6.9 ms | 8.1 ms | 5.9 s | 6.7 s |
+| 3 (disturbed) | 7.6 ms | 11.5 ms | 6.0 s | 9.3 s |
+
+These are rough, as the machine was doing other work and a repeat at 1920×1200 was not finished. They show no sign of a gain, and a later start.
+
+Also found:
+
+- **Batching the weir is not lossless.** Gathering clips colours brighter than 1, which would darken the grass at Manor Road Flats, and rounds normals and colours to bytes.
+- **`util.mergeParts()` cannot simply keep indices.** Contact shading skips indexed meshes, and needs separate triangles to work on.
+- **Customers already hold still** beyond 160 m.
+- **Releasing the weir** far downstream would save memory and start-up time, but not frame time. It has [its own outline](../plans/weir-eviction.md).
+
+**For later batches:** prototype on real graphics hardware before designing in detail. Draw calls are a poor guide to frame time here.
