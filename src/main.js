@@ -101,8 +101,11 @@
   const SLIPWAY_TRAVEL = 30;
   /** Share of the haze distance beyond which scenery is omitted from rippled water reflections. */
   const REFLECTION_HAZE_SHARE = 1.0;
-  /** Effective-distance thresholds (metres at 50 deg FOV) for foliage LOD with hysteresis (both main view and reflections avoid visible mid-range swaps). */
-  const LOD_THRESHOLDS = { enter1: 700, exit1: 650, reflection2: 700 };
+  /**
+   * Effective-distance thresholds (metres at 50 deg FOV) for foliage LOD in the main view, with hysteresis. Each quality tier sets its
+   * own for reflections, as reflectionLodDistance.
+   */
+  const LOD_THRESHOLDS = { enter1: 700, exit1: 650 };
   const TAN_HALF_BASE_FOV = Math.tan(THREE.MathUtils.degToRad(25));
   /** Squared boat displacement (metres^2) that forces a shadow refresh under 30 Hz shadow cadence. */
   const SHADOW_MOVE_LIMIT_SQ = 3 * 3;
@@ -112,6 +115,8 @@
     {
       reflectionEdge: 768,
       reflectionInterval: 1,
+      reflectionSamples: 4,
+      reflectionLodDistance: 700,
       shadowPixels: 2048,
       shadowInterval: 1,
       lodScale: 1.0,
@@ -120,6 +125,8 @@
     {
       reflectionEdge: 640,
       reflectionInterval: 1,
+      reflectionSamples: 0,
+      reflectionLodDistance: 250,
       shadowPixels: 2048,
       shadowInterval: 1,
       lodScale: 1.0,
@@ -128,6 +135,8 @@
     {
       reflectionEdge: 512,
       reflectionInterval: 1,
+      reflectionSamples: 0,
+      reflectionLodDistance: 250,
       shadowPixels: 1024,
       shadowInterval: 2,
       lodScale: 0.95,
@@ -136,6 +145,8 @@
     {
       reflectionEdge: 512,
       reflectionInterval: 1,
+      reflectionSamples: 0,
+      reflectionLodDistance: 250,
       shadowPixels: 1024,
       shadowInterval: 2,
       lodScale: 0.9,
@@ -144,6 +155,8 @@
     {
       reflectionEdge: 512,
       reflectionInterval: 1,
+      reflectionSamples: 0,
+      reflectionLodDistance: 250,
       shadowPixels: 1024,
       shadowInterval: 2,
       lodScale: 0.85,
@@ -152,6 +165,8 @@
     {
       reflectionEdge: 448,
       reflectionInterval: 1,
+      reflectionSamples: 0,
+      reflectionLodDistance: 250,
       shadowPixels: 1024,
       shadowInterval: 2,
       lodScale: 0.8,
@@ -583,7 +598,8 @@
   /** Select the foliage LOD level for a visible plant batch using FOV-scaled distance and hysteresis. */
   function updatePlantLod(piece, plantLod, effectiveDist, lodScale, isReflection) {
     if (isReflection) {
-      const reflectionLod = effectiveDist < LOD_THRESHOLDS.reflection2 * lodScale ? 1 : 2;
+      const { reflectionLodDistance } = QUALITY_TIERS[tierIndex];
+      const reflectionLod = effectiveDist < reflectionLodDistance * lodScale ? 1 : 2;
       WeirPool.plantBatches.setLod(piece, reflectionLod);
       return;
     }
@@ -1044,6 +1060,7 @@
     water.setReflectionQuality({
       maxEdge: tier.reflectionEdge,
       interval: tier.reflectionInterval,
+      samples: tier.reflectionSamples,
     });
     pendingShadowPixels = tier.shadowPixels;
     shadowInterval = tier.shadowInterval;

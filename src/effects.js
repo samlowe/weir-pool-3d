@@ -8,7 +8,7 @@ WeirPool.effects = (() => {
     waterShadows: { isEnabled: true, lastTier: 1 },
     sharpClouds: { isEnabled: true, lastTier: 2 },
     ambientOcclusion: { isEnabled: true, lastTier: Infinity },
-    surfaceRelief: { isEnabled: true, lastTier: 1 },
+    surfaceRelief: { isEnabled: true, lastTier: 0 },
     weathering: { isEnabled: true, lastTier: 2 },
     grassDetail: { isEnabled: true, lastTier: 2 },
     grassTufts: { isEnabled: true, lastTier: 1 },

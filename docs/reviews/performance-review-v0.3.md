@@ -1,6 +1,6 @@
 # Performance Review (v0.3 — Post-Realism & Bundling)
 
-> Batch 1 of these recommendations has been implemented: see the [plan](../plans/done/performance-batch-1.md) and [release notes](../release-notes/performance-batch-1.md). Batch 2 was [prototyped and cancelled](#batch-2-results-cancelled).
+> Batch 1 of these recommendations has been implemented: see the [plan](../plans/done/performance-batch-1.md) and [release notes](../release-notes/performance-batch-1.md). Batch 2 was [prototyped and cancelled](#batch-2-results-cancelled). Batch 3 was [tested on hardware](#batch-3-hardware-test-results) and cut down to [three changes to the lower quality tiers](#3-outcome): see the [release notes](../release-notes/performance-batch-3.md).
 
 A follow-up performance review of **Teddington Weir Pool** (`weir-pool-3d`) on `main` (`0e450c4`, v0.3.1), following completion of [Phases 1–3](../plans/done/phase-3-performance.md), production bundling ([`tools/build-dist.mjs`](../../tools/build-dist.mjs)), and the realism pass (`surfaceEffects`, `ambientOcclusion`, `waterShadows`, `sharpClouds`, `grassDetail`, `grassTufts`, detailed moored boats, and skinned crowds).
 
@@ -200,7 +200,7 @@ To deliver the largest immediate win for **both runtime smoothness and start-up 
 
 ### Follow-Up Batches
 - **Batch 2 ([cancelled](#batch-2-results-cancelled)):** Preserve indices in `util.mergeParts()`, batch `weir` static scenery through `layeredScenery.gather()`, split `weir-terrace-people` per pub (with static pose past 160 m), and make `weir` streamable/evictable.
-- **Batch 3 (Shader & A/B-verified GPU wins):** Pre-baked 3D/2D noise textures for `surfaceEffects` / `grassDetail`, LOD 1 in `plantBatches` shadow pass, reflection MSAA/LOD A/B tests, and right-sizing oversized `CanvasTexture`s.
+- **Batch 3 ([tested](#batch-3-hardware-test-results) and [closed](#3-outcome)):** Reflection `samples: 0`, `reflection2: 250 m` and no `surfaceRelief`, all from Tier 1 down. Everything else was dropped.
 
 ---
 
@@ -235,3 +235,71 @@ Also found:
 - **Releasing the weir** far downstream would save memory and start-up time, but not frame time. It has [its own outline](../plans/weir-eviction.md).
 
 **For later batches:** prototype on real graphics hardware before designing in detail. Draw calls are a poor guide to frame time here.
+
+---
+
+## Batch 3 Hardware Test Results
+
+Each Batch 3 item was prototyped or upper-bound tested on the integrated **AMD Radeon 880M** (`ANGLE / radeonsi ACO`, headless Chromium) using hardware WebGL2 GPU timer queries (`EXT_disjoint_timer_query_webgl2`) per render pass, paused at exact spawn poses so every variant rendered the identical frame. Tests ran at **full power** and in **`power-saver`** mode (~25–28% slower GPU clocks, as a proxy for weaker/mobile GPUs), alongside a live WebGL texture and renderbuffer VRAM audit.
+
+### 1. Per-Pass GPU Timings (Median ms, Tier 0 unless noted)
+
+| Scene / Variant | Total GPU (full) | Total GPU (`power-saver`) | Main (`ps`) | Refl (`ps`) | Shadow (`ps`) | Wake (`ps`) | Notes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| **Weir 720p baseline** | 5.04 | — | — | — | — | — | Full power: Main 2.31, Refl 1.92, Shadow 0.71 |
+| **Weir 1080p baseline** | **6.40** | **8.18** | 5.19 | 1.97 | 0.97 | 0.06 | 197/1632k M · 188/1078k R · 66/740k S |
+| ↳ Item 1: no `surfaceEffects` | 6.20 | 8.05 | 5.05 | 1.96 | 0.97 | 0.06 | -0.13 ms (-1.6%) ceiling |
+| ↳ Item 1: no `grassDetail` | 6.40 | 8.25 | 5.26 | 1.97 | 0.97 | 0.06 | 0.00 ms ceiling |
+| ↳ Item 2: shadow tree LOD 1 / LOD 2 | 6.22 / 6.10 | 8.19 / 8.03 | 5.28 / 5.25 | 1.98 / 1.97 | 0.86 / 0.76 | 0.06 | Shadow tris 740k → 672k (-9%) / 655k |
+| ↳ Item 3: refl `samples` 2 / **0** | 6.43 / **6.06** | 7.93 / **7.69** | 5.15 / 5.19 | 1.75 / **1.47** | 0.97 | 0.06 | `samples: 0` cuts refl 25% + frees ~14 MB |
+| ↳ Item 3: **`samples: 0` + `LOD 250 m`** | **5.93** | **7.47** | 5.13 | **1.32** | 0.95 | 0.06 | **-0.65 ms (-33% refl / -9% frame)** |
+| ↳ Item 4: `anisotropy = 4` | 6.54 | 8.12 | 5.15 | 1.96 | 0.95 | 0.06 | No measurable gain |
+| ↳ Item 5: wake `512` (1x / 2x steps) | 6.60 / 6.77 | 8.14 / 8.18 | 5.16 / 5.19 | 1.97 / 1.95 | 0.97 | 0.04 / 0.08 | vs `640` wake 0.06 / 0.12 ms (-0.02/-0.04 ms) |
+| ↳ Quality Tiers 1 / 2 / 3 | 6.29 / 5.61 / 4.39 | **8.11 / 7.25 / 5.82** | 5.24 / 5.07 / 3.88 | 1.85 / 1.68 / 1.56 | 0.96 / 0.24 / 0* | 0.06 | Tier 1 saves only 0.07–0.11 ms |
+| **Weir 1440p baseline** | **8.18** | **10.40** | 7.29 | 2.03 | 0.99 | 0.06 | HiDPI / pixel-fill stress |
+| ↳ Item 1: no `surfaceEffects` / no `grassDetail` | 8.13 / 8.21 | 9.93 / 10.47 | 6.91 / 7.36 | 1.98 / 2.02 | 0.98 / 0.99 | 0.06 | -0.47 ms (-4.5%) / 0.00 ms |
+| ↳ Item 3: **`samples: 0` + `LOD 250 m`** | **7.75** | **9.70** | 7.25 | **1.37** | 0.99 | 0.06 | **-0.66 ms (-33% refl / -7% frame)** |
+| **Radnor 1080p baseline** (tree-heavy) | **5.74** | **7.19** | 3.75 | 2.58 | 0.80 | 0.06 | Heaviest reflection & tree shadow reach |
+| ↳ Item 1: no `surfaceEffects` / no `grassDetail` | 5.55 / 5.64 | 6.86 / 7.04 | 3.50 / 3.67 | 2.52 / 2.53 | 0.78 / 0.79 | 0.06 | -0.33 ms (-4.6%) / -0.15 ms (-2%) |
+| ↳ Item 2: **shadow tree LOD 1** | 5.53 | **6.77** | 3.68 | 2.53 | **0.50** | 0.06 | Shadow tris 483k → 359k (-26%); -38% shadow |
+| ↳ Item 3: **`samples: 0` + `LOD 250 m`** | **5.33** | **6.58** | 3.65 | **2.10** | 0.77 | 0.06 | **-0.48 ms (-19% refl / -8.5% frame)** |
+| **Barge-lock 1080p baseline** (close walls) | **5.72** | **7.08** | 5.21 | 1.01 | 0.81 | 0.06 | Worst case for `surfaceEffects` |
+| ↳ Item 1: **no `surfaceEffects`** | **4.05** | **5.01** | **3.20** | 0.93 | 0.82 | 0.06 | **-2.07 ms (-29% frame)**; `relief` -0.67, `weather` -0.97 (full) |
+| ↳ Item 1: no `grassDetail` | 5.55 | 7.45 | 5.49 | 1.06 | 0.85 | 0.06 | 0.00 ms |
+| ↳ Item 2: shadow tree LOD 1 | — | 6.97 | 5.27 | 1.02 | 0.62 | 0.06 | -0.19 ms (-23% shadow) |
+
+*\*At Tier 3, `shadowInterval: 2` updates every other frame, so median shadow time is 0 ms.*
+
+### 2. Live WebGL VRAM Audit (`1920×1080`, Tier 0)
+
+- **`weir-start`:** **314.3 MB** (`278.8 MB` textures + `35.5 MB` renderbuffers), plus ~137 MB geometry — high enough to risk `webglcontextlost` or tab kills on phones.
+  - 15× `1024×1024` `RGBA8+mip`: **80.0 MB**
+  - Reach `336×336` `DataArrayTexture`s: **48.2 MB**
+  - `162×162×160` `water-field` (`RGBA16F`): **32.0 MB**
+  - `2048×2048` shadow map + depth renderbuffer: **32.0 MB**
+  - `lock-islands` `4096×768` `RGBA8+mip`: **16.0 MB**
+  - `768×432` `4× MSAA` reflection renderbuffers (`RGBA16F` 10.1 MB + depth 5.1 MB): **15.2 MB**
+- **`richmond-bridge`:** **181.1 MB** (`145.6 MB` textures + `35.5 MB` renderbuffers) before weir textures upload; cruising from the weir accumulates both.
+
+### 3. Outcome
+
+Batch 3 is closed. Tier 0 keeps its full quality, and the three changes worth making apply from **Tier 1 down**, where a device is already struggling. They give Tier 1 a real step that does not blur the picture, as before it saved only 0.07–0.11 ms.
+
+| Done | How |
+| --- | --- |
+| No smoothing of reflections (`samples: 0`) | `reflectionSamples` in `QUALITY_TIERS` |
+| Simplest trees in reflections from 250 m instead of 700 m | `reflectionLodDistance` in `QUALITY_TIERS` |
+| No `surfaceRelief` at Tier 1, as well as Tiers 2–5 | `lastTier` in `src/effects.js` |
+
+Checked on the Radeon 880M at 1280×720 by switching between Tiers 0, 1 and 2 and back. From Tier 0 to Tier 1, GPU time in the barge lock fell from 4.9 to 4.3 ms, then from 4.7 to 4.5 ms when repeated. At the weir there was no measurable change. In still pictures the lock's stone is slightly flatter, and no change could be seen in the water. Shimmer in motion has not been checked.
+
+| Dropped | Why |
+| --- | --- |
+| Smaller `CanvasTexture`s | No effect on frame time. The 60–80 MB saving is an estimate that needs nearly all the large sheets halved in width and height, and how that looks close up is untested. Textures are made before the quality tier is known, so Tier 0 would lose detail too. Worth another look if phones prove to run short of memory. |
+| Shadow pass tree LOD 1 | Up to 0.30 ms at Radnor and about 0.1 ms at the weir, and shadows could jump as trees change. Swapping inside `plantBatches.limitShadows()` does nothing, as Three.js reads `object.geometry` before it calls `onBeforeShadow`, so it would need a swap before and after the whole pass. |
+| Noise textures for `surfaceEffects` and `grassDetail` | At most 1.6–4.6% in normal views, and textures would recover only part of that. Close to lock walls, dropping `surfaceRelief` at Tier 1 is simpler. |
+| `anisotropy: 8 → 4` | No measurable gain. |
+| Wake at `512` | Saves 0.02 ms for each step. |
+| Alternating reflections | `REFLECTION_MOVE_LIMIT_SQ` in `src/water.js` already forces a fresh reflection whenever the camera moves, to avoid jitter. |
+
+**Reading the timings:** differences of 0.1 ms or so are within the noise, as some variants that do less work measured 0.1–0.4 ms slower. No phone was tested, so gains there are unknown.

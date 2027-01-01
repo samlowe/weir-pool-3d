@@ -23,6 +23,8 @@ WeirPool.createWater = (renderer, sky) => {
   const WAVE_ALLOWANCE = 2;
   /** Longest side in pixels of the reflection image, since ripples and smear soften finer detail. */
   const MAX_REFLECTION_EDGE = 768;
+  /** Most samples for each pixel of the reflection, which smooth its edges. */
+  const MAX_REFLECTION_SAMPLES = Math.min(4, renderer.capabilities.maxSamples || 0);
   /** Stationary-only camera tolerances for reusing a cached reflection (any movement forces a fresh render to prevent parallax jitter). */
   const REFLECTION_MOVE_LIMIT_SQ = 1e-6;
   const REFLECTION_QUAT_DOT_MIN = 0.99999999;
@@ -523,7 +525,7 @@ WeirPool.createWater = (renderer, sky) => {
   function createReflection() {
     const target = new THREE.WebGLRenderTarget(1, 1, {
       type: THREE.HalfFloatType,
-      samples: Math.min(4, renderer.capabilities.maxSamples || 0),
+      samples: MAX_REFLECTION_SAMPLES,
     });
     const camera = new THREE.PerspectiveCamera();
     const matrix = new THREE.Matrix4();
@@ -562,11 +564,18 @@ WeirPool.createWater = (renderer, sky) => {
     }
 
     /**
-     * Update the reflection edge cap and frame cadence for tiered quality adaptation.
-     * @param {{maxEdge: number, interval: number}} settings Longest side in pixels and frames between reflection renders.
+     * Update the reflection edge cap, smoothing and frame cadence for tiered quality adaptation.
+     * @param {{maxEdge: number, interval: number, samples: number}} settings Longest side in pixels, frames between reflection
+     *   renders, and samples for each pixel, or 0 for no smoothing.
      */
-    function setQuality({ maxEdge: nextEdge, interval: nextInterval }) {
+    function setQuality({ maxEdge: nextEdge, interval: nextInterval, samples }) {
       interval = nextInterval;
+      const nextSamples = Math.min(samples, MAX_REFLECTION_SAMPLES);
+      if (nextSamples !== target.samples) {
+        target.samples = nextSamples;
+        target.dispose();
+        isDirty = true;
+      }
       if (nextEdge !== maxEdge) {
         maxEdge = nextEdge;
         if (lastWidth > 0) applySize(lastWidth, lastHeight, lastQuality);
